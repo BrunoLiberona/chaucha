@@ -1,0 +1,231 @@
+# Requisitos Funcionales
+
+Los requisitos están ordenados por **orden de desarrollo**, no por importancia: cada uno depende de los anteriores y agrega valor visible por sí solo. El modelo de datos que los soporta está en [MODEL.md](MODEL.md).
+
+| # | Requisito | Depende de |
+|---|---|---|
+| RF1 | Crear Cuenta/Identificarse | — |
+| RF2 | Gestionar Cuentas Bancarias | RF1 |
+| RF3 | Gestionar Tipos de Transacción | RF1 |
+| RF4 | Gestionar Transacciones | RF2, RF3 |
+| RF5 | Registrar Traspasos entre Cuentas | RF4 |
+| RF6 | Visualizar Movimientos vs. Presupuesto | RF4, RF5 |
+| RF7 | Gestionar Transacciones Recurrentes | RF4, RF6 |
+| RF8 | Gestionar Personas | RF1 |
+| RF9 | Gestionar Deudas | RF4, RF6, RF8 |
+| RF10 | Gestionar Ahorros | RF5, RF6, RF7 |
+| RF11 | Gestionar Múltiples Monedas | RF4 |
+| RF12 | Sincronizar Datos entre Dispositivos | todos |
+
+Tres notas sobre el orden:
+
+- **RF6 es el primer punto donde la aplicación es útil.** RF1 a RF5 construyen la base necesaria para llegar ahí; RF7 en adelante enriquecen esa vista.
+- **RF11 se adelanta en el modelo, no en la interfaz.** Los campos de moneda y tipo de cambio conviene tenerlos desde RF4 (con tipo de cambio 1), aunque la funcionalidad multi-moneda se implemente después. Retroalimentarlos más tarde obliga a migrar transacciones existentes.
+- **Los criterios de conexión entre usuarios de RF8 dependen de RF12.** Agregar personas sin cuenta en la App funciona local; enviar y aceptar solicitudes requiere la nube.
+
+## RF1: Crear Cuenta/Identificarse
+
+- Descripción: Un usuario puede registrarse en la aplicación, permitiendo sincronizar sus datos con la base de datos en la nube.
+
+- Criterios de Aceptación:
+
+    - [ ] Al ingresar a la aplicación por primera vez, preguntar si es que desea crearse una cuenta o no.
+    - [ ] Se debe ingresar un nombre para usar la aplicación.
+    - [ ] Si se crea una cuenta, los cambios locales se sincronizarán con la nube.
+    - [ ] Si no se crea una cuenta, la aplicación debe funcionar completamente en modo local, sin bloquear ninguna funcionalidad salvo las que requieren conexión con otros usuarios (RF8, adjudicación de deudas a contactos vinculados).
+    - [ ] Un usuario en modo local puede crear una cuenta posteriormente, migrando todos sus datos locales existentes a la nube sin pérdida.
+    - [ ] Configurar las preferencias del usuario: moneda base y zona horaria, usadas para todos los cálculos de presupuesto y para determinar a qué mes pertenece cada transacción.
+
+## RF2: Gestionar Cuentas Bancarias
+
+- Descripción: Un usuario puede añadir, eliminar y editar las cuentas bancarias asociadas a su cuenta.
+
+- Criterios de Aceptación:
+
+    - [ ] Registrar una cuenta bancaria, con propiedades Nombre, Banco, Tipo (Cuenta Corriente, Cuenta Vista, Cuenta de Ahorro, Tarjeta de Crédito, Línea de Crédito), Moneda, Saldo/Cupo.
+    - [ ] Modificar las propiedades de cuentas bancarias ya creadas.
+    - [ ] Eliminar una cuenta bancaria, conservando todas sus transacciones asociadas. La eliminación es lógica: la cuenta deja de aparecer en selectores, listados de saldo y totales, pero su nombre sigue siendo visible en el historial de las transacciones que la referencian.
+    - [ ] Las transacciones de una cuenta eliminada siguen contabilizándose en los presupuestos de sus respectivos meses.
+    - [ ] Al eliminar una cuenta, las facturaciones de tarjeta asociadas se eliminan, pero sus transacciones se conservan sin facturación.
+    - [ ] Al eliminar una cuenta, las transacciones recurrentes y los ahorros que la tuvieran como cuenta predeterminada quedan pausados, requiriendo que el usuario asigne una nueva cuenta antes de reanudarlos.
+    - [ ] Purgar definitivamente una cuenta eliminada, dejando sus transacciones sin cuenta asociada pero sin eliminarlas.
+    - [ ] Visualizar el saldo actual de cada cuenta activa, calculado a partir del saldo inicial y sus transacciones.
+    - [ ] Para cuentas de tipo crédito, poder asociar fechas de facturación y de pago, para así poder revisar montos a pagar por mes, considerando las transacciones asociadas a cada cuenta en dichos períodos.
+    - [ ] Para cuentas de tipo crédito, poder marcar como pagadas las facturaciones, marcando de la misma manera los movimientos entre cuentas automáticamente.
+    - [ ] Al marcar una facturación como pagada, se genera el traspaso correspondiente desde la cuenta de pago asociada, según lo descrito en RF5.
+
+## RF3: Gestionar Tipos de Transacción
+
+- Descripción: Un usuario puede añadir, eliminar y editar los tipos de transacciones asociados a su cuenta.
+
+- Criterios de Aceptación:
+
+    - [ ] Cada usuario tendrá de manera predeterminada los siguientes tipos de transacciones: Súpermercado, Hobbies, Servicios, Salidas, Deudas, Mascotas, Salud, Movilización, Ropa/Accesorios, Educación, Regalos, Giro, Sueldo, Casa, Tecnología, Traspaso, Viajes/Paseos, Comida, Compra a Cuotas, Otros.
+    - [ ] Añadir un nuevo tipo de transacción, con propiedades Nombre, Naturaleza (Gasto, Ingreso, Traspaso), Ícono, Color, Presupuesto Mensual (constante o específico por mes).
+    - [ ] Editar las propiedades de un tipo de transacción.
+    - [ ] Eliminar un tipo de transacción. La eliminación es lógica: el tipo deja de aparecer en selectores, pero las transacciones históricas conservan su clasificación y los presupuestos de meses ya cerrados no cambian.
+    - [ ] Al eliminar un tipo padre, sus subcategorías se promueven a raíz conservando sus presupuestos.
+    - [ ] Purgar definitivamente un tipo eliminado, exigiendo antes reasignar a otro tipo todas las transacciones, deudas y recurrencias que lo usen. Sus presupuestos se eliminan.
+    - [ ] Anidar tipos de transacción como subcategorías de otro tipo, con al menos un nivel de profundidad.
+    - [ ] Solo los tipos sin subcategorías (hojas) pueden tener un presupuesto propio. El presupuesto de un tipo padre es siempre la suma de los presupuestos de sus subcategorías.
+    - [ ] Solo los tipos de naturaleza Gasto participan en los cálculos de presupuesto. Los de naturaleza Ingreso y Traspaso quedan excluidos.
+    - [ ] Un presupuesto constante aplica a todos los meses sin un valor específico definido; un valor específico de un mes sobrescribe al constante para ese mes.
+    - [ ] Editar el presupuesto constante afecta únicamente al mes en curso y a los futuros. Los meses ya pasados conservan el presupuesto que tenían vigente en su momento.
+    - [ ] Modificar el presupuesto de un mes ya pasado solo es posible editándolo directamente para ese mes.
+    - [ ] Consultar el historial de valores que ha tenido el presupuesto constante de un tipo, con la fecha desde la que rige cada uno.
+
+## RF4: Gestionar Transacciones
+
+- Descripción: Un usuario puede registrar una transacción realizada en cualquier cuenta registrada en su cuenta, desglosándola en ítems con sus propios tipos, cantidades y montos. Además, puede editar transacciones ya registradas, como también eliminarlas.
+
+- Criterios de Aceptación:
+
+    - [ ] Registro de transacción, con propiedades Fecha, Nombre y Cuenta.
+    - [ ] Toda transacción debe tener al menos un ítem. El monto y el tipo de la transacción se derivan de sus ítems; no se almacenan en la transacción.
+    - [ ] Desglose por ítems, con propiedades Nombre, Tipo, Moneda, Cantidad y Monto.
+    - [ ] Al registrar una transacción simple, la aplicación crea automáticamente un único ítem con el monto y tipo ingresados, sin exponer el desglose al usuario.
+    - [ ] Todos los ítems de una transacción deben compartir la misma moneda.
+    - [ ] Asociar transacciones/ítems a otros usuarios para adjudicar deudas.
+    - [ ] Editar transacción, pudiendo modificar todas las propiedades, el desglose y las asociaciones a otros usuarios.
+    - [ ] Eliminar una transacción, eliminando en cascada el desglose y deudas asociadas.
+    - [ ] Toda transacción registra su origen: manual, pago de deuda (RF9), instancia de transacción recurrente (RF7), aporte a un ahorro (RF10), o pata de un traspaso (RF5).
+    - [ ] Una transacción puede tener como máximo un origen.
+
+## RF5: Registrar Traspasos entre Cuentas
+
+- Descripción: Un usuario puede mover dinero entre dos de sus propias cuentas, quedando registrado como un único movimiento que no afecta los presupuestos.
+
+- Criterios de Aceptación:
+
+    - [ ] Registrar un traspaso indicando cuenta de origen, cuenta de destino, monto y fecha.
+    - [ ] Un traspaso genera dos transacciones vinculadas entre sí: una de salida en la cuenta de origen y una de entrada en la cuenta de destino.
+    - [ ] Las transacciones de un traspaso se muestran como un solo movimiento en la interfaz, sin que aparezcan como dos gastos independientes.
+    - [ ] Eliminar un traspaso elimina ambas transacciones; no es posible eliminar una sola de sus patas.
+    - [ ] Un traspaso sobrevive a la eliminación de cualquiera de sus cuentas, conservando ambas transacciones y mostrándose con la cuenta faltante indicada como eliminada.
+    - [ ] Los traspasos no afectan ningún presupuesto, al ser de naturaleza Traspaso (RF3).
+    - [ ] Si las cuentas de origen y destino tienen monedas distintas, registrar el tipo de cambio aplicado, permitiendo que los montos de ambas patas difieran.
+    - [ ] Los pagos de facturaciones de tarjeta de crédito (RF2) y las ejecuciones de ahorros (RF10) se registran como traspasos.
+
+## RF6: Visualizar Movimientos vs. Presupuesto
+
+- Descripción: Un usuario puede visualizar los movimientos de un mes en específico, revisando a su vez los presupuestos vs. gastos y el panorama en general del mes.
+
+- Criterios de Aceptación:
+
+    - [ ] Mostrar lista de transacciones de un mes en específico (seleccionable), pudiendo filtrar por período de fechas, nombre, tipo de transacción, cuenta, montos.
+    - [ ] Mostrar presupuesto vs. gasto de un mes en específico, separando por presupuesto en general como también por tipo de transacción. El presupuesto en general es la suma de todos los presupuestos de dicho mes.
+    - [ ] Para cada tipo, distinguir tres cifras: presupuestado, gastado (transacciones ya registradas) y comprometido (deudas en contra pendientes e instancias recurrentes pendientes del mes).
+    - [ ] Mostrar el disponible real del mes como presupuestado menos gastado menos comprometido.
+    - [ ] Al sumar el presupuesto general y los gastos por categoría, contabilizar únicamente los tipos hoja para no duplicar los montos de los tipos padre.
+    - [ ] Advertir cuando un tipo supere su presupuesto, considerando gastado más comprometido.
+    - [ ] Mostrar el resumen de ahorros, visualizando cuanto componen del presupuesto restante del mes. Los ahorros se contabilizan a nivel de mes y no consumen el presupuesto de ninguna categoría en particular.
+    - [ ] Mostrar el ingreso esperado del mes, combinando las recurrencias de tipo Ingreso aún pendientes con los ingresos ya registrados.
+    - [ ] Mostrar cuánto queda del ingreso esperado del mes tras descontar lo gastado y lo comprometido.
+    - [ ] Mostrar atajos para analizar gastos en períodos en específico en tarjetas de crédito, pudiendo comparar con una cuenta en específico para ver si lo abonado en la cuenta calza con lo gastado en la tarjeta (para abonar lo gastado en una cuota progresivamente en otra cuenta).
+    - [ ] El filtro por cuenta debe contemplar las transacciones de cuentas eliminadas y las que quedaron sin cuenta tras un purgado, de modo que no desaparezcan de los listados.
+    - [ ] Excluir de todos los cálculos de presupuesto las transacciones cuyo tipo sea de naturaleza Ingreso o Traspaso.
+    - [ ] Determinar la pertenencia de una transacción a un mes usando la zona horaria configurada por el usuario.
+
+## RF7: Gestionar Transacciones Recurrentes
+
+- Descripción: Un usuario puede registrar una transacción recurrente, agregando las propiedades de Nombre, Tipo, Recurrencia (Diaria, Semanal, Mensual, Anual), Fecha de Inicio, Número de repeticiones (opcional), Monto Predeterminado, Cuenta Predeterminada. Además, puede editar recurrencias ya registradas, como también eliminarlas.
+
+- Criterios de Aceptación:
+
+    - [ ] Registro de transacción recurrente, con propiedades ya mencionadas.
+    - [ ] Editar una transacción recurrente ya creada.
+    - [ ] Eliminar una transacción recurrente, manteniendo las transacciones ya realizadas.
+    - [ ] Pausar y reanudar una transacción recurrente sin eliminarla, dejando de generar instancias mientras esté pausada.
+    - [ ] Ver las transacciones recurrentes pendientes y las futuras, con filtros de fecha, estado y otras propiedades.
+    - [ ] Las instancias futuras se proyectan hasta 12 meses hacia adelante, de modo que las recurrencias anuales sean visibles con anticipación.
+    - [ ] Cada instancia de una recurrencia tiene su propio estado: pendiente, pagada u omitida.
+    - [ ] Omitir una instancia puntual sin afectar las siguientes ni el conteo de repeticiones totales.
+    - [ ] Editar el monto o la fecha de una instancia puntual sin modificar la definición de la recurrencia.
+    - [ ] Marcar como pagada una instancia, añadiendo una transacción a la cual se le puedan editar sus propiedades, tal como se describe en RF4.
+    - [ ] Las instancias pendientes de un mes cuentan como monto comprometido contra el presupuesto de su tipo, según lo descrito en RF6.
+    - [ ] Las recurrencias de tipo Ingreso también proyectan instancias, y sus montos pendientes conforman el ingreso esperado del mes en vez de consumir presupuesto.
+
+## RF8: Gestionar Personas
+
+- Descripción: Un usuario puede añadir y eliminar personas a su círculo cercano, a los que podrá adjudicar deudas/transacciones y otros datos.
+
+- Criterios de Aceptación:
+
+    - [ ] Añadir personas al círculo que no tengan cuenta en la App, registrando solo un nombre, pudiendo vincularlas a una cuenta más adelante.
+    - [ ] Añadir personas al círculo, pudiendo asociarlo a una cuenta existente en la App (enviando solicitud de conexión).
+    - [ ] Eliminar personas del círculo. La eliminación es lógica: la persona deja de aparecer en selectores, pero su nombre sigue siendo visible en las deudas históricas que la referencian.
+    - [ ] Purgar definitivamente una persona eliminada, solo si no tiene deudas abiertas. Sus deudas ya saldadas se conservan sin persona asociada.
+    - [ ] Al purgar una persona vinculada a una cuenta de la App, la conexión se rompe y se notifica a la contraparte.
+    - [ ] Aceptar/Rechazar solicitudes de conexión, dando permisos para adjudicar deudas/transacciones automáticamente o con revisión manual.
+    - [ ] El permiso de adjudicación de deudas debe tener tres estados: sin permiso, con revisión manual, y automático.
+    - [ ] Cuando el permiso es con revisión manual, las deudas adjudicadas por la contraparte quedan pendientes de aprobación y no afectan ningún presupuesto hasta ser aceptadas.
+    - [ ] Cuando el permiso es con revisión manual, toda edición que aumente lo adeudado (subir el monto o invertir la dirección de la deuda) vuelve a dejarla pendiente de aprobación. El resto de las ediciones se aplican directamente.
+
+## RF9: Gestionar Deudas
+
+- Descripción: Un usuario puede añadir, eliminar y editar deudas a favor o en contra, asociándolas a personas de su círculo y pudiendo marcarlas como pagadas total o parcialmente.
+
+- Criterios de Aceptación:
+
+    - [ ] Ingresar deudas a favor, ingresando Nombre, Monto, Moneda, Tipo de transacción, Persona asociada, Fecha límite a pagar.
+    - [ ] Editar deudas a favor.
+    - [ ] Eliminar deudas a favor, manteniendo sus transacciones asociadas.
+    - [ ] Marcar como pagada una deuda a favor, añadiendo la transacción con todos sus atributos necesarios, descritos en RF4.
+    - [ ] Ingresar deudas en contra, ingresando Nombre, Monto, Moneda, Tipo de transacción, Persona a pagar, Fecha límite a pagar.
+    - [ ] Editar deudas en contra.
+    - [ ] Eliminar deudas en contra, manteniendo sus transacciones asociadas.
+    - [ ] Marcar como pagada una deuda en contra, añadiendo la transacción con todos sus atributos necesarios, descritos en RF4.
+    - [ ] Registrar pagos parciales de una deuda, acumulando el monto pagado y manteniendo la deuda abierta hasta cubrir el total.
+    - [ ] Una deuda puede originarse automáticamente al adjudicar ítems de una transacción a una persona del círculo (RF4), heredando el tipo de transacción del ítem de origen.
+    - [ ] Las deudas en contra pendientes cuentan como monto comprometido contra el presupuesto de su tipo en el mes de su fecha límite, según lo descrito en RF6.
+    - [ ] Una deuda sin fecha límite no afecta el presupuesto de ningún mes hasta que se le asigne una.
+    - [ ] Una deuda compartida con una persona vinculada solo puede ser editada por quien la creó. La contraparte la ve en modo lectura, indicando quién la creó.
+    - [ ] La contraparte, aunque no pueda editar la deuda, sí puede aceptarla o rechazarla y registrar pagos contra ella.
+    - [ ] Eliminar una deuda compartida es potestad de quien la creó, y elimina el registro para ambas partes. La contraparte solo puede rechazarla.
+    - [ ] Si la conexión con la persona se rompe, la deuda deja de estar compartida y su dueño recupera la edición completa.
+    - [ ] Las ediciones de una deuda compartida se aplican directamente para ambas partes, salvo lo indicado en RF8 para el permiso con revisión manual.
+    - [ ] Cuando una edición deja la deuda pagada en exceso, mostrar el excedente y ofrecer generar una deuda inversa por esa diferencia, quedando ambas deudas enlazadas.
+    - [ ] Generar la deuda inversa es una acción explícita del usuario; una deuda sobrepagada nunca aporta presupuesto disponible.
+    - [ ] Las transacciones de pago ya registradas no se modifican al editar o eliminar la deuda, y siguen contabilizándose en el presupuesto del mes en que se registraron.
+
+## RF10: Gestionar Ahorros
+
+- Descripción: Un usuario puede añadir, editar y eliminar diversos ahorros a gestionar durante el mes, ingresándolos como transacciones.
+
+- Criterios de Aceptación:
+
+    - [ ] Añadir un ahorro recurrente, ingresando el nombre, cuenta de destino, monto (fijo o calculado según presupuesto), fecha límite de ahorro.
+    - [ ] Definir la recurrencia del ahorro (Mensual, Anual u otra), con la misma semántica de instancias que RF7.
+    - [ ] Cuando el monto es calculado según presupuesto, el ahorro toma el presupuesto restante del mes al momento de ejecutarse, pudiendo definirse un monto mínimo y un tope máximo.
+    - [ ] Ofrecer un tercer modo de monto calculado según el ingreso esperado del mes: lo que reste del ingreso proyectado tras descontar lo gastado y lo comprometido.
+    - [ ] Cuando hay varios ahorros calculados en un mismo mes, resolverlos en orden de fecha, descontando cada uno los montos ya asignados a los anteriores.
+    - [ ] Editar un ahorro recurrente.
+    - [ ] Eliminar un ahorro recurrente, manteniendo sus transacciones asociadas.
+    - [ ] Ejecutar un ahorro genera el traspaso hacia la cuenta de destino, según lo descrito en RF5.
+    - [ ] Los ahorros programados de un mes se contabilizan contra el total del mes, sin imputarse a ninguna categoría de gasto, según lo descrito en RF6.
+
+## RF11: Gestionar Múltiples Monedas
+
+- Descripción: Un usuario puede operar con cuentas y transacciones en distintas monedas, viendo siempre los presupuestos y totales consolidados en su moneda base.
+
+- Criterios de Aceptación:
+
+    - [ ] Definir una moneda base por usuario, en la que se expresan todos los presupuestos y totales consolidados.
+    - [ ] Registrar transacciones en una moneda distinta a la de su cuenta y a la moneda base.
+    - [ ] Al registrar una transacción en moneda extranjera, almacenar el monto convertido a la moneda base junto al tipo de cambio aplicado, de modo que los reportes históricos no cambien si el tipo de cambio se mueve.
+    - [ ] El tipo de cambio se ingresa manualmente al registrar la transacción, precargando como sugerencia el último valor usado para esa moneda.
+    - [ ] Permitir corregir manualmente el tipo de cambio de una transacción ya registrada, recalculando su monto en moneda base.
+    - [ ] Los presupuestos se definen exclusivamente en la moneda base.
+
+## RF12: Sincronizar Datos entre Dispositivos
+
+- Descripción: Un usuario con cuenta puede usar la aplicación sin conexión y ver sus cambios reflejados en todos sus dispositivos al recuperarla.
+
+- Criterios de Aceptación:
+
+    - [ ] Todas las operaciones de escritura funcionan sin conexión, encolándose localmente hasta poder sincronizarse.
+    - [ ] Al recuperar la conexión, los cambios locales pendientes se envían a la nube y los cambios remotos se descargan, sin intervención del usuario.
+    - [ ] Las eliminaciones se propagan a todos los dispositivos, incluidos los que estaban sin conexión al momento de eliminar.
+    - [ ] Ante ediciones concurrentes del mismo registro en dos dispositivos, resolver el conflicto de forma determinista y notificar al usuario cuando la resolución descarte cambios suyos.
+    - [ ] Un usuario solo puede leer y escribir sus propios datos, salvo los que le hayan sido compartidos explícitamente por una conexión aceptada (RF8).
+    - [ ] Mostrar el estado de sincronización: sin conexión, sincronizando, o al día.
