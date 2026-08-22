@@ -32,6 +32,9 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 10 | Solo el creador edita una deuda compartida | `Debt` lleva `createdByUserId` y `sharedId` |
 | 11 | Los meses pasados no cambian de presupuesto solos | El presupuesto constante vive en `BudgetRule` con `validFrom` |
 | 12 | Ahorros e ingresos se calculan a nivel mes, no por categoría | Fuera de `comprometido(T, M)`; habilita el modo de ahorro `REMAINING_INCOME` |
+| 13 | El purgado reasigna a un tipo comodín en vez de exigirlo a mano | `TransactionType.isSystem` marca un comodín no eliminable por cada `TypeKind` |
+| 14 | El reparto de un gasto compartido se declara en la recurrencia, no en cada deuda | `RecurringSplit` genera las deudas a favor al pagar cada instancia |
+| 15 | El presupuesto refleja solo la parte propia de un gasto compartido | `adjudicado(T, M)` descuenta de `gastado`; los pagos de deudas a favor quedan fuera |
 
 ---
 
@@ -77,14 +80,18 @@ TransactionType
   icon: String
   color: String
   kind: TypeKind
+  isSystem: Boolean
 ```
 
 `kind` es imprescindible para RF6: la lista por defecto de RF3 mezcla gastos (Súpermercado), ingresos (Sueldo, Giro) y traspasos, y sin distinguirlos el cálculo de presupuesto vs. gasto no cierra. Solo los tipos `EXPENSE` participan en presupuestos.
+
+`isSystem` marca los tres **tipos comodín**, uno por cada valor de `TypeKind`: Otros (`EXPENSE`), Otros ingresos (`INCOME`) y Traspaso (`TRANSFER`). Se crean junto con el usuario y son el destino al que se reasignan las referencias de un tipo purgado (decisión 13). No se pueden eliminar ni purgar: si desaparecieran, el purgado se quedaría sin destino.
 
 Restricciones:
 
 - El árbol se limita a un nivel de anidamiento (RF3).
 - Solo los tipos hoja con `kind = EXPENSE` pueden tener filas de `Budget` o `BudgetRule`, por la decisión 1.
+- Un tipo con `isSystem` no puede tener `parentId` ni `deletedAt`, y ningún tipo puede tener uno como padre. Debe seguir siendo una hoja raíz siempre disponible: si dejara de ser hoja, los ítems reasignados a él quedarían colgando de un padre y la agregación por hojas los perdería.
 
 ### BudgetRule
 
@@ -237,6 +244,9 @@ Debt
   currency: Currency
   amount: Number
   paidAmount: Number
+  exchangeRate: Number             // 1 si currency == User.baseCurrency
+  baseAmount: Number               // columna generada
+  paidBaseAmount: Number           // columna generada
   status: DebtStatus
   approvalStatus: ApprovalStatus
   dueDate: Date?
@@ -246,6 +256,19 @@ Debt
 ```
 
 `typeId` es lo que permite que una deuda afecte un presupuesto: sin categoría no se puede imputar a ninguno. Cuando la deuda nace de adjudicar un ítem, se hereda del ítem y queda editable.
+
+**Moneda.** `Debt` recibe el mismo tratamiento que `TransactionItem` (RF11): `amount` y `paidAmount` quedan en la moneda en que se acordó la deuda, y las columnas generadas los expresan en `User.baseCurrency` con un tipo de cambio congelado al crearla.
+
+```sql
+baseAmount     NUMERIC GENERATED ALWAYS AS (amount * exchangeRate) STORED,
+paidBaseAmount NUMERIC GENERATED ALWAYS AS (paidAmount * exchangeRate) STORED
+```
+
+Las dos razones son las mismas que allá: los presupuestos están en moneda base y montos en CLP, USD y EUR no se pueden sumar entre sí, y congelar la conversión evita que un mes cerrado cambie de cifras cuando se mueve el tipo de cambio. `paidBaseAmount` existe además porque `comprometido` necesita el **saldo** pendiente en moneda base, y `baseAmount - (paidAmount × otra tasa)` no cerraría.
+
+Cuando la deuda nace de adjudicar un ítem, hereda el `exchangeRate` del ítem de origen, no el vigente al crearla. Es lo que hace que `adjudicado(T, M)` cancele exactamente la porción correspondiente de `TransactionItem.baseAmount`: con tasas distintas, repartir un gasto al 50 % dejaría un residuo en el presupuesto de ese mes.
+
+Cómo pesa en el presupuesto depende de la dirección (decisión 15). Una deuda **en contra** pendiente es plata que el usuario va a tener que gastar, y suma a `comprometido` en el mes de su `dueDate`. Una deuda **a favor** con `originId` es lo contrario: parte de un gasto ya registrado que en realidad no era suyo, así que se **descuenta** del gasto de su categoría en el mes del ítem de origen. Por eso las transacciones que pagan una deuda a favor no vuelven a entrar al presupuesto: el descuento ya ocurrió en el mes correcto.
 
 `userId + contactId + direction` en vez de un par acreedor/deudor hacia `User`. Motivos:
 
@@ -315,6 +338,34 @@ El próximo vencimiento y el conteo de repeticiones se derivan de `startDate` + 
 
 Las recurrencias de `kind = INCOME` también proyectan ocurrencias, y alimentan el ingreso esperado del mes en vez de consumir presupuesto.
 
+### RecurringSplit
+
+```
+RecurringSplit
+  recurringTransactionId: RecurringTransaction [FK]
+  contactId: Contact [FK]
+  mode: SplitMode         // FIXED | PERCENT
+  value: Number           // monto fijo, o porcentaje del monto de la instancia
+```
+
+`UNIQUE (recurringTransactionId, contactId)`
+
+El **reparto por defecto** de una recurrencia: qué parte de cada instancia no es del usuario sino de alguien de su círculo. Cubre el caso de la cuota de tarjeta que se paga entera desde la cuenta propia pero que corresponde en parte a otra persona (RF7, RF9).
+
+Al marcar una ocurrencia como `PAID` se crea la transacción con su ítem y, además, una `Debt` por cada reparto: `direction = RECEIVABLE`, `typeId` heredado de la recurrencia, `originId` apuntando al ítem recién creado y `dueDate` en la fecha de la instancia. De ahí en adelante la deuda es una deuda común y corriente, editable y pagable como cualquier otra.
+
+**Por qué en la recurrencia y no como una recurrencia de deudas** (decisión 14). La alternativa era un calendario de deudas paralelo, con su propia serie de ocurrencias. Se descartó porque deja dos recurrencias describiendo el mismo hecho: omitir una cuota, editar su monto o pagarla tarde desincroniza las series, que es justamente el trabajo manual que el reparto viene a eliminar. Aquí la única fuente de verdad es la cuota, y la deuda se deriva de ella.
+
+**Las deudas se materializan al pagar, no al proyectar.** Las ocurrencias futuras no generan deudas: si el contacto tiene cuenta en la App, la decisión 5 le empujaría filas espejo por plata que todavía no existe, y las instancias omitidas o editadas dejarían deudas huérfanas que limpiar. Lo que se le adeuda a futuro se puede mostrar igual, calculado desde la recurrencia y sus repartos, sin materializarlo.
+
+Editar o eliminar un reparto afecta solo a las instancias que se paguen después: las deudas ya generadas quedan intactas, en línea con RF9.
+
+Restricciones:
+
+- `value > 0`. Con `PERCENT`, además `value <= 100`, y la suma de los repartos de una recurrencia no puede pasar de 100.
+- Con `FIXED`, la suma de los repartos se acota al monto de la instancia al resolverla; el usuario nunca queda con una parte propia negativa.
+- Solo para recurrencias de `kind = EXPENSE`. El reparto describe un gasto pagado de la cuenta propia que en parte es de otro; para el caso inverso —lo paga la otra persona y el usuario le debe su parte— no hay recurrencia propia que repartir, y hoy se registra como deudas en contra sueltas.
+
 ### SavingSchedule
 
 ```
@@ -379,6 +430,8 @@ erDiagram
     TransactionType      ||--o{ Budget : "excepción del mes"
     TransactionType      ||--o{ BudgetRule : "constante vigente"
     RecurringTransaction ||--o{ ScheduledOccurrence : genera
+    RecurringTransaction ||--o{ RecurringSplit : reparte
+    RecurringSplit       }o--|| Contact : "parte de"
     SavingSchedule       ||--o{ ScheduledOccurrence : genera
     ScheduledOccurrence  ||--o| Transaction : "pagada por"
     Debt                 ||--o{ Transaction : "pagada por"
@@ -407,6 +460,7 @@ erDiagram
 | `ScheduleStatus` | ACTIVE, PAUSED, FINISHED |
 | `OccurrenceStatus` | PENDING, PAID, SKIPPED |
 | `SavingAmountMode` | FIXED, REMAINING_BUDGET, REMAINING_INCOME |
+| `SplitMode` | FIXED, PERCENT |
 | `AccountType` | CHECKING, SIGHT, SAVINGS, CREDIT_CARD, CREDIT_LINE |
 | `StatementStatus` | OPEN, CLOSED, PAID |
 | `Recurrence` | DAILY, WEEKLY, MONTHLY, YEARLY |
@@ -442,15 +496,21 @@ El purgado es seguro aquí porque ninguna fórmula de presupuesto mira `accountI
 
 **No puede usar `SET NULL`.** Es la diferencia importante con `Account`: `typeId` *es* la dimensión del presupuesto, así que un `TransactionItem` con `typeId` en null desaparece de todos los cálculos en silencio y los reportes de meses ya cerrados cambian de cifras solos.
 
+En vez de bloquear el purgado hasta que el usuario reasigne a mano, las referencias se mueven al **tipo comodín de la misma naturaleza** que el tipo purgado (decisión 13). Respetar la naturaleza es lo que evita el mismo problema por otra vía: mandar un ingreso purgado a Otros, que es de gasto, movería las cifras de meses ya cerrados igual que un null.
+
 | Entidad | Campo | Al purgar |
 |---|---|---|
-| `TransactionItem` | `typeId` | reasignación obligatoria previa |
-| `Debt` | `typeId` | reasignación obligatoria previa |
-| `RecurringTransaction` | `typeId` | reasignación obligatoria previa |
+| `TransactionItem` | `typeId` | reasignado al comodín de su misma `kind` |
+| `Debt` | `typeId` | reasignado al comodín de su misma `kind` |
+| `RecurringTransaction` | `typeId` | reasignado al comodín de su misma `kind` |
 | `Budget`, `BudgetRule` | `typeId` | `CASCADE` — sin tipo no significan nada |
 | `TransactionType` | `parentId` | las subcategorías se promueven a raíz |
 
-El purgado se bloquea mientras existan referencias sin reasignar. El flujo es: el usuario elige el tipo de destino, se reasignan las filas, y recién ahí se borra.
+El purgado ya no se bloquea, pero tampoco es silencioso: antes de ejecutarlo la interfaz informa cuántas filas de cada entidad se van a reasignar y a qué comodín, y pide confirmación (RF3). Es irreversible, y conviene decirlo en el aviso: el presupuesto del tipo se pierde y sus transacciones quedan mezcladas con las del comodín sin forma de separarlas después.
+
+Los totales del mes no cambian, porque el monto sigue contando con la misma naturaleza. Lo que sí cambia es el desglose por categoría de los meses pasados: lo que era Súpermercado aparece desde entonces como Otros. Es una pérdida de detalle aceptada a cambio de un purgado en un paso; el borrado lógico sigue siendo la opción para quien quiera conservar el desglose.
+
+Los comodines no se pueden purgar, porque no habría a dónde reasignar sus propias referencias.
 
 ### Contact
 
@@ -472,22 +532,38 @@ presupuestado(T, M) = Budget(T, M).amount                                  // ex
                    ?? BudgetRule(T) más reciente con validFrom <= M        // constante vigente en M
                    ?? 0
 
+adjudicado(T, M)    = Σ Debt.baseAmount                                    // la parte que no es del usuario
+                        donde typeId = T, direction = RECEIVABLE,
+                              status ≠ CANCELLED,
+                              approvalStatus ∈ {AUTO, ACCEPTED},
+                              y la transacción del ítem en Debt.originId cae en M
+
 gastado(T, M)       = Σ TransactionItem.baseAmount
                       donde item.typeId = T
                         y la transacción cae en M según User.timezone
                         y la transacción no es pata de un Transfer
+                        y la transacción no es pago de una deuda a favor
+                    - adjudicado(T, M)
 
-comprometido(T, M)  = Σ MAX(0, Debt.amount - Debt.paidAmount)
+comprometido(T, M)  = Σ MAX(0, Debt.baseAmount - Debt.paidBaseAmount)
                         donde typeId = T, direction = PAYABLE,
                               status abierto, approvalStatus ≠ PENDING,
                               y dueDate cae en M
-                    + Σ ScheduledOccurrence.amount
+                    + Σ MAX(0, ScheduledOccurrence.amount - reparto(o))
                         donde recurringTransactionId ≠ null, status = PENDING,
                               typeId de su recurrencia = T,
                               y scheduledDate cae en M
 
+reparto(o)          = Σ RecurringSplit de la recurrencia de o
+                        FIXED   → value
+                        PERCENT → o.amount × value / 100
+
 disponible(T, M)    = presupuestado - gastado - comprometido
 ```
+
+**Solo la parte propia** (decisión 15). Un gasto compartido entra al presupuesto por lo que efectivamente le cuesta al usuario, no por lo que sale de su cuenta. `adjudicado` lo descuenta ya registrado y `reparto` hace lo propio con lo proyectado, de modo que la cifra no cambia al pagarse la instancia: una cuota de 80.000 repartida al 50 % pesa 40.000 mientras está pendiente y 40.000 después.
+
+El correlato es que **los pagos de deudas a favor quedan fuera del presupuesto**, igual que las patas de traspaso. Ya se descontaron en el mes del gasto original; volver a contarlos al recibir la plata restaría dos veces, y en un mes distinto del que la deuda nació. La transacción sigue afectando el saldo de la cuenta con normalidad — lo que no hace es tocar ninguna categoría.
 
 Para un tipo padre `P`, las cuatro cifras son la suma de las de sus hojas. El total del mes es la suma sobre **hojas únicamente**: sumar padres e hijas duplicaría los montos.
 
@@ -534,5 +610,10 @@ Los ahorros de un mismo mes se resuelven en orden de `scheduledDate`, y cada uno
 - El `MAX(0, ...)` de `comprometido` evita que una deuda sobrepagada (decisión 7) empiece a *sumar* presupuesto disponible en su mes.
 - `comprometido` incluye solo las ocurrencias de **recurrencias**, no las de ahorros. `SavingSchedule` no tiene `typeId`, así que imputarlo a una categoría era imposible; además generaba una circularidad, porque un ahorro `REMAINING_BUDGET` se alimentaba de un `disponible` que lo incluía a él mismo.
 - Los ingresos no entran en las fórmulas por categoría: los presupuestos son solo de tipos `EXPENSE`.
+- `adjudicado` usa el monto total de la deuda, no el saldo pendiente: lo que fija cuánto del gasto fue propio es el reparto acordado, no cuánto se ha cobrado. Si usara el saldo, cobrar en agosto una deuda de junio cambiaría las cifras de junio.
+- Una deuda a favor rechazada o anulada sale de `adjudicado` y el gasto vuelve a ser 100 % del usuario. Es correcto —nadie va a pagar esa parte— pero mueve las cifras de un mes pasado, así que conviene advertirlo al anular.
+- Las deudas pendientes de aprobación no entran en `adjudicado`, por el mismo criterio de RF8 que las mantiene fuera de `comprometido` hasta ser aceptadas.
+- Toda la agregación opera sobre columnas en moneda base congeladas al registrar —`TransactionItem.baseAmount` y `Debt.baseAmount` / `paidBaseAmount`—, nunca sobre los montos en su moneda original.
+- Queda abierto el mismo punto para `ScheduledOccurrence.amount`, que hoy se suma tal cual en `comprometido`, `ahorroProgramado` e `ingresoEsperado`. No se resuelve igual que en `Debt`: una ocurrencia futura no tiene un tipo de cambio que congelar, porque todavía no ocurrió. Hay que decidir con qué tasa se proyecta y en qué momento se fija.
 - Las patas de traspaso se excluyen de `gastado` por dos vías redundantes: su tipo es `kind = TRANSFER` y tienen `transferId`.
 - Ninguna fórmula filtra por `accountId`, así que las transacciones de cuentas eliminadas o purgadas siguen contando en el presupuesto de su mes (decisión 6).

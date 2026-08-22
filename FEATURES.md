@@ -60,12 +60,14 @@ Tres notas sobre el orden:
 
 - Criterios de Aceptación:
 
-    - [ ] Cada usuario tendrá de manera predeterminada los siguientes tipos de transacciones: Súpermercado, Hobbies, Servicios, Salidas, Deudas, Mascotas, Salud, Movilización, Ropa/Accesorios, Educación, Regalos, Giro, Sueldo, Casa, Tecnología, Traspaso, Viajes/Paseos, Comida, Compra a Cuotas, Otros.
+    - [ ] Cada usuario tendrá de manera predeterminada los siguientes tipos de transacciones: Súpermercado, Hobbies, Servicios, Salidas, Deudas, Mascotas, Salud, Movilización, Ropa/Accesorios, Educación, Regalos, Giro, Sueldo, Casa, Tecnología, Traspaso, Viajes/Paseos, Comida, Compra a Cuotas, Otros, Otros ingresos.
     - [ ] Añadir un nuevo tipo de transacción, con propiedades Nombre, Naturaleza (Gasto, Ingreso, Traspaso), Ícono, Color, Presupuesto Mensual (constante o específico por mes).
     - [ ] Editar las propiedades de un tipo de transacción.
     - [ ] Eliminar un tipo de transacción. La eliminación es lógica: el tipo deja de aparecer en selectores, pero las transacciones históricas conservan su clasificación y los presupuestos de meses ya cerrados no cambian.
     - [ ] Al eliminar un tipo padre, sus subcategorías se promueven a raíz conservando sus presupuestos.
-    - [ ] Purgar definitivamente un tipo eliminado, exigiendo antes reasignar a otro tipo todas las transacciones, deudas y recurrencias que lo usen. Sus presupuestos se eliminan.
+    - [ ] Purgar definitivamente un tipo eliminado, reasignando automáticamente al tipo comodín de su misma naturaleza todas las transacciones, deudas y recurrencias que lo usen. Sus presupuestos se eliminan.
+    - [ ] Antes de purgar, advertir cuántas transacciones, deudas y recurrencias se van a reasignar y a qué tipo comodín, exigiendo confirmación explícita. La operación no se puede deshacer.
+    - [ ] Los tipos comodín son Otros (Gasto), Otros ingresos (Ingreso) y Traspaso (Traspaso). Son tipos de sistema: no se pueden eliminar, ni purgar, ni anidar como subcategoría, ni recibir subcategorías.
     - [ ] Anidar tipos de transacción como subcategorías de otro tipo, con al menos un nivel de profundidad.
     - [ ] Solo los tipos sin subcategorías (hojas) pueden tener un presupuesto propio. El presupuesto de un tipo padre es siempre la suma de los presupuestos de sus subcategorías.
     - [ ] Solo los tipos de naturaleza Gasto participan en los cálculos de presupuesto. Los de naturaleza Ingreso y Traspaso quedan excluidos.
@@ -115,6 +117,8 @@ Tres notas sobre el orden:
     - [ ] Mostrar lista de transacciones de un mes en específico (seleccionable), pudiendo filtrar por período de fechas, nombre, tipo de transacción, cuenta, montos.
     - [ ] Mostrar presupuesto vs. gasto de un mes en específico, separando por presupuesto en general como también por tipo de transacción. El presupuesto en general es la suma de todos los presupuestos de dicho mes.
     - [ ] Para cada tipo, distinguir tres cifras: presupuestado, gastado (transacciones ya registradas) y comprometido (deudas en contra pendientes e instancias recurrentes pendientes del mes).
+    - [ ] Tanto lo gastado como lo comprometido reflejan únicamente la parte propia de un gasto compartido: lo adjudicado a otra persona se descuenta, y la cifra no cambia al pagarse la instancia ni al cobrarse la deuda.
+    - [ ] Poder ver, para un tipo y mes, cuánto de lo gastado fue adjudicado a otras personas, de modo que el descuento sea explicable y no un monto que no calza con las transacciones listadas.
     - [ ] Mostrar el disponible real del mes como presupuestado menos gastado menos comprometido.
     - [ ] Al sumar el presupuesto general y los gastos por categoría, contabilizar únicamente los tipos hoja para no duplicar los montos de los tipos padre.
     - [ ] Advertir cuando un tipo supere su presupuesto, considerando gastado más comprometido.
@@ -144,6 +148,11 @@ Tres notas sobre el orden:
     - [ ] Marcar como pagada una instancia, añadiendo una transacción a la cual se le puedan editar sus propiedades, tal como se describe en RF4.
     - [ ] Las instancias pendientes de un mes cuentan como monto comprometido contra el presupuesto de su tipo, según lo descrito en RF6.
     - [ ] Las recurrencias de tipo Ingreso también proyectan instancias, y sus montos pendientes conforman el ingreso esperado del mes en vez de consumir presupuesto.
+    - [ ] Definir un reparto por defecto de una recurrencia de tipo Gasto hacia personas del círculo, como monto fijo o como porcentaje del monto de cada instancia.
+    - [ ] Al marcar una instancia como pagada, generar automáticamente una deuda a favor por cada reparto, heredando el tipo de la recurrencia y con fecha límite en la fecha de la instancia.
+    - [ ] Las instancias pendientes de una recurrencia con reparto cuentan como comprometido solo por la parte no adjudicada.
+    - [ ] Ver lo que las instancias futuras van a generar de deuda por persona, sin que esas deudas existan todavía como registros.
+    - [ ] Editar o eliminar un reparto afecta solo a las instancias que se paguen desde entonces; las deudas ya generadas no se modifican.
 
 ## RF8: Gestionar Personas
 
@@ -187,6 +196,10 @@ Tres notas sobre el orden:
     - [ ] Cuando una edición deja la deuda pagada en exceso, mostrar el excedente y ofrecer generar una deuda inversa por esa diferencia, quedando ambas deudas enlazadas.
     - [ ] Generar la deuda inversa es una acción explícita del usuario; una deuda sobrepagada nunca aporta presupuesto disponible.
     - [ ] Las transacciones de pago ya registradas no se modifican al editar o eliminar la deuda, y siguen contabilizándose en el presupuesto del mes en que se registraron.
+    - [ ] Una deuda a favor originada en un ítem descuenta su monto del gasto de esa categoría en el mes del ítem, de modo que el presupuesto refleje solo la parte propia del gasto.
+    - [ ] Las transacciones que pagan una deuda a favor no se contabilizan en ningún presupuesto, por estar ya descontadas en el mes del gasto original. Sí afectan el saldo de la cuenta.
+    - [ ] Rechazar o anular una deuda a favor devuelve el gasto completo a la categoría en su mes de origen, advirtiendo al usuario que se van a mover cifras de un mes pasado.
+    - [ ] Una deuda a favor puede originarse automáticamente al pagar una instancia de una recurrencia con reparto (RF7).
 
 ## RF10: Gestionar Ahorros
 
@@ -215,6 +228,8 @@ Tres notas sobre el orden:
     - [ ] Al registrar una transacción en moneda extranjera, almacenar el monto convertido a la moneda base junto al tipo de cambio aplicado, de modo que los reportes históricos no cambien si el tipo de cambio se mueve.
     - [ ] El tipo de cambio se ingresa manualmente al registrar la transacción, precargando como sugerencia el último valor usado para esa moneda.
     - [ ] Permitir corregir manualmente el tipo de cambio de una transacción ya registrada, recalculando su monto en moneda base.
+    - [ ] Registrar deudas en una moneda distinta a la base, almacenando junto a ellas el tipo de cambio aplicado y los montos convertidos, con el mismo criterio que las transacciones.
+    - [ ] Una deuda originada al adjudicar un ítem usa el mismo tipo de cambio que el ítem, para que lo adjudicado descuente exactamente la parte que corresponde del gasto.
     - [ ] Los presupuestos se definen exclusivamente en la moneda base.
 
 ## RF12: Sincronizar Datos entre Dispositivos
