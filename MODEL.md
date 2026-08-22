@@ -35,6 +35,7 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 13 | El purgado reasigna a un tipo comodín en vez de exigirlo a mano | `TransactionType.isSystem` marca un comodín no eliminable por cada `TypeKind` |
 | 14 | El reparto de un gasto compartido se declara en la recurrencia, no en cada deuda | `RecurringSplit` genera las deudas a favor al pagar cada instancia |
 | 15 | El presupuesto refleja solo la parte propia de un gasto compartido | `adjudicado(T, M)` descuenta de `gastado`; los pagos de deudas a favor quedan fuera |
+| 16 | Una ocurrencia futura proyecta con la última tasa conocida, no con una congelada | `ScheduledOccurrence` lleva `exchangeRate` re-resoluble mientras esté `PENDING` |
 
 ---
 
@@ -388,6 +389,8 @@ SavingSchedule
 
 `SavingSchedule` deliberadamente **no** tiene `typeId`: un ahorro no pertenece a ninguna categoría de gasto, y por eso sus cifras viven a nivel mes y no dentro de `comprometido(T, M)` (decisión 12).
 
+Restricción: los modos calculados (`REMAINING_BUDGET`, `REMAINING_INCOME`) exigen `currency = User.baseCurrency`, y con ellos `minAmount` y `maxAmount` van también en moneda base. Se resuelven a partir de cifras del mes que solo existen en moneda base, así que *"ahorra lo que sobre del presupuesto, pero en dólares"* no tiene un monto bien definido: dependería de la tasa del día de ejecución y el ahorro cambiaría de tamaño según cuándo se resuelva. `FIXED` sí funciona en cualquier moneda.
+
 ### ScheduledOccurrence
 
 ```
@@ -396,6 +399,8 @@ ScheduledOccurrence
   savingScheduleId: SavingSchedule? [FK]
   scheduledDate: Date
   amount: Number              // resuelto; para ahorros calculados se fija al ejecutar
+  exchangeRate: Number        // 1 si la moneda del padre == User.baseCurrency
+  baseAmount: Number          // columna generada
   status: OccurrenceStatus
 ```
 
@@ -412,6 +417,16 @@ Una instancia concreta de una recurrencia o de un ahorro. Existe por dos motivos
 12 meses es el mínimo que hace visible una recurrencia **anual**. Con un horizonte más corto, un cobro anual no existiría en el sistema hasta estar casi encima. Ir mucho más allá tampoco conviene: son filas de futuro casi todas sin usar que además se sincronizan a todos los dispositivos por RF12.
 
 Como la generación es perezosa y del lado del cliente, dos dispositivos pueden intentar crear la misma ocurrencia por separado. Los índices únicos la hacen idempotente: el segundo intento choca contra el índice en vez de duplicar. El código de sincronización debe tratar esa violación como resultado esperado (`ON CONFLICT DO NOTHING`) y no como error.
+
+**Moneda (decisión 16).** `amount` queda en la moneda de la recurrencia o del ahorro que la generó, y `baseAmount` la expresa en `User.baseCurrency` con el mismo patrón de columna generada que `TransactionItem` y `Debt`. Las tres cifras que consumen ocurrencias —`comprometido`, `ahorroProgramado` e `ingresoEsperado`— operan sobre `baseAmount`.
+
+Lo que **no** aplica aquí es congelar la tasa. En `TransactionItem` y `Debt` se congela porque describen algo que ya pasó; una ocurrencia futura no tiene tasa que congelar, porque todavía no ocurre. Se resuelve con la **última tasa que el usuario haya ingresado** para esa moneda —el mismo valor que RF11 precarga como sugerencia— y se vuelve a resolver cada vez que la ocurrencia se regenera o se edita su monto.
+
+Eso deja de pasar solo cuando la ocurrencia sale de `PENDING`: a partir de ahí ninguna fórmula la mira, porque el gasto real pasa a contarse por los ítems de su transacción, que traen su propia tasa ingresada al pagar. No hace falta una regla extra para congelarla; basta la de la decisión 9, que ya conserva intactas las ocurrencias en `PAID` o `SKIPPED` al regenerar.
+
+La consecuencia a tener presente es que el comprometido y el ingreso esperado de un mes con ocurrencias en moneda extranjera se mueven cuando cambia la tasa. Es correcto —son proyecciones, no hechos— y no contradice la decisión 11: lo que no puede moverse solo de un mes cerrado es `gastado` y `presupuestado`, que no dependen de ocurrencias.
+
+Como la tasa se resuelve al materializar y la generación es perezosa, dos dispositivos pueden crear la misma ocurrencia con tasas distintas si uno tiene un valor más reciente. Gana el primero en llegar, por el `ON CONFLICT DO NOTHING` de arriba, y la diferencia se corrige sola en la siguiente regeneración.
 
 Restricción: exactamente uno de `recurringTransactionId` / `savingScheduleId` definido.
 
@@ -549,14 +564,14 @@ comprometido(T, M)  = Σ MAX(0, Debt.baseAmount - Debt.paidBaseAmount)
                         donde typeId = T, direction = PAYABLE,
                               status abierto, approvalStatus ≠ PENDING,
                               y dueDate cae en M
-                    + Σ MAX(0, ScheduledOccurrence.amount - reparto(o))
+                    + Σ MAX(0, ScheduledOccurrence.baseAmount - reparto(o))
                         donde recurringTransactionId ≠ null, status = PENDING,
                               typeId de su recurrencia = T,
                               y scheduledDate cae en M
 
-reparto(o)          = Σ RecurringSplit de la recurrencia de o
-                        FIXED   → value
-                        PERCENT → o.amount × value / 100
+reparto(o)          = Σ RecurringSplit de la recurrencia de o        // en moneda base
+                        FIXED   → value × o.exchangeRate
+                        PERCENT → o.baseAmount × value / 100
 
 disponible(T, M)    = presupuestado - gastado - comprometido
 ```
@@ -577,11 +592,11 @@ gastadoMes(M)       = Σ gastado(T, M)       sobre hojas
 comprometidoMes(M)  = Σ comprometido(T, M)  sobre hojas
 disponibleMes(M)    = presupuestadoMes - gastadoMes - comprometidoMes
 
-ahorroProgramado(M) = Σ ScheduledOccurrence.amount
+ahorroProgramado(M) = Σ ScheduledOccurrence.baseAmount
                         donde savingScheduleId ≠ null, status = PENDING,
                               y scheduledDate cae en M
 
-ingresoEsperado(M)  = Σ ScheduledOccurrence.amount
+ingresoEsperado(M)  = Σ ScheduledOccurrence.baseAmount
                         donde su recurrencia es de kind = INCOME,
                               status = PENDING, y scheduledDate cae en M
                     + Σ TransactionItem.baseAmount
@@ -600,7 +615,7 @@ REMAINING_INCOME → ingresoEsperado(M)
                    - ahorros ya resueltos antes en M
 ```
 
-Acotado por `minAmount` y `maxAmount` cuando existan.
+Acotado por `minAmount` y `maxAmount` cuando existan. `FIXED` resuelve en la moneda del ahorro; los dos modos calculados resuelven directamente en moneda base, por la restricción de `SavingSchedule`.
 
 Los ahorros de un mismo mes se resuelven en orden de `scheduledDate`, y cada uno descuenta los anteriores. Sin esa regla, dos ahorros `REMAINING_BUDGET` en el mismo mes calcularían ambos sobre el mismo disponible y cada uno se llevaría el total.
 
@@ -614,6 +629,6 @@ Los ahorros de un mismo mes se resuelven en orden de `scheduledDate`, y cada uno
 - Una deuda a favor rechazada o anulada sale de `adjudicado` y el gasto vuelve a ser 100 % del usuario. Es correcto —nadie va a pagar esa parte— pero mueve las cifras de un mes pasado, así que conviene advertirlo al anular.
 - Las deudas pendientes de aprobación no entran en `adjudicado`, por el mismo criterio de RF8 que las mantiene fuera de `comprometido` hasta ser aceptadas.
 - Toda la agregación opera sobre columnas en moneda base congeladas al registrar —`TransactionItem.baseAmount` y `Debt.baseAmount` / `paidBaseAmount`—, nunca sobre los montos en su moneda original.
-- Queda abierto el mismo punto para `ScheduledOccurrence.amount`, que hoy se suma tal cual en `comprometido`, `ahorroProgramado` e `ingresoEsperado`. No se resuelve igual que en `Debt`: una ocurrencia futura no tiene un tipo de cambio que congelar, porque todavía no ocurrió. Hay que decidir con qué tasa se proyecta y en qué momento se fija.
+- Las ocurrencias son la excepción a lo anterior: su `baseAmount` es una proyección con la última tasa conocida y se re-resuelve mientras la ocurrencia siga `PENDING` (decisión 16). Solo alimenta cifras que ya son proyecciones —`comprometido`, `ahorroProgramado`, `ingresoEsperado`—, nunca `gastado`.
 - Las patas de traspaso se excluyen de `gastado` por dos vías redundantes: su tipo es `kind = TRANSFER` y tienen `transferId`.
 - Ninguna fórmula filtra por `accountId`, así que las transacciones de cuentas eliminadas o purgadas siguen contando en el presupuesto de su mes (decisión 6).

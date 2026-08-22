@@ -212,6 +212,7 @@ Tres notas sobre el orden:
     - [ ] Cuando el monto es calculado según presupuesto, el ahorro toma el presupuesto restante del mes al momento de ejecutarse, pudiendo definirse un monto mínimo y un tope máximo.
     - [ ] Ofrecer un tercer modo de monto calculado según el ingreso esperado del mes: lo que reste del ingreso proyectado tras descontar lo gastado y lo comprometido.
     - [ ] Cuando hay varios ahorros calculados en un mismo mes, resolverlos en orden de fecha, descontando cada uno los montos ya asignados a los anteriores.
+    - [ ] Los modos de monto calculado solo están disponibles para ahorros en la moneda base, por depender de cifras del mes que solo existen en esa moneda. El monto fijo funciona en cualquier moneda.
     - [ ] Editar un ahorro recurrente.
     - [ ] Eliminar un ahorro recurrente, manteniendo sus transacciones asociadas.
     - [ ] Ejecutar un ahorro genera el traspaso hacia la cuenta de destino, según lo descrito en RF5.
@@ -230,6 +231,8 @@ Tres notas sobre el orden:
     - [ ] Permitir corregir manualmente el tipo de cambio de una transacción ya registrada, recalculando su monto en moneda base.
     - [ ] Registrar deudas en una moneda distinta a la base, almacenando junto a ellas el tipo de cambio aplicado y los montos convertidos, con el mismo criterio que las transacciones.
     - [ ] Una deuda originada al adjudicar un ítem usa el mismo tipo de cambio que el ítem, para que lo adjudicado descuente exactamente la parte que corresponde del gasto.
+    - [ ] Las instancias futuras de recurrencias y ahorros en moneda extranjera se proyectan con el último tipo de cambio conocido para esa moneda, actualizándose mientras sigan pendientes.
+    - [ ] Al marcar pagada una instancia proyectada, el tipo de cambio que vale es el ingresado en su transacción, no el usado para proyectarla.
     - [ ] Los presupuestos se definen exclusivamente en la moneda base.
 
 ## RF12: Sincronizar Datos entre Dispositivos
