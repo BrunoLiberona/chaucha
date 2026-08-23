@@ -36,6 +36,7 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 14 | El reparto de un gasto compartido se declara en la recurrencia, no en cada deuda | `RecurringSplit` genera las deudas a favor al pagar cada instancia |
 | 15 | El presupuesto refleja solo la parte propia de un gasto compartido | `adjudicado(T, M)` descuenta de `gastado`; los pagos de deudas a favor quedan fuera |
 | 16 | Una ocurrencia futura proyecta con la última tasa conocida, no con una congelada | `ScheduledOccurrence` lleva `exchangeRate` re-resoluble mientras esté `PENDING` |
+| 17 | Última escritura gana, salvo agregados, acumuladores y transiciones con efecto | `updatedAt` lo sella el cliente; `Debt.paidAmount` pasa a ser derivado |
 
 ---
 
@@ -257,6 +258,8 @@ Debt
 ```
 
 `typeId` es lo que permite que una deuda afecte un presupuesto: sin categoría no se puede imputar a ninguno. Cuando la deuda nace de adjudicar un ítem, se hereda del ítem y queda editable.
+
+**`paidAmount` es derivado, no editable** (decisión 17). Se recalcula como la suma de las transacciones con `paidDebtId` apuntando a esta deuda, expresadas en la moneda de la deuda; un pago registrado en otra moneda se convierte con el tipo de cambio de esa transacción. Es el mismo principio de la decisión 2 —el monto vive en los hechos que lo componen, no en un campo aparte— y aquí además es lo que hace la sincronización segura: dos pagos registrados sin conexión en dispositivos distintos son dos filas que se suman, mientras que dos ediciones de un contador se pisan y una se pierde.
 
 **Moneda.** `Debt` recibe el mismo tratamiento que `TransactionItem` (RF11): `amount` y `paidAmount` quedan en la moneda en que se acordó la deuda, y las columnas generadas los expresan en `User.baseCurrency` con un tipo de cambio congelado al crearla.
 
@@ -535,6 +538,36 @@ Los comodines no se pueden purgar, porque no habría a dónde reasignar sus prop
 | `Debt` (saldada) | `contactId` | `SET NULL` |
 
 Si el contacto tenía `linkedUserId`, purgarlo rompe la conexión, lo que hay que propagar al otro lado: la fila espejo de la contraparte queda sin vínculo y debe notificarse.
+
+---
+
+## Sincronización y resolución de conflictos
+
+RF12. La aplicación escribe siempre contra una réplica local y sincroniza después, así que dos dispositivos pueden editar la misma fila sin verse. Hace falta una regla determinista: el mismo par de cambios tiene que converger al mismo resultado en todos los dispositivos, sin importar en qué orden lleguen.
+
+**Regla base: última escritura gana** (decisión 17). Ante dos versiones de una fila, sobrevive la de `updatedAt` mayor, campo a campo no: la fila completa. Es lo apropiado para esta aplicación —los dispositivos son de una sola persona, que rara vez edita el mismo registro en dos aparatos a la vez— y evita todo el aparato de los CRDT para un problema que en la práctica casi no ocurre.
+
+**`updatedAt` lo sella el cliente, no el servidor.** Parece al revés, porque el reloj del cliente puede estar mal, pero sellar en el servidor rompe el orden: un dispositivo que estuvo tres días sin conexión llegaría con una escritura *más nueva* que otra hecha ayer online, y ganaría un cambio que el usuario hizo antes. Lo que debe ordenar la resolución es el momento en que se hizo la edición, no el momento en que llegó. Contra el desfase de reloj basta con que el servidor rechace marcas de tiempo muy adelantadas respecto de la suya; si alguna vez hiciera falta más rigor, el reemplazo natural es un reloj lógico híbrido.
+
+Las eliminaciones no son un caso aparte: `deletedAt` es un campo más y compite por `updatedAt` como cualquier otro. Por eso los tombstones de la decisión 4 son la base de todo esto.
+
+### Dónde no basta con la última escritura
+
+Tres situaciones donde aplicar la regla base al pie de la letra corrompe datos.
+
+**1. Los agregados se resuelven completos.** `Transaction` y sus `TransactionItem` son una unidad: el monto, la moneda y el tipo salen de los ítems (decisión 2). Resolviendo fila por fila, un dispositivo que reemplaza el desglose por `[Z]` y otro que lo deja en `[X, Y]` pueden converger a `[X, Y, Z]`, con un monto que nadie registró, o dejar la transacción sin ningún ítem, que el modelo prohíbe. La unidad de resolución es la transacción con sus ítems: gana el desglose completo de la versión más nueva.
+
+**2. Los acumuladores se derivan, no se resuelven.** `Debt.paidAmount` era el único contador del modelo y por eso pasó a ser derivado: dos pagos parciales registrados sin conexión en dos dispositivos son dos transacciones distintas que se suman, mientras que dos ediciones del contador se pisan y una desaparece —justo el error que el usuario no puede detectar, porque la deuda queda con un saldo verosímil pero falso—. Se recalcula tras cada sincronización a partir de las transacciones con `paidDebtId`.
+
+**3. Las transiciones con efecto colateral no se ordenan por reloj.** Una `ScheduledOccurrence` marcada `PAID` en un dispositivo y `SKIPPED` en otro no se resuelve por `updatedAt`: **`PAID` gana siempre**, porque dejó atrás una transacción que existe. Quedarse con `SKIPPED` por ser más reciente dejaría esa transacción huérfana, contando en el presupuesto sin ocurrencia que la explique. Lo mismo entre `PAID` y `PENDING`.
+
+### Purgados y dispositivos desconectados
+
+El purgado de un `TransactionType` es la única operación que borra filas físicamente, y un dispositivo desconectado puede haber creado mientras tanto transacciones que apuntan al tipo purgado. Al sincronizar, esas referencias reciben la misma reasignación al comodín que se aplicó al purgar (decisión 13), en vez de rechazarse por clave foránea. La regla de purgado no es solo una operación puntual: hay que conservar a qué comodín se reasignó cada tipo purgado el tiempo suficiente para aplicarla a lo que llegue tarde.
+
+### Qué se le avisa al usuario
+
+RF12 pide notificar cuando la resolución descarta cambios propios. Con la regla base eso es detectable: si al sincronizar la versión remota gana sobre una edición local que todavía no se había enviado, hubo una pérdida real y hay que decirlo. Las tres excepciones de arriba, en cambio, no descartan nada —suman, o eligen la única opción coherente— y no necesitan aviso.
 
 ---
 

@@ -42,7 +42,7 @@ Estos dos archivos son la **fuente de verdad**. Léelos antes de implementar cua
 | Archivo | Contiene |
 |---|---|
 | `FEATURES.md` | Los 12 requisitos funcionales con sus criterios de aceptación, **ordenados por orden de desarrollo** y con tabla de dependencias |
-| `MODEL.md` | El modelo de datos completo: entidades, enumeraciones, reglas de borrado, fórmulas de presupuesto, y las 12 decisiones de diseño con su justificación |
+| `MODEL.md` | El modelo de datos completo: entidades, enumeraciones, reglas de borrado, fórmulas de presupuesto, sincronización y resolución de conflictos, y las 17 decisiones de diseño con su justificación |
 | `UML-initial.png` | Punto de partida histórico. **No refleja el estado actual**, se conserva solo como referencia |
 
 ### Convenciones de estos documentos
@@ -67,6 +67,8 @@ Los detalles y el porqué están en `MODEL.md`; esto es el resumen de lo que má
 - La agregación de presupuesto siempre usa `TransactionItem.baseAmount` (moneda base, congelada al registrar), nunca `amount`.
 - Editar el presupuesto constante **no** cambia meses pasados: inserta una `BudgetRule` nueva con `validFrom` en el mes actual.
 - Los ahorros y los ingresos se calculan **a nivel mes**, nunca dentro del presupuesto de una categoría.
-- Eliminar `Account`, `TransactionType` o `Contact` es borrado lógico (`deletedAt`). El purgado físico tiene reglas distintas por entidad; ojo con `TransactionType`, que exige reasignación previa y nunca `SET NULL`.
+- Eliminar `Account`, `TransactionType` o `Contact` es borrado lógico (`deletedAt`). El purgado físico tiene reglas distintas por entidad; ojo con `TransactionType`, que **nunca** usa `SET NULL`: reasigna sus referencias al tipo comodín (`isSystem`) de su misma naturaleza.
+- `Debt.paidAmount` es derivado: se recalcula desde las transacciones con `paidDebtId`, nunca se edita como contador. Es lo que evita perder pagos parciales al sincronizar.
+- La resolución de conflictos es última escritura gana con marca de tiempo **del cliente**, salvo tres excepciones (transacción+ítems como unidad, acumuladores derivados, y `PAID` ganándole a `SKIPPED`).
 - Todas las entidades llevan `id`, `createdAt`, `updatedAt` y `deletedAt?`. `deletedAt` es lo que permite propagar borrados a dispositivos que estaban sin conexión.
 - Cada entidad con `userId` lleva política RLS `userId = auth.uid()`.

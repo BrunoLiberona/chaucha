@@ -244,6 +244,12 @@ Tres notas sobre el orden:
     - [ ] Todas las operaciones de escritura funcionan sin conexión, encolándose localmente hasta poder sincronizarse.
     - [ ] Al recuperar la conexión, los cambios locales pendientes se envían a la nube y los cambios remotos se descargan, sin intervención del usuario.
     - [ ] Las eliminaciones se propagan a todos los dispositivos, incluidos los que estaban sin conexión al momento de eliminar.
-    - [ ] Ante ediciones concurrentes del mismo registro en dos dispositivos, resolver el conflicto de forma determinista y notificar al usuario cuando la resolución descarte cambios suyos.
+    - [ ] Ante ediciones concurrentes del mismo registro en dos dispositivos, gana la edición más reciente según la marca de tiempo del dispositivo que la hizo, no la del momento en que llegó al servidor.
+    - [ ] Notificar al usuario cuando la resolución descarte una edición local suya que aún no se había sincronizado.
+    - [ ] Una transacción y su desglose se resuelven como una unidad: nunca puede quedar un desglose mezclado entre dos versiones ni una transacción sin ítems.
+    - [ ] Los pagos parciales de una deuda registrados sin conexión en dispositivos distintos se suman, sin que ninguno se pierda.
+    - [ ] Una instancia recurrente marcada como pagada en un dispositivo y omitida en otro queda como pagada, para no dejar su transacción sin respaldo.
+    - [ ] Las transacciones creadas sin conexión contra un tipo que fue purgado mientras tanto se reasignan al mismo comodín que recibió al resto (RF3), en vez de rechazarse.
+    - [ ] El reloj de un dispositivo desajustado no puede hacer que sus cambios ganen indefinidamente: el servidor rechaza marcas de tiempo muy adelantadas respecto de la suya.
     - [ ] Un usuario solo puede leer y escribir sus propios datos, salvo los que le hayan sido compartidos explícitamente por una conexión aceptada (RF8).
     - [ ] Mostrar el estado de sincronización: sin conexión, sincronizando, o al día.

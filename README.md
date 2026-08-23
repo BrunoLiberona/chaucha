@@ -1,42 +1,83 @@
 # Payments App
 
-Aplicación personal de finanzas para registrar gastos, ingresos, deudas, cuotas, cobros recurrentes y presupuestos. Sincronización en tiempo real entre dispositivos.
+Aplicación personal de finanzas: gastos, ingresos, deudas entre personas, transacciones recurrentes, ahorros y presupuestos mensuales por categoría. Funciona local sin cuenta y sincroniza con la nube si el usuario se registra.
+
+## Estado
+
+El proyecto está en scaffold: `App.tsx` tiene una única ruta placeholder al dashboard y todavía no hay componentes ni lógica de negocio. El diseño, en cambio, está cerrado y documentado.
+
+> `src/types/index.ts` contiene un modelo de datos del scaffold inicial que **contradice a `MODEL.md`**. Está obsoleto y hay que reemplazarlo al implementar el modelo real.
+
+## Documentación
+
+Estos archivos son la fuente de verdad. Léelos antes de implementar cualquier funcionalidad o tocar el esquema.
+
+| Archivo | Contiene |
+|---|---|
+| [`FEATURES.md`](FEATURES.md) | Los 12 requisitos funcionales con sus criterios de aceptación, ordenados por orden de desarrollo |
+| [`MODEL.md`](MODEL.md) | El modelo de datos completo: entidades, reglas de borrado, fórmulas de presupuesto, sincronización y las 17 decisiones de diseño |
+| `UML-initial.png` | Punto de partida histórico. No refleja el estado actual, se conserva como referencia |
 
 ## Stack
 
-- **Frontend:** React + TypeScript + Vite
-- **Estilos:** Tailwind CSS v4
+### En el repo
+
+- **Frontend:** React 19 + TypeScript + Vite
+- **Estilos:** Tailwind CSS v4, vía `@tailwindcss/vite` (sin `tailwind.config`)
 - **Estado:** Zustand
 - **Formularios:** React Hook Form + Zod
-- **Backend / Auth / Realtime:** Supabase
-- **Mobile:** Capacitor (iOS + Android) — próximamente
-- **Desktop:** Tauri — próximamente
+- **Router:** React Router v7
+- **Fechas:** date-fns
+- **Backend / Auth / Realtime:** Supabase (Postgres)
 
-## Funcionalidades planificadas
+### Planificado
 
-- [ ] Autenticación (email/password, magic link)
-- [ ] Registro de transacciones (gastos, ingresos, deudas, cuotas)
-- [ ] Cobros y gastos recurrentes
-- [ ] Presupuestos por categoría
-- [ ] Dashboard con resumen y gráficos
-- [ ] Sincronización en tiempo real entre dispositivos
-- [ ] Soporte multi-moneda
-- [ ] Exportación de datos
+- **Local-first:** réplica en IndexedDB y sincronización propia contra Supabase (RF12). No se usa un motor de sync de terceros: el volumen de datos de un usuario cabe entero en el cliente, y las reglas de resolución de conflictos son específicas del dominio (ver `MODEL.md`).
+- **Instalable:** PWA, para no depender de las tiendas de aplicaciones.
+- **Mobile (Capacitor) y desktop (Tauri):** solo si aparece una necesidad nativa concreta. No son requisito de ningún RF.
+
+## Requisitos funcionales
+
+Ordenados por orden de desarrollo. Los criterios de aceptación de cada uno están en [`FEATURES.md`](FEATURES.md).
+
+- [ ] RF1 — Crear cuenta / identificarse
+- [ ] RF2 — Gestionar cuentas bancarias
+- [ ] RF3 — Gestionar tipos de transacción
+- [ ] RF4 — Gestionar transacciones
+- [ ] RF5 — Registrar traspasos entre cuentas
+- [ ] RF6 — Visualizar movimientos vs. presupuesto
+- [ ] RF7 — Gestionar transacciones recurrentes
+- [ ] RF8 — Gestionar personas
+- [ ] RF9 — Gestionar deudas
+- [ ] RF10 — Gestionar ahorros
+- [ ] RF11 — Gestionar múltiples monedas
+- [ ] RF12 — Sincronizar datos entre dispositivos
+
+RF6 es el primer punto en que la aplicación es útil: RF1 a RF5 construyen la base para llegar ahí.
 
 ## Setup local
 
-1. Clonar el repo
-2. Copiar `.env.example` a `.env` y completar con las credenciales de Supabase
-3. Instalar dependencias
+1. Clonar el repo e instalar dependencias:
 
 ```bash
 npm install
 ```
 
-4. Correr en modo desarrollo
+2. Copiar `.env.example` a `.env` y completar con las credenciales de Supabase.
+
+3. Correr en modo desarrollo:
 
 ```bash
 npm run dev
+```
+
+## Comandos
+
+```bash
+npm run dev      # servidor de desarrollo
+npm run build    # tsc -b && vite build
+npm run lint     # eslint
+npm run preview  # preview del build
 ```
 
 ## Variables de entorno
@@ -46,4 +87,4 @@ VITE_SUPABASE_URL=https://your-project.supabase.co
 VITE_SUPABASE_ANON_KEY=your-anon-key-here
 ```
 
-Obtené estos valores desde el dashboard de tu proyecto en [supabase.com](https://supabase.com).
+Obtén estos valores desde el dashboard de tu proyecto en [supabase.com](https://supabase.com).
