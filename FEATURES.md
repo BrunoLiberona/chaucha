@@ -29,12 +29,17 @@ Tres notas sobre el orden:
 
 - Criterios de Aceptación:
 
-    - [ ] Al ingresar a la aplicación por primera vez, preguntar si es que desea crearse una cuenta o no.
-    - [ ] Se debe ingresar un nombre para usar la aplicación.
+    - [x] Al ingresar a la aplicación por primera vez, preguntar si es que desea crearse una cuenta o no.
+    - [x] Se debe ingresar un nombre para usar la aplicación.
     - [ ] Si se crea una cuenta, los cambios locales se sincronizarán con la nube.
-    - [ ] Si no se crea una cuenta, la aplicación debe funcionar completamente en modo local, sin bloquear ninguna funcionalidad salvo las que requieren conexión con otros usuarios (RF8, adjudicación de deudas a contactos vinculados).
+    - [x] Si no se crea una cuenta, la aplicación debe funcionar completamente en modo local, sin bloquear ninguna funcionalidad salvo las que requieren conexión con otros usuarios (RF8, adjudicación de deudas a contactos vinculados).
     - [ ] Un usuario en modo local puede crear una cuenta posteriormente, migrando todos sus datos locales existentes a la nube sin pérdida.
-    - [ ] Configurar las preferencias del usuario: moneda base y zona horaria, usadas para todos los cálculos de presupuesto y para determinar a qué mes pertenece cada transacción.
+    - [x] Configurar las preferencias del usuario: moneda base y zona horaria, usadas para todos los cálculos de presupuesto y para determinar a qué mes pertenece cada transacción.
+
+- Verificación:
+
+    - [x] **Camino local, probado en navegador** (2026-08-23): arranque sin credenciales, onboarding completo, validación del formulario, guards de ruta en ambos sentidos, persistencia en IndexedDB tras recargar, y edición de preferencias que sobrevive a la recarga. Consola sin errores ni advertencias.
+    - [ ] **Camino con cuenta, sin probar**: registro, inicio de sesión, migración de los datos locales a la nube conservando el `id` (decisión 18), y las políticas RLS. Requiere un `.env` con credenciales de Supabase y la migración `supabase/migrations/0001_users.sql` aplicada al proyecto.
 
 ## RF2: Gestionar Cuentas Bancarias
 

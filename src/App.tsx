@@ -1,14 +1,118 @@
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import type { JSX } from "react";
+import { useEffect } from "react";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { onAuthChange } from "./services/auth";
+import Dashboard from "./routes/Dashboard";
+import Onboarding from "./routes/Onboarding";
+import Settings from "./routes/Settings";
+import SignIn from "./routes/SignIn";
+import { useSession } from "./stores/session";
 
-function App() {
-  return (
-    <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<Navigate to="/dashboard" replace />} />
-        <Route path="/dashboard" element={<div className="p-8 text-xl font-bold">Dashboard — coming soon</div>} />
-      </Routes>
-    </BrowserRouter>
-  )
+/**
+ * Waiting screen shown while it is resolved whether this device already had a
+ * user.
+ */
+function Loading(): JSX.Element {
+    return (
+        <div className="flex min-h-dvh items-center justify-center bg-slate-100">
+            <p className="text-sm text-slate-500">Cargando…</p>
+        </div>
+    );
 }
 
-export default App
+/**
+ * RF1: with no user on the device there is no entering the application, only
+ * onboarding. Whether that user has an account is irrelevant — local mode
+ * blocks nothing.
+ */
+function RequireUser({ children }: { children: React.ReactNode }): JSX.Element {
+    const status = useSession((s) => s.status);
+    const user = useSession((s) => s.user);
+    const location = useLocation();
+
+    if (status === "loading") return <Loading />;
+    if (!user) return <Navigate to="/bienvenida" replace state={{ from: location }} />;
+    return <>{children}</>;
+}
+
+/** The other way around: whoever already has a user does not go back to onboarding. */
+function RequireNoUser({ children }: { children: React.ReactNode }): JSX.Element {
+    const status = useSession((s) => s.status);
+    const user = useSession((s) => s.user);
+
+    if (status === "loading") return <Loading />;
+    if (user) return <Navigate to="/dashboard" replace />;
+    return <>{children}</>;
+}
+
+/**
+ * Signing in is allowed on top of a local user: that is the case of someone who
+ * already had an account and started using the app without it on another
+ * device. What makes no sense is signing in twice.
+ */
+function RequireSignedOut({ children }: { children: React.ReactNode }): JSX.Element {
+    const status = useSession((s) => s.status);
+    const isSignedIn = useSession((s) => s.isSignedIn);
+
+    if (status === "loading") return <Loading />;
+    if (isSignedIn) return <Navigate to="/dashboard" replace />;
+    return <>{children}</>;
+}
+
+/**
+ * Application root: boots the session and defines the route map.
+ */
+function App(): JSX.Element {
+    const bootstrap = useSession((s) => s.bootstrap);
+    const handleAuthChange = useSession((s) => s.handleAuthChange);
+
+    useEffect(() => {
+        void bootstrap();
+        return onAuthChange((session) => {
+            void handleAuthChange(session);
+        });
+    }, [bootstrap, handleAuthChange]);
+
+    return (
+        <BrowserRouter>
+            <Routes>
+                <Route path="/" element={<Navigate to="/dashboard" replace />} />
+                <Route
+                    path="/bienvenida"
+                    element={
+                        <RequireNoUser>
+                            <Onboarding />
+                        </RequireNoUser>
+                    }
+                />
+                <Route
+                    path="/entrar"
+                    element={
+                        <RequireSignedOut>
+                            <SignIn />
+                        </RequireSignedOut>
+                    }
+                />
+                <Route
+                    path="/dashboard"
+                    element={
+                        <RequireUser>
+                            <Dashboard />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/ajustes"
+                    element={
+                        <RequireUser>
+                            <Settings />
+                        </RequireUser>
+                    }
+                />
+                <Route path="*" element={<Navigate to="/dashboard" replace />} />
+            </Routes>
+        </BrowserRouter>
+    );
+}
+
+export default App;
