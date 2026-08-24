@@ -79,6 +79,7 @@ Estos dos archivos son la **fuente de verdad**. Léelos antes de implementar cua
 - Los criterios usan `    - [ ] ` (4 espacios de indentación, un solo espacio dentro de los corchetes — es la sintaxis válida de GFM).
 - Finales de línea CRLF. Mantenerlos al editar.
 - Al cerrar una decisión de diseño, agregarla a la tabla de decisiones de `MODEL.md` con su consecuencia, no solo aplicar el cambio.
+- Al implementar un RF, marcar sus criterios cumplidos con `[x]` y agregarle un bloque `- Verificación:` después de los criterios, con la misma sintaxis de casillas. Va una casilla por camino probado, con la fecha, y una sin marcar por cada camino que quede pendiente indicando qué hace falta para probarlo. Un criterio marcado dice que el código existe; la verificación dice que alguien lo vio funcionar, que no es lo mismo.
 
 ## Estado del código
 
