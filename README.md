@@ -74,11 +74,16 @@ npm run dev
 ## Comandos
 
 ```bash
-npm run dev      # servidor de desarrollo
-npm run build    # tsc -b && vite build
-npm run lint     # eslint
-npm run preview  # preview del build
+npm run dev           # servidor de desarrollo
+npm run build         # tsc -b && vite build
+npm run lint          # eslint
+npm run lint:fix      # eslint --fix
+npm run format        # prettier --write .
+npm run check         # tipos + lint + formato
+npm run preview       # preview del build
 ```
+
+El estilo lo define Prettier (4 espacios, comillas dobles, punto y coma) y las reglas de corrección, seguridad y documentación las define ESLint con tipos. `npm run check` es lo que tiene que pasar antes de dar por terminado un cambio; las convenciones están en [`CLAUDE.md`](CLAUDE.md).
 
 ## Variables de entorno
 

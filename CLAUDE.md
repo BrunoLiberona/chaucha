@@ -27,13 +27,41 @@ Mobile (Capacitor) y desktop (Tauri) están planificados, no implementados.
 ## Comandos
 
 ```bash
-npm run dev      # servidor de desarrollo
-npm run build    # tsc -b && vite build
-npm run lint     # eslint
-npm run preview  # preview del build
+npm run dev           # servidor de desarrollo
+npm run build         # tsc -b && vite build
+npm run lint          # eslint
+npm run lint:fix      # eslint --fix
+npm run format        # prettier --write .
+npm run check         # tipos + lint + formato; esto es lo que tiene que pasar
+npm run preview       # preview del build
 ```
 
 Requiere `.env` con `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` (ver `.env.example`).
+
+## Convenciones de código
+
+**Todos los comentarios y JSDoc en archivos de código van en inglés.** El español queda reservado para los `.md` (`README.md`, `FEATURES.md`, `MODEL.md`, este archivo) y para los textos que ve el usuario en la interfaz. Aplica a `.ts`, `.tsx`, `.js`, `.sql` y archivos de configuración.
+
+**Al terminar cualquier cambio de código hay que correr `npm run check`.** Cubre tipos, ESLint y Prettier de una sola pasada.
+
+Sobre qué corregir de lo que reporte: **solo lo que sea consecuencia del cambio recién hecho.** Si el check alerta de algo preexistente o ajeno al trabajo en curso, se informa y se deja anotado, pero no se arregla sobre la marcha: mezclar un arreglo no relacionado con la funcionalidad en desarrollo ensucia el diff y hace imposible revisar ninguna de las dos cosas.
+
+Formato (lo aplica Prettier, no hay que pensarlo): **4 espacios, comillas dobles, punto y coma obligatorio**, ancho 100, `trailingComma: all`, finales de línea CRLF. Prettier ignora los `*.md` a propósito: reformatearía los criterios de aceptación y rompería la sintaxis `    - [ ] ` descrita más abajo.
+
+Lo que el linter exige:
+
+- **Tipo de retorno explícito en toda función.** Los callbacks en línea quedan exentos, porque anotarlos estorba más de lo que documenta.
+- **JSDoc en cada declaración de función**, con descripción. Sin `@param` ni `@returns`: los tipos ya están en la firma y repetirlos solo se desincroniza.
+- **Declaraciones de función a nivel de archivo**, nunca `const foo = () => {}`. Dentro de un componente o un callback la arrow está bien.
+- Nada de promesas flotantes, ni `!` para silenciar un posible null, ni `==`.
+- `TODO`, `FIXME`, `HACK`, `HOTFIX`, `XXX`, `WIP` **al comienzo** de un comentario se avisan como deuda técnica. La regla mira solo el comienzo y no el comentario completo porque los comentarios están en español, donde "todo" es una palabra corriente.
+
+Lo que el linter no puede verificar y hay que respetar igual:
+
+- **No sobre-modularizar.** No extraer una función auxiliar que se usa una sola vez, salvo que el padre quede demasiado largo o muy anidado. Tres líneas parecidas son mejores que una abstracción prematura.
+- **Sin constantes a nivel de módulo salvo que se compartan.** Se declaran dentro de la función que las usa, en `camelCase`. Solo suben a nivel de módulo, en `SCREAMING_SNAKE_CASE`, cuando más de una función las usa y compartirlas significa algo.
+- **Las auxiliares van debajo de quien las llama primero**, no arriba. La lógica se lee en el orden en que ocurre, al revés de la convención de declaración adelantada de C.
+- **Comentarios de bloque breves dentro de las funciones.** Cada paso lógico distinto lleva un `// Descripción` justo antes, separado del bloque anterior por una línea en blanco. Sin separadores decorativos (`//===`, `// ---`) ni bloques de comentario multilínea.
 
 ## Documentación del diseño
 

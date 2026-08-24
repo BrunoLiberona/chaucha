@@ -1,0 +1,8 @@
+dist
+node_modules
+package-lock.json
+
+# The design docs use a list syntax Prettier would reflow: acceptance criteria
+# are `    - [ ] ` with exactly 4 spaces, and reformatting them would break the
+# convention described in CLAUDE.md.
+*.md
