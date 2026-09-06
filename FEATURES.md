@@ -39,7 +39,9 @@ Tres notas sobre el orden:
 - Verificación:
 
     - [x] **Camino local, probado en navegador** (2026-08-23): arranque sin credenciales, onboarding completo, validación del formulario, guards de ruta en ambos sentidos, persistencia en IndexedDB tras recargar, y edición de preferencias que sobrevive a la recarga. Consola sin errores ni advertencias.
-    - [ ] **Camino con cuenta, sin probar**: registro, inicio de sesión, migración de los datos locales a la nube conservando el `id` (decisión 18), y las políticas RLS. Requiere un `.env` con credenciales de Supabase y la migración `supabase/migrations/0001_users.sql` aplicada al proyecto.
+    - [x] **Suite automatizada** (2026-08-30): 123 pruebas de Vitest sobre esquemas, repositorios, réplica Dexie, store de sesión, formularios y guards de ruta, con Supabase reemplazado por un doble; más 8 de Playwright que repiten el camino local en Chromium (onboarding, validación, guards, persistencia tras recargar y edición de preferencias sin conexión, con la consola limpia como aserción). Se corren con `npm run check` y `npm run test:e2e`.
+    - [ ] **Camino con cuenta, sin probar contra un Supabase real**: registro, inicio de sesión, migración de los datos locales a la nube conservando el `id` (decisión 18) y confirmación por correo. La lógica está cubierta por los tests de `sync.test.ts` y `session.test.ts`, que además fijan el shape exacto de la fila `users`, pero nadie lo ha visto funcionar contra el proyecto de verdad. Requiere un `.env` con credenciales de Supabase y la migración `supabase/migrations/0001_users.sql` aplicada.
+    - [ ] **Políticas RLS, sin correr todavía**: `supabase/tests/rls_users.test.sql` (pgTAP) comprueba que una cuenta no pueda leer, editar ni borrar las filas de otra, y que la anon key sola no lea nada. Requiere Docker y `supabase start`; corre en CI en cada push.
 
 ## RF2: Gestionar Cuentas Bancarias
 
