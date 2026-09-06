@@ -137,6 +137,25 @@ export default defineConfig([
         },
     },
 
+    // Tests: the correctness rules still apply, the documentation ones do
+    // not. A JSDoc on top of every fixture repeats what the `it` description
+    // already says, and a test file is read as a list of cases, not as an API.
+    {
+        files: ["src/**/*.test.{ts,tsx}", "src/test/**/*.{ts,tsx}"],
+        rules: {
+            "jsdoc/require-jsdoc": "off",
+        },
+    },
+
+    // End-to-end suite: it runs under Playwright, in Node, against a browser
+    // it drives from outside. Type-aware rules would need the application
+    // project, which this code is deliberately not part of.
+    {
+        files: ["e2e/**/*.ts", "playwright.config.ts"],
+        extends: [js.configs.recommended, tseslint.configs.recommended, prettier],
+        languageOptions: { globals: globals.node },
+    },
+
     // Configuration files: outside the TypeScript project, so it makes no sense
     // to analyse them with rules that need type information.
     {

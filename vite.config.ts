@@ -1,7 +1,19 @@
-import { defineConfig } from "vite";
+import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 export default defineConfig({
     plugins: [react(), tailwindcss()],
+    test: {
+        // The code under test touches the DOM, IndexedDB and `navigator`, so it
+        // needs a browser-like environment rather than bare Node.
+        environment: "jsdom",
+        setupFiles: ["./src/test/setup.ts"],
+        // Unit and integration tests live next to the code they cover. The
+        // end-to-end suite is Playwright's and lives in `e2e/`.
+        include: ["src/**/*.test.{ts,tsx}"],
+        // A mock left behind by one test must never reach the next one.
+        restoreMocks: true,
+        clearMocks: true,
+    },
 });
