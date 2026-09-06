@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import type { Session, SupabaseClient } from "@supabase/supabase-js";
+import { PostgrestError, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { adoptSession, pushUser } from "./sync";
 import { requireSupabase } from "../lib/supabase";
 import { db } from "../lib/db";
@@ -164,9 +164,17 @@ describe("adoptSession, failures", () => {
     });
 
     it("propagates a query failure instead of falling back to local mode silently", async () => {
-        maybeSingle.mockResolvedValue({ data: null, error: { message: "network error" } });
+        maybeSingle.mockResolvedValue({
+            data: null,
+            error: new PostgrestError({
+                message: "network error",
+                details: "",
+                hint: "",
+                code: "",
+            }),
+        });
 
-        await expect(adoptSession(session)).rejects.toEqual({ message: "network error" });
+        await expect(adoptSession(session)).rejects.toThrow("network error");
     });
 });
 
@@ -183,7 +191,16 @@ describe("pushUser", () => {
     });
 
     it("propagates a rejected write", async () => {
-        upsert.mockResolvedValue({ error: { message: "row level security" } });
+        // 42501 is the insufficient_privilege code Postgres returns when a
+        // policy rejects the write; the pgTAP suite asserts the same one.
+        upsert.mockResolvedValue({
+            error: new PostgrestError({
+                message: "row level security",
+                details: "",
+                hint: "",
+                code: "42501",
+            }),
+        });
         const local = await createUser({
             name: "Bruno",
             baseCurrency: "CLP",
@@ -191,6 +208,6 @@ describe("pushUser", () => {
             uid: "auth-uid",
         });
 
-        await expect(pushUser(local)).rejects.toEqual({ message: "row level security" });
+        await expect(pushUser(local)).rejects.toThrow("row level security");
     });
 });
