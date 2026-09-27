@@ -37,6 +37,8 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 15 | El presupuesto refleja solo la parte propia de un gasto compartido | `adjudicado(T, M)` descuenta de `gastado`; los pagos de deudas a favor quedan fuera |
 | 16 | Una ocurrencia futura proyecta con la última tasa conocida, no con una congelada | `ScheduledOccurrence` lleva `exchangeRate` re-resoluble mientras esté `PENDING` |
 | 17 | Última escritura gana, salvo agregados, acumuladores y transiciones con efecto | `updatedAt` lo sella el cliente; `Debt.paidAmount` pasa a ser derivado |
+| 18 | La identidad existe sin cuenta | `User.uid` y `User.email` son opcionales; el `id` local sobrevive al registro |
+| 19 | Los permisos de tabla se declaran en cada migración, no se heredan del entorno | `revoke all` + `grant` explícito a `authenticated`; `anon` no recibe nada y nadie recibe `TRUNCATE`, que salta el RLS |
 
 ---
 
@@ -46,14 +48,18 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 
 ```
 User
-  uid: String              // auth.users.id de Supabase
+  uid: String?             // auth.users.id de Supabase; null en modo local
   name: String
-  email: String
+  email: String?           // null en modo local
   baseCurrency: Currency
   timezone: String
 ```
 
 `timezone` determina a qué mes pertenece cada transacción (RF6); sin él los bordes de mes quedan ambiguos y las cifras cambian según el dispositivo.
+
+`uid` y `email` son opcionales por la decisión 18. RF1 exige que la aplicación funcione completa sin cuenta, así que el usuario existe como fila local desde el primer uso, mucho antes de que haya un `auth.users` al que apuntar. Al registrarse, esa fila **no se reemplaza**: conserva su `id`, y solo se le completan `uid` y `email`. Es lo que permite migrar los datos locales sin reasignar el `userId` de todo lo que ya se creó, que es el requisito de *"sin pérdida"* de RF1.
+
+Mientras `uid` sea null el usuario es puramente local: no hay `auth.uid()` con el cual evaluar RLS, y por lo tanto tampoco nada que sincronizar. Es también lo que distingue las funcionalidades que RF1 permite bloquear —las que dependen de conexión con otros usuarios (RF8)— del resto, que debe funcionar igual.
 
 ### Contact
 

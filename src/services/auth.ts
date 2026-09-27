@@ -1,0 +1,130 @@
+import { getSupabase, requireSupabase } from "../lib/supabase";
+import { isAuthApiError, isAuthSessionMissingError, type Session } from "@supabase/supabase-js";
+
+/**
+ * Result of a sign-up. It may come back without a session when the project
+ * requires email confirmation.
+ */
+export interface SignUpResult {
+    session: Session | null;
+    /** Supabase returns no session when the project requires email confirmation. */
+    needsEmailConfirmation: boolean;
+}
+
+/**
+ * Registers the account in Supabase.
+ */
+export async function signUp(email: string, password: string): Promise<SignUpResult> {
+    const supabase = requireSupabase();
+    const { data, error } = await supabase.auth.signUp({ email, password });
+
+    // An already confirmed account is rejected outright, while an unconfirmed one
+    // gets a fake success. Answering both as pending keeps the screen from telling
+    // anyone which emails have an account.
+    if (error?.code === "user_already_exists") {
+        return { session: null, needsEmailConfirmation: true };
+    }
+    if (error) throw error;
+    return { session: data.session, needsEmailConfirmation: !data.session };
+}
+
+/**
+ * Signs in with email and password.
+ */
+export async function signIn(email: string, password: string): Promise<Session> {
+    const supabase = requireSupabase();
+    const { data, error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+    });
+    if (error) throw error;
+    return data.session;
+}
+
+/**
+ * Emails a link that signs the account in on `/restablecer`, where the new
+ * password is set. Supabase answers the same whether or not the email has an
+ * account, so a success says nothing about it.
+ */
+export async function requestPasswordReset(email: string): Promise<void> {
+    const supabase = requireSupabase();
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/restablecer`,
+    });
+    if (error) throw error;
+}
+
+/**
+ * Replaces the password of the account currently signed in.
+ */
+export async function updatePassword(password: string): Promise<void> {
+    const supabase = requireSupabase();
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) throw error;
+}
+
+/**
+ * Signs out. With no credentials configured there is nothing to close.
+ */
+export async function signOut(): Promise<void> {
+    const supabase = getSupabase();
+    if (!supabase) return;
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
+}
+
+/**
+ * The current session, or null in local mode or without credentials.
+ */
+export async function getSession(): Promise<Session | null> {
+    const supabase = getSupabase();
+    if (!supabase) return null;
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    return data.session;
+}
+
+/**
+ * The current session, confirmed with the server. `getSession` only reads the
+ * local copy, which outlives a session revoked on the server (by a password
+ * change, or by deleting the account) until its token expires; meanwhile every
+ * auth call fails. Offline the local copy is kept, because being offline is not
+ * being signed out.
+ */
+export async function getVerifiedSession(): Promise<Session | null> {
+    const session = await getSession();
+    if (!session) return null;
+
+    // Ask the server whether this session still exists.
+    const supabase = requireSupabase();
+    const { error } = await supabase.auth.getUser();
+    if (!error || !isSessionGone(error)) return session;
+
+    // It does not: drop the local copy so nothing keeps using it.
+    await supabase.auth.signOut({ scope: "local" });
+    return null;
+}
+
+/**
+ * Whether an auth failure means the session no longer exists on the server, as
+ * opposed to the server being unreachable or rejecting the request itself.
+ */
+export function isSessionGone(error: unknown): boolean {
+    if (isAuthSessionMissingError(error)) return true;
+    return isAuthApiError(error) && (error.status === 401 || error.status === 403);
+}
+
+/** Reports sign-ins and sign-outs, including those from another tab. */
+export function onAuthChange(cb: (session: Session | null) => void): (() => void) | undefined {
+    const supabase = getSupabase();
+
+    // With no cloud there is nothing to subscribe to: returning no unsubscriber
+    // is more honest than returning one that does nothing.
+    if (!supabase) return undefined;
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+        cb(session);
+    });
+    return () => {
+        data.subscription.unsubscribe();
+    };
+}

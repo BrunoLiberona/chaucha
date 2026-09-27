@@ -78,12 +78,32 @@ npm run dev           # servidor de desarrollo
 npm run build         # tsc -b && vite build
 npm run lint          # eslint
 npm run lint:fix      # eslint --fix
+npm run test          # vitest: unitarios, persistencia e integración
+npm run test:watch    # vitest en modo watch, mientras desarrollas
+npm run test:coverage # cobertura, para mirar qué quedó sin cubrir
+npm run test:e2e      # playwright: RF1 en un navegador real
 npm run format        # prettier --write .
-npm run check         # tipos + lint + formato
+npm run check         # tipos + lint + formato + tests
 npm run preview       # preview del build
 ```
 
 El estilo lo define Prettier (4 espacios, comillas dobles, punto y coma) y las reglas de corrección, seguridad y documentación las define ESLint con tipos. `npm run check` es lo que tiene que pasar antes de dar por terminado un cambio; las convenciones están en [`CLAUDE.md`](CLAUDE.md).
+
+## Testing
+
+Cinco capas, de la más rápida a la más lenta:
+
+| Capa | Herramienta | Qué cubre |
+|---|---|---|
+| Unitaria | Vitest | Esquemas Zod, generación de ids y marcas de tiempo, detección de moneda y zona horaria |
+| Persistencia | Vitest + `fake-indexeddb` | Esquema y versiones de Dexie, repositorios, borrado lógico |
+| Integración | Vitest + Testing Library | El store de sesión contra la réplica real, los formularios y los guards de ruta |
+| End-to-end | Playwright | RF1 en Chromium: onboarding, persistencia tras recargar, guards y modo sin conexión |
+| Base de datos | pgTAP (`supabase test db`) | Políticas RLS: que una cuenta no pueda ver ni tocar las filas de otra |
+
+Los tests viven junto al código que cubren (`src/**/*.test.ts`), el end-to-end en [`e2e/`](e2e) y el de RLS en [`supabase/tests/`](supabase/tests).
+
+Las tres primeras capas están dentro de `npm run check`. Las otras dos se corren aparte porque son lentas y necesitan algo instalado: Playwright levanta el servidor de Vite en modo `test` (lee [`.env.test`](.env.test), sin credenciales, para que el camino local no dependa del `.env` de nadie) y `supabase test db` necesita Docker. Ambas corren en CI en cada push y pull request, junto con `npm run check` ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
 
 ## Variables de entorno
 

@@ -31,8 +31,12 @@ npm run dev           # servidor de desarrollo
 npm run build         # tsc -b && vite build
 npm run lint          # eslint
 npm run lint:fix      # eslint --fix
+npm run test          # vitest (unitarios, persistencia, integración)
+npm run test:watch    # vitest en watch
+npm run test:coverage # cobertura
+npm run test:e2e      # playwright, navegador real (necesita el servidor de Vite, lo levanta solo)
 npm run format        # prettier --write .
-npm run check         # tipos + lint + formato; esto es lo que tiene que pasar
+npm run check         # tipos + lint + formato + tests; esto es lo que tiene que pasar
 npm run preview       # preview del build
 ```
 
@@ -62,6 +66,31 @@ Lo que el linter no puede verificar y hay que respetar igual:
 - **Sin constantes a nivel de módulo salvo que se compartan.** Se declaran dentro de la función que las usa, en `camelCase`. Solo suben a nivel de módulo, en `SCREAMING_SNAKE_CASE`, cuando más de una función las usa y compartirlas significa algo.
 - **Las auxiliares van debajo de quien las llama primero**, no arriba. La lógica se lee en el orden en que ocurre, al revés de la convención de declaración adelantada de C.
 - **Comentarios de bloque breves dentro de las funciones.** Cada paso lógico distinto lleva un `// Descripción` justo antes, separado del bloque anterior por una línea en blanco. Sin separadores decorativos (`//===`, `// ---`) ni bloques de comentario multilínea.
+
+## Testing
+
+`npm run check` incluye Vitest. Un cambio de código no está terminado si la suite no pasa.
+
+Dónde va cada cosa:
+
+- **Unitarios y de integración:** junto al código, como `archivo.test.ts`. Vitest solo mira `src/**`.
+- **End-to-end:** `e2e/*.spec.ts`, con Playwright. Corre aparte (`npm run test:e2e`) porque es lento.
+- **Políticas RLS:** `supabase/tests/*.test.sql`, con pgTAP. Necesita Docker y `supabase start`; en CI corre siempre.
+
+Qué se reemplaza por un doble y qué no:
+
+- **IndexedDB no se mockea.** `fake-indexeddb` da una implementación real en memoria, así que los repositorios y Dexie se prueban de verdad. Un mock de la base de datos solo probaría el mock.
+- **Supabase sí.** Se mockea el módulo `src/lib/supabase.ts` completo, nunca `@supabase/supabase-js`: lo que hay que probar es la lógica propia, no el SDK del proveedor. Que la fila de Postgres y el cliente sigan de acuerdo lo cubre el test que fija el shape en `sync.test.ts`.
+- **El store se prueba entero**, con repositorios y réplica reales. Los caminos de RF1 son justamente la costura entre store, base de datos y nube.
+- **Los componentes se prueban contra el store real**, reemplazando solo sus acciones por espías.
+
+Cómo se escriben:
+
+- El nombre del `it` dice **qué garantiza y por qué importa**, no qué función llama. `"mantiene la escritura local si falla la subida"`, no `"prueba savePreferences"`.
+- Nada de umbrales de cobertura. Cubrir por porcentaje empuja a testear getters; lo que se cubre son los invariantes de `MODEL.md`.
+- Nada de snapshots de markup: se rompen con cada cambio de Tailwind y no prueban nada.
+- Las consultas de Testing Library van por rol o por etiqueta, como las ve un usuario. Ojo con `Field`: el `hint` va dentro del `<label>`, así que la etiqueta accesible incluye la pista y hay que buscarla con expresión regular.
+- Un test nuevo tiene que **fallar primero** por el motivo correcto. Un test que pasa desde el minuto cero no está probando lo que crees.
 
 ## Documentación del diseño
 

@@ -29,12 +29,27 @@ Tres notas sobre el orden:
 
 - Criterios de Aceptación:
 
-    - [ ] Al ingresar a la aplicación por primera vez, preguntar si es que desea crearse una cuenta o no.
-    - [ ] Se debe ingresar un nombre para usar la aplicación.
+    - [x] Al ingresar a la aplicación por primera vez, preguntar si es que desea crearse una cuenta o no.
+    - [x] Se debe ingresar un nombre para usar la aplicación.
     - [ ] Si se crea una cuenta, los cambios locales se sincronizarán con la nube.
-    - [ ] Si no se crea una cuenta, la aplicación debe funcionar completamente en modo local, sin bloquear ninguna funcionalidad salvo las que requieren conexión con otros usuarios (RF8, adjudicación de deudas a contactos vinculados).
+    - [x] Si no se crea una cuenta, la aplicación debe funcionar completamente en modo local, sin bloquear ninguna funcionalidad salvo las que requieren conexión con otros usuarios (RF8, adjudicación de deudas a contactos vinculados).
     - [ ] Un usuario en modo local puede crear una cuenta posteriormente, migrando todos sus datos locales existentes a la nube sin pérdida.
-    - [ ] Configurar las preferencias del usuario: moneda base y zona horaria, usadas para todos los cálculos de presupuesto y para determinar a qué mes pertenece cada transacción.
+    - [x] Configurar las preferencias del usuario: moneda base y zona horaria, usadas para todos los cálculos de presupuesto y para determinar a qué mes pertenece cada transacción.
+    - [x] Recuperar el acceso con una contraseña olvidada, mediante un enlace enviado por correo que permite elegir una nueva.
+    - [x] Cambiar la contraseña desde los ajustes con la sesión iniciada.
+    - [x] Al registrarse o pedir la recuperación, la respuesta no revela si el correo ya tiene una cuenta, pero tampoco promete un correo que podría no llegar: indica qué hacer en cada caso.
+
+- Verificación:
+
+    - [x] **Camino local, probado en navegador** (2026-08-23): arranque sin credenciales, onboarding completo, validación del formulario, guards de ruta en ambos sentidos, persistencia en IndexedDB tras recargar, y edición de preferencias que sobrevive a la recarga. Consola sin errores ni advertencias.
+    - [x] **Suite automatizada** (2026-08-30): 123 pruebas de Vitest sobre esquemas, repositorios, réplica Dexie, store de sesión, formularios y guards de ruta, con Supabase reemplazado por un doble; más 8 de Playwright que repiten el camino local en Chromium (onboarding, validación, guards, persistencia tras recargar y edición de preferencias sin conexión, con la consola limpia como aserción). Se corren con `npm run check` y `npm run test:e2e`.
+    - [x] **Camino con cuenta, contra el stack local de Supabase** (2026-09-27): modo local, registro desde Ajustes, correo de confirmación en Mailpit, regreso desde el enlace con la sesión ya adoptada, e inicio de sesión manual. La fila de `public.users` conserva el `id` local y solo gana `uid` y `email` (decisión 18). Esta prueba encontró que al volver desde el enlace la cuenta quedaba en modo local, porque la primera redirección del router borraba el token de la URL; corregido y cubierto por `src/main.test.tsx`.
+    - [x] **Camino con cuenta, contra el proyecto real** (2026-09-27): registro, confirmación por correo y migración conservando el `id`. Esta prueba encontró que el proyecto alojado no daba a `authenticated` permisos sobre la tabla, lo que hacía fallar la subida de la fila; corregido con `0002_users_grants.sql` (decisión 19). El SMTP por defecto de Supabase solo envía a los miembros del equipo del proyecto, así que un correo cualquiera no recibe la confirmación hasta configurar un SMTP propio.
+    - [x] **Políticas RLS** (2026-09-27): `supabase/tests/rls_users.test.sql` (pgTAP) pasa 12 de 12 en local. Comprueba que una cuenta no pueda leer, editar ni borrar las filas de otra, que sí pueda editar la suya, que la anon key no tenga ningún permiso sobre la tabla, y fija los permisos exactos de cada rol. Se comprobó a mano que falla si se abre la política de lectura.
+    - [x] **Contraseña y correo ya registrado, contra el stack local** (2026-09-27): cambio de contraseña desde Ajustes (GoTrue rechaza la anterior y acepta la nueva); recuperación desde `/recuperar` con el enlace de Mailpit, que inicia sesión en `/restablecer` y deja fijar la contraseña nueva; un enlace ya usado muestra que no es válido y ofrece pedir otro. Registrarse con un correo ya confirmado muestra el mismo mensaje que uno nuevo y no envía correo: GoTrue responde `user_already_exists` aunque la confirmación esté activa, y `signUp` lo trata como pendiente. La API de Supabase igual lo revela a quien la llame directamente; lo que se garantiza es que la aplicación no lo haga.
+    - [x] **Sesión perdida** (2026-09-27): con una sesión revocada en el servidor (probado borrando `auth.sessions` en el stack local), la app ya no arranca como conectada ni falla con "Auth session missing!": verifica la sesión con `getUser` al arrancar y, si se revoca a mitad de uso, el cambio de contraseña lo detecta; en ambos casos Ajustes pide volver a iniciar sesión. Cerrar sesión en otra pestaña también deja de mostrar la cuenta como conectada. Contra el proyecto real se comprobó el cambio de contraseña tras volver a iniciar sesión y el aviso de sesión cerrada.
+    - [x] **Recuperación contra el proyecto real** (2026-09-27): el enlace del correo vuelve a `/restablecer` con la sesión iniciada y la contraseña nueva queda activa. Requiere `http://localhost:5173/**` en las Redirect URLs del proyecto.
+    - [x] **Suite end-to-end tras estos cambios** (2026-09-27): los 8 casos de Playwright del camino local siguen pasando con el mensaje nuevo del registro y las rutas de recuperación. Se repitió tras los arreglos de sesión perdida, con el mismo resultado.
 
 ## RF2: Gestionar Cuentas Bancarias
 

@@ -1,0 +1,36 @@
+import Dexie, { type EntityTable } from "dexie";
+import type { User } from "../types";
+
+/**
+ * Local replica. This is the source of truth the interface works against: every
+ * write lands here first and syncs afterwards (RF12), so that everything keeps
+ * working offline.
+ *
+ * Tables are added as their RF is implemented. Each schema change goes in as an
+ * additional `.version()`, never by editing the previous one.
+ */
+class AppDatabase extends Dexie {
+    users!: EntityTable<User, "id">;
+
+    constructor() {
+        super("payments-app");
+
+        // Only fields queried or sorted on are indexed; Dexie stores the whole
+        // object either way.
+        this.version(1).stores({
+            users: "id, uid, updatedAt",
+        });
+    }
+}
+
+export const db = new AppDatabase();
+
+/**
+ * Wipes the local replica. Used on sign-out: cloud data is pulled again on the
+ * next sign-in, and leaving it on the device would mix one account's data with
+ * the next one's.
+ */
+export async function clearLocalData(): Promise<void> {
+    await db.delete();
+    await db.open();
+}

@@ -1,0 +1,321 @@
+import type { JSX } from "react";
+import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Link, useNavigate } from "react-router-dom";
+import { ConfirmationPending } from "../components/account";
+import { Alert, Button, Field, Input, Select } from "../components/form";
+import { COMMON_CURRENCIES, listTimezones } from "../lib/currencies";
+import {
+    credentialsSchema,
+    newPasswordSchema,
+    profileSchema,
+    type CredentialsValues,
+    type NewPasswordValues,
+    type ProfileValues,
+} from "../lib/schemas";
+import { useSession } from "../stores/session";
+import type { User } from "../types";
+
+/**
+ * Settings: preferences, account creation from local mode, and sign-out.
+ */
+export default function Settings(): JSX.Element | null {
+    const navigate = useNavigate();
+    const user = useSession((s) => s.user);
+    const isSignedIn = useSession((s) => s.isSignedIn);
+    const cloudAvailable = useSession((s) => s.cloudAvailable);
+    const logOut = useSession((s) => s.logOut);
+
+    if (!user) return null;
+
+    return (
+        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+            <div className="mx-auto w-full max-w-lg space-y-4">
+                <header className="flex items-center justify-between">
+                    <h1 className="text-xl font-semibold text-slate-900">Ajustes</h1>
+                    <Button variant="ghost" onClick={() => navigate("/dashboard")}>
+                        Volver
+                    </Button>
+                </header>
+
+                <PreferencesCard user={user} />
+
+                {!isSignedIn && cloudAvailable && !user.uid && <CreateAccountCard />}
+
+                {/* The device belongs to an account, but its session expired or was
+                    closed elsewhere: creating another account would be the wrong offer. */}
+                {!isSignedIn && user.uid && (
+                    <Card title="Cuenta">
+                        <p className="text-sm text-slate-600">
+                            Tu sesión se cerró.{" "}
+                            <Link
+                                to="/entrar"
+                                className="font-medium text-slate-900 underline underline-offset-2"
+                            >
+                                Inicia sesión
+                            </Link>{" "}
+                            para volver a sincronizar con tu cuenta.
+                        </p>
+                    </Card>
+                )}
+
+                {isSignedIn && (
+                    <Card
+                        title="Cuenta"
+                        description={`Sesión iniciada como ${user.email ?? "tu cuenta"}.`}
+                    >
+                        <Button
+                            variant="secondary"
+                            onClick={async () => {
+                                await logOut();
+                                await navigate("/bienvenida", { replace: true });
+                            }}
+                        >
+                            Cerrar sesión
+                        </Button>
+                    </Card>
+                )}
+
+                {isSignedIn && <ChangePasswordCard />}
+            </div>
+        </div>
+    );
+}
+
+/**
+ * Section with a title and description inside the settings page.
+ */
+function Card({
+    title,
+    description,
+    children,
+}: {
+    title: string;
+    description?: string;
+    children: React.ReactNode;
+}): JSX.Element {
+    return (
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
+            <h2 className="font-medium text-slate-900">{title}</h2>
+            {description && <p className="mt-1 text-sm text-slate-600">{description}</p>}
+            <div className="mt-4">{children}</div>
+        </section>
+    );
+}
+
+/**
+ * Form for name, base currency and time zone.
+ */
+function PreferencesCard({ user }: { user: User }): JSX.Element {
+    const savePreferences = useSession((s) => s.savePreferences);
+    const [saved, setSaved] = useState(false);
+    const [failure, setFailure] = useState<string | null>(null);
+    const timezones = listTimezones();
+
+    const {
+        register,
+        handleSubmit,
+        formState: { errors, isSubmitting, isDirty },
+        reset,
+    } = useForm<ProfileValues>({
+        resolver: zodResolver(profileSchema),
+        defaultValues: {
+            name: user.name,
+            baseCurrency: user.baseCurrency,
+            timezone: user.timezone,
+        },
+    });
+
+    /**
+     * Saves preferences on the device and uploads them when an account backs it.
+     */
+    async function onSubmit(values: ProfileValues): Promise<void> {
+        setFailure(null);
+        setSaved(false);
+        try {
+            await savePreferences(values);
+            reset(values);
+            setSaved(true);
+        } catch (error) {
+            setFailure(error instanceof Error ? error.message : "No se pudo guardar");
+        }
+    }
+
+    return (
+        <Card title="Preferencias">
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+                <Field label="Nombre" error={errors.name?.message}>
+                    <Input {...register("name")} />
+                </Field>
+
+                <Field
+                    label="Moneda base"
+                    error={errors.baseCurrency?.message}
+                    hint="Cambiarla no convierte lo ya registrado: los montos en moneda base quedan congelados al registrar."
+                >
+                    <Select {...register("baseCurrency")}>
+                        {COMMON_CURRENCIES.map((currency) => (
+                            <option key={currency.code} value={currency.code}>
+                                {currency.code} — {currency.label}
+                            </option>
+                        ))}
+                    </Select>
+                </Field>
+
+                <Field
+                    label="Zona horaria"
+                    error={errors.timezone?.message}
+                    hint="Determina a qué mes pertenece cada transacción."
+                >
+                    <Select {...register("timezone")}>
+                        {timezones.map((tz) => (
+                            <option key={tz} value={tz}>
+                                {tz}
+                            </option>
+                        ))}
+                    </Select>
+                </Field>
+
+                {failure && <Alert>{failure}</Alert>}
+                {saved && <Alert tone="success">Preferencias guardadas.</Alert>}
+
+                <Button type="submit" disabled={isSubmitting || !isDirty}>
+                    {isSubmitting ? "Guardando…" : "Guardar"}
+                </Button>
+            </form>
+        </Card>
+    );
+}
+
+/** RF1: a local-mode user can create an account later on. */
+function CreateAccountCard(): JSX.Element {
+    const createAccount = useSession((s) => s.createAccountForCurrentUser);
+    const awaitingConfirmation = useSession((s) => s.awaitingEmailConfirmation);
+    const [failure, setFailure] = useState<string | null>(null);
+
+    const {
+        register,
+        handleSubmit,
+        formState: { errors, isSubmitting },
+    } = useForm<CredentialsValues>({
+        resolver: zodResolver(credentialsSchema),
+        defaultValues: { email: "", password: "" },
+    });
+
+    /**
+     * Creates the account while keeping the data already on this device.
+     */
+    async function onSubmit(values: CredentialsValues): Promise<void> {
+        setFailure(null);
+        try {
+            await createAccount(values.email, values.password);
+        } catch (error) {
+            setFailure(error instanceof Error ? error.message : "No se pudo crear la cuenta");
+        }
+    }
+
+    if (awaitingConfirmation) {
+        return (
+            <Card title="Crear una cuenta">
+                <Alert tone="info">
+                    <ConfirmationPending /> Tus datos de este dispositivo se subirán la primera vez
+                    que inicies sesión.
+                </Alert>
+            </Card>
+        );
+    }
+
+    return (
+        <Card
+            title="Crear una cuenta"
+            description="Tus datos de este dispositivo se conservan y pasan a sincronizarse."
+        >
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+                <Field label="Correo" error={errors.email?.message}>
+                    <Input {...register("email")} type="email" autoComplete="email" />
+                </Field>
+                <Field label="Contraseña" error={errors.password?.message}>
+                    <Input
+                        {...register("password")}
+                        type="password"
+                        autoComplete="new-password"
+                        placeholder="Mínimo 8 caracteres"
+                    />
+                </Field>
+
+                {failure && <Alert>{failure}</Alert>}
+
+                <Button type="submit" disabled={isSubmitting}>
+                    {isSubmitting ? "Creando…" : "Crear cuenta"}
+                </Button>
+            </form>
+
+            <p className="mt-4 text-sm text-slate-600">
+                ¿Ya tienes una cuenta?{" "}
+                <Link
+                    to="/entrar"
+                    className="font-medium text-slate-900 underline underline-offset-2"
+                >
+                    Inicia sesión
+                </Link>
+                , teniendo en cuenta que los datos de este dispositivo se reemplazarán por los de
+                esa cuenta.
+            </p>
+        </Card>
+    );
+}
+
+/** RF1: a signed-in user can replace their password. */
+function ChangePasswordCard(): JSX.Element {
+    const changePassword = useSession((s) => s.changePassword);
+    const [failure, setFailure] = useState<string | null>(null);
+    const [changed, setChanged] = useState(false);
+
+    const {
+        register,
+        handleSubmit,
+        reset,
+        formState: { errors, isSubmitting },
+    } = useForm<NewPasswordValues>({
+        resolver: zodResolver(newPasswordSchema),
+        defaultValues: { password: "" },
+    });
+
+    /**
+     * Replaces the password and clears the field, so it does not linger on screen.
+     */
+    async function onSubmit(values: NewPasswordValues): Promise<void> {
+        setFailure(null);
+        setChanged(false);
+        try {
+            await changePassword(values.password);
+            reset();
+            setChanged(true);
+        } catch (error) {
+            setFailure(error instanceof Error ? error.message : "No se pudo cambiar la contraseña");
+        }
+    }
+
+    return (
+        <Card title="Contraseña" description="Cambia la contraseña con la que entras a tu cuenta.">
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+                <Field label="Contraseña nueva" error={errors.password?.message}>
+                    <Input
+                        {...register("password")}
+                        type="password"
+                        autoComplete="new-password"
+                        placeholder="Mínimo 8 caracteres"
+                    />
+                </Field>
+
+                {failure && <Alert>{failure}</Alert>}
+                {changed && <Alert tone="success">Contraseña actualizada.</Alert>}
+
+                <Button type="submit" disabled={isSubmitting}>
+                    {isSubmitting ? "Cambiando…" : "Cambiar contraseña"}
+                </Button>
+            </form>
+        </Card>
+    );
+}
