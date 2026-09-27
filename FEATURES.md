@@ -48,7 +48,7 @@ Tres notas sobre el orden:
     - [x] **Políticas RLS** (2026-09-27): `supabase/tests/rls_users.test.sql` (pgTAP) pasa 12 de 12 en local. Comprueba que una cuenta no pueda leer, editar ni borrar las filas de otra, que sí pueda editar la suya, que la anon key no tenga ningún permiso sobre la tabla, y fija los permisos exactos de cada rol. Se comprobó a mano que falla si se abre la política de lectura.
     - [x] **Contraseña y correo ya registrado, contra el stack local** (2026-09-27): cambio de contraseña desde Ajustes (GoTrue rechaza la anterior y acepta la nueva); recuperación desde `/recuperar` con el enlace de Mailpit, que inicia sesión en `/restablecer` y deja fijar la contraseña nueva; un enlace ya usado muestra que no es válido y ofrece pedir otro. Registrarse con un correo ya confirmado muestra el mismo mensaje que uno nuevo y no envía correo: GoTrue responde `user_already_exists` aunque la confirmación esté activa, y `signUp` lo trata como pendiente. La API de Supabase igual lo revela a quien la llame directamente; lo que se garantiza es que la aplicación no lo haga.
     - [ ] **Recuperación contra el proyecto real, sin probar**: requiere que `http://localhost:5173/**` esté en las Redirect URLs del proyecto, porque el enlace vuelve a `/restablecer` y no a la raíz.
-    - [ ] **Suite end-to-end tras estos cambios, sin correr**: Playwright reutiliza el servidor de Vite que esté en el puerto 5173, y había uno levantado con credenciales. Hay que correr `npm run test:e2e` con ese puerto libre.
+    - [x] **Suite end-to-end tras estos cambios** (2026-09-27): los 8 casos de Playwright del camino local siguen pasando con el mensaje nuevo del registro y las rutas de recuperación.
 
 ## RF2: Gestionar Cuentas Bancarias
 
