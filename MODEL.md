@@ -38,6 +38,7 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 16 | Una ocurrencia futura proyecta con la última tasa conocida, no con una congelada | `ScheduledOccurrence` lleva `exchangeRate` re-resoluble mientras esté `PENDING` |
 | 17 | Última escritura gana, salvo agregados, acumuladores y transiciones con efecto | `updatedAt` lo sella el cliente; `Debt.paidAmount` pasa a ser derivado |
 | 18 | La identidad existe sin cuenta | `User.uid` y `User.email` son opcionales; el `id` local sobrevive al registro |
+| 19 | Los permisos de tabla se declaran en cada migración, no se heredan del entorno | `revoke all` + `grant` explícito a `authenticated`; `anon` no recibe nada y nadie recibe `TRUNCATE`, que salta el RLS |
 
 ---
 

@@ -13,7 +13,22 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(9);
+select plan(12);
+
+-- Policies only filter rows a role is already allowed to touch. The grants
+-- underneath differ between the local stack and hosted projects, so the exact
+-- set is pinned here: no TRUNCATE, which bypasses RLS, and nothing for anon.
+select table_privs_are(
+    'public', 'users', 'authenticated',
+    array['SELECT', 'INSERT', 'UPDATE', 'DELETE'],
+    'a signed-in user gets exactly the privileges the policies filter'
+);
+
+select table_privs_are(
+    'public', 'users', 'anon',
+    array[]::text[],
+    'the anon key gets no privileges on the table at all'
+);
 
 -- Two accounts, created as superuser: `public.users.uid` has a foreign key to
 -- `auth.users`, so the identities must exist before any row points at them.
@@ -65,6 +80,18 @@ select is(
     'and reads it whole'
 );
 
+-- This is what uploading preferences does (`pushUser` upserts the row).
+with changed as (
+    update public.users set base_currency = 'USD'
+    where id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'
+    returning 1
+)
+select is(
+    count(*),
+    1::bigint,
+    'a user can edit their own row'
+) from changed;
+
 -- Beto, signed in. Ana's row already exists and must be invisible to him.
 set local request.jwt.claims = '{"sub": "22222222-2222-2222-2222-222222222222", "role": "authenticated"}';
 
@@ -102,10 +129,11 @@ set local role anon;
 -- SET does not accept null; `auth.uid()` turns an empty setting into null.
 set local request.jwt.claims = '';
 
-select is(
-    (select count(*) from public.users),
-    0::bigint,
-    'the anon key on its own reads nothing'
+select throws_ok(
+    'select count(*) from public.users',
+    '42501',
+    null,
+    'the anon key on its own cannot even query the table'
 );
 
 set local role postgres;
