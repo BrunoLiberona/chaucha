@@ -1,6 +1,14 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { Session, SupabaseClient } from "@supabase/supabase-js";
-import { getSession, onAuthChange, signIn, signOut, signUp } from "./auth";
+import {
+    getSession,
+    onAuthChange,
+    requestPasswordReset,
+    signIn,
+    signOut,
+    signUp,
+    updatePassword,
+} from "./auth";
 import { getSupabase, requireSupabase } from "../lib/supabase";
 
 /**
@@ -20,6 +28,8 @@ interface AuthStub {
     signOut: Mock;
     getSession: Mock;
     onAuthStateChange: Mock;
+    resetPasswordForEmail: Mock;
+    updateUser: Mock;
 }
 
 let auth: AuthStub;
@@ -33,6 +43,8 @@ beforeEach(() => {
         signOut: vi.fn().mockResolvedValue({ error: null }),
         getSession: vi.fn().mockResolvedValue({ data: { session: null }, error: null }),
         onAuthStateChange: vi.fn().mockReturnValue({ data: { subscription: { unsubscribe } } }),
+        resetPasswordForEmail: vi.fn().mockResolvedValue({ data: {}, error: null }),
+        updateUser: vi.fn().mockResolvedValue({ data: {}, error: null }),
     };
 
     const client = { auth } as unknown as SupabaseClient;
@@ -65,11 +77,28 @@ describe("signUp", () => {
     });
 
     it("propagates the failure instead of pretending it signed up", async () => {
-        auth.signUp.mockResolvedValue({ data: {}, error: new Error("El correo ya está en uso") });
+        auth.signUp.mockResolvedValue({
+            data: {},
+            error: new Error("Password is known to be weak and easy to guess"),
+        });
 
-        await expect(signUp("bruno@correo.com", "12345678")).rejects.toThrow(
-            "El correo ya está en uso",
-        );
+        await expect(signUp("bruno@correo.com", "12345678")).rejects.toThrow("weak");
+    });
+
+    it("answers an email that already has an account like a new one, so the screen reveals nothing", async () => {
+        // GoTrue rejects an already confirmed account with this code, while an
+        // unconfirmed one gets a fake success: both must look the same.
+        auth.signUp.mockResolvedValue({
+            data: {},
+            error: Object.assign(new Error("User already registered"), {
+                code: "user_already_exists",
+            }),
+        });
+
+        await expect(signUp("bruno@correo.com", "12345678")).resolves.toEqual({
+            session: null,
+            needsEmailConfirmation: true,
+        });
     });
 });
 
@@ -91,6 +120,42 @@ describe("signIn", () => {
         });
 
         await expect(signIn("bruno@correo.com", "mala")).rejects.toThrow("Credenciales inválidas");
+    });
+});
+
+describe("requestPasswordReset", () => {
+    it("sends the recovery link back to the screen that sets the new password", async () => {
+        await requestPasswordReset("bruno@correo.com");
+
+        expect(auth.resetPasswordForEmail).toHaveBeenCalledWith("bruno@correo.com", {
+            redirectTo: `${window.location.origin}/restablecer`,
+        });
+    });
+
+    it("propagates the failure, such as hitting the email rate limit", async () => {
+        auth.resetPasswordForEmail.mockResolvedValue({
+            data: {},
+            error: new Error("Email rate limit exceeded"),
+        });
+
+        await expect(requestPasswordReset("bruno@correo.com")).rejects.toThrow("rate limit");
+    });
+});
+
+describe("updatePassword", () => {
+    it("changes the password of the signed-in account", async () => {
+        await updatePassword("nueva-clave");
+
+        expect(auth.updateUser).toHaveBeenCalledWith({ password: "nueva-clave" });
+    });
+
+    it("propagates the failure instead of claiming the password changed", async () => {
+        auth.updateUser.mockResolvedValue({
+            data: {},
+            error: new Error("New password should be different from the old password."),
+        });
+
+        await expect(updatePassword("la-misma")).rejects.toThrow("different");
     });
 });
 

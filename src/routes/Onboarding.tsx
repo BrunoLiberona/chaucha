@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate } from "react-router-dom";
+import { ConfirmationPending } from "../components/account";
 import { Alert, Button, Field, Input, Screen, Select } from "../components/form";
 import {
     COMMON_CURRENCIES,
@@ -172,10 +173,7 @@ function ProfileForm({
 
     if (awaitingConfirmation) {
         return (
-            <Screen
-                title="Revisa tu correo"
-                subtitle="Te enviamos un enlace para confirmar la cuenta."
-            >
+            <Screen title="Revisa tu correo" subtitle={<ConfirmationPending />}>
                 <div className="space-y-4">
                     <Alert tone="info">
                         Mientras tanto puedes usar la aplicación con normalidad en este dispositivo.

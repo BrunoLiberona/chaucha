@@ -79,6 +79,18 @@ describe("with no user on the device", () => {
 
         expect(screen.getByRole("heading", { name: "Inicia sesión" })).toBeVisible();
     });
+
+    it("allows asking for a recovery link, for someone locked out on a new device", () => {
+        renderAt("/recuperar");
+
+        expect(screen.getByRole("heading", { name: "Recupera tu contraseña" })).toBeVisible();
+    });
+
+    it("keeps the recovery landing instead of sending it to onboarding", () => {
+        renderAt("/restablecer");
+
+        expect(screen.getByRole("heading", { name: "Elige una contraseña nueva" })).toBeVisible();
+    });
 });
 
 describe("with a local user", () => {
@@ -136,6 +148,18 @@ describe("with an account signed in", () => {
         renderAt("/entrar");
 
         expect(screen.getByRole("heading", { name: "Hola, Bruno" })).toBeVisible();
+    });
+
+    it("has nothing to recover either", () => {
+        renderAt("/recuperar");
+
+        expect(screen.getByRole("heading", { name: "Hola, Bruno" })).toBeVisible();
+    });
+
+    it("stays on the recovery landing, where the link signed it in to set the password", () => {
+        renderAt("/restablecer");
+
+        expect(screen.getByLabelText(/Contraseña nueva/)).toBeVisible();
     });
 
     it("reports that it is syncing", () => {

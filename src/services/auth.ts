@@ -17,6 +17,13 @@ export interface SignUpResult {
 export async function signUp(email: string, password: string): Promise<SignUpResult> {
     const supabase = requireSupabase();
     const { data, error } = await supabase.auth.signUp({ email, password });
+
+    // An already confirmed account is rejected outright, while an unconfirmed one
+    // gets a fake success. Answering both as pending keeps the screen from telling
+    // anyone which emails have an account.
+    if (error?.code === "user_already_exists") {
+        return { session: null, needsEmailConfirmation: true };
+    }
     if (error) throw error;
     return { session: data.session, needsEmailConfirmation: !data.session };
 }
@@ -32,6 +39,28 @@ export async function signIn(email: string, password: string): Promise<Session> 
     });
     if (error) throw error;
     return data.session;
+}
+
+/**
+ * Emails a link that signs the account in on `/restablecer`, where the new
+ * password is set. Supabase answers the same whether or not the email has an
+ * account, so a success says nothing about it.
+ */
+export async function requestPasswordReset(email: string): Promise<void> {
+    const supabase = requireSupabase();
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/restablecer`,
+    });
+    if (error) throw error;
+}
+
+/**
+ * Replaces the password of the account currently signed in.
+ */
+export async function updatePassword(password: string): Promise<void> {
+    const supabase = requireSupabase();
+    const { error } = await supabase.auth.updateUser({ password });
+    if (error) throw error;
 }
 
 /**

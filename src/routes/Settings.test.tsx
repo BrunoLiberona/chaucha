@@ -28,11 +28,13 @@ const user: User = {
 let savePreferences: Mock;
 let createAccountForCurrentUser: Mock;
 let logOut: Mock;
+let changePassword: Mock;
 
 beforeEach(() => {
     savePreferences = vi.fn().mockResolvedValue(undefined);
     createAccountForCurrentUser = vi.fn().mockResolvedValue(undefined);
     logOut = vi.fn().mockResolvedValue(undefined);
+    changePassword = vi.fn().mockResolvedValue(undefined);
 
     useSession.setState(initialState, true);
     useSession.setState({
@@ -42,6 +44,7 @@ beforeEach(() => {
         savePreferences,
         createAccountForCurrentUser,
         logOut,
+        changePassword,
     });
 });
 
@@ -140,11 +143,23 @@ describe("creating an account from local mode (RF1)", () => {
         expect(createAccountForCurrentUser).toHaveBeenCalledWith("bruno@correo.com", "12345678");
     });
 
-    it("explains the wait when confirmation is pending", () => {
+    it("explains the wait without revealing or promising anything about the email", () => {
         useSession.setState({ awaitingEmailConfirmation: true });
         renderSettings();
 
-        expect(screen.getByText(/Te enviamos un enlace para confirmar la cuenta/)).toBeVisible();
+        // Supabase answers the same for an email that already has an account, and
+        // then sends nothing: the message has to hold true in both cases.
+        const message = screen.getByText(/Si ese correo no tenía cuenta/);
+        expect(message).toBeVisible();
+        expect(message).not.toHaveTextContent(/Te enviamos/);
+        expect(screen.getByRole("link", { name: "inicia sesión" })).toHaveAttribute(
+            "href",
+            "/entrar",
+        );
+        expect(screen.getByRole("link", { name: "recupera tu contraseña" })).toHaveAttribute(
+            "href",
+            "/recuperar",
+        );
         expect(screen.queryByRole("button", { name: "Crear cuenta" })).toBeNull();
     });
 });
@@ -171,5 +186,48 @@ describe("with an account", () => {
         await user.click(screen.getByRole("button", { name: "Cerrar sesión" }));
 
         expect(logOut).toHaveBeenCalled();
+    });
+
+    it("changes the password and confirms it", async () => {
+        const person = userEvent.setup();
+        renderSettings();
+
+        await person.type(screen.getByLabelText(/Contraseña nueva/), "nueva-clave");
+        await person.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
+
+        expect(changePassword).toHaveBeenCalledWith("nueva-clave");
+        expect(await screen.findByText("Contraseña actualizada.")).toBeVisible();
+        expect(screen.getByLabelText(/Contraseña nueva/)).toHaveValue("");
+    });
+
+    it("refuses a password shorter than the account allows", async () => {
+        const person = userEvent.setup();
+        renderSettings();
+
+        await person.type(screen.getByLabelText(/Contraseña nueva/), "corta");
+        await person.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
+
+        expect(await screen.findByText("Mínimo 8 caracteres")).toBeVisible();
+        expect(changePassword).not.toHaveBeenCalled();
+    });
+
+    it("shows why a change was rejected instead of confirming it", async () => {
+        changePassword.mockRejectedValue(new Error("New password should be different"));
+        const person = userEvent.setup();
+        renderSettings();
+
+        await person.type(screen.getByLabelText(/Contraseña nueva/), "la-misma-clave");
+        await person.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
+
+        expect(await screen.findByRole("alert")).toHaveTextContent("should be different");
+        expect(screen.queryByText("Contraseña actualizada.")).not.toBeInTheDocument();
+    });
+});
+
+describe("changing the password without an account", () => {
+    it("is not offered, because there is no password to change", () => {
+        renderSettings();
+
+        expect(screen.queryByRole("button", { name: "Cambiar contraseña" })).toBeNull();
     });
 });

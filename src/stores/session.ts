@@ -35,6 +35,8 @@ interface SessionState {
     createAccountForCurrentUser: (email: string, password: string) => Promise<void>;
     logIn: (email: string, password: string) => Promise<void>;
     logOut: () => Promise<void>;
+    requestPasswordReset: (email: string) => Promise<void>;
+    changePassword: (password: string) => Promise<void>;
     savePreferences: (patch: UserPatch) => Promise<void>;
     handleAuthChange: (session: Session | null) => Promise<void>;
 }
@@ -121,6 +123,14 @@ export const useSession = create<SessionState>((set, get) => ({
         await auth.signOut();
         await clearLocalData();
         set({ user: null, isSignedIn: false, awaitingEmailConfirmation: false });
+    },
+
+    async requestPasswordReset(email) {
+        await auth.requestPasswordReset(email);
+    },
+
+    async changePassword(password) {
+        await auth.updatePassword(password);
     },
 
     async savePreferences(patch) {

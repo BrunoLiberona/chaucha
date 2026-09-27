@@ -3,12 +3,15 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate } from "react-router-dom";
+import { ConfirmationPending } from "../components/account";
 import { Alert, Button, Field, Input, Select } from "../components/form";
 import { COMMON_CURRENCIES, listTimezones } from "../lib/currencies";
 import {
     credentialsSchema,
+    newPasswordSchema,
     profileSchema,
     type CredentialsValues,
+    type NewPasswordValues,
     type ProfileValues,
 } from "../lib/schemas";
 import { useSession } from "../stores/session";
@@ -56,6 +59,8 @@ export default function Settings(): JSX.Element | null {
                         </Button>
                     </Card>
                 )}
+
+                {isSignedIn && <ChangePasswordCard />}
             </div>
         </div>
     );
@@ -197,8 +202,8 @@ function CreateAccountCard(): JSX.Element {
         return (
             <Card title="Crear una cuenta">
                 <Alert tone="info">
-                    Te enviamos un enlace para confirmar la cuenta. Tus datos de este dispositivo se
-                    subirán la primera vez que inicies sesión.
+                    <ConfirmationPending /> Tus datos de este dispositivo se subirán la primera vez
+                    que inicies sesión.
                 </Alert>
             </Card>
         );
@@ -240,6 +245,60 @@ function CreateAccountCard(): JSX.Element {
                 , teniendo en cuenta que los datos de este dispositivo se reemplazarán por los de
                 esa cuenta.
             </p>
+        </Card>
+    );
+}
+
+/** RF1: a signed-in user can replace their password. */
+function ChangePasswordCard(): JSX.Element {
+    const changePassword = useSession((s) => s.changePassword);
+    const [failure, setFailure] = useState<string | null>(null);
+    const [changed, setChanged] = useState(false);
+
+    const {
+        register,
+        handleSubmit,
+        reset,
+        formState: { errors, isSubmitting },
+    } = useForm<NewPasswordValues>({
+        resolver: zodResolver(newPasswordSchema),
+        defaultValues: { password: "" },
+    });
+
+    /**
+     * Replaces the password and clears the field, so it does not linger on screen.
+     */
+    async function onSubmit(values: NewPasswordValues): Promise<void> {
+        setFailure(null);
+        setChanged(false);
+        try {
+            await changePassword(values.password);
+            reset();
+            setChanged(true);
+        } catch (error) {
+            setFailure(error instanceof Error ? error.message : "No se pudo cambiar la contraseña");
+        }
+    }
+
+    return (
+        <Card title="Contraseña" description="Cambia la contraseña con la que entras a tu cuenta.">
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+                <Field label="Contraseña nueva" error={errors.password?.message}>
+                    <Input
+                        {...register("password")}
+                        type="password"
+                        autoComplete="new-password"
+                        placeholder="Mínimo 8 caracteres"
+                    />
+                </Field>
+
+                {failure && <Alert>{failure}</Alert>}
+                {changed && <Alert tone="success">Contraseña actualizada.</Alert>}
+
+                <Button type="submit" disabled={isSubmitting}>
+                    {isSubmitting ? "Cambiando…" : "Cambiar contraseña"}
+                </Button>
+            </form>
         </Card>
     );
 }

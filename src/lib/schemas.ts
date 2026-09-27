@@ -27,6 +27,18 @@ export const credentialsSchema = z.object({
 
 export type CredentialsValues = z.infer<typeof credentialsSchema>;
 
+export const recoveryRequestSchema = z.object({
+    email: emailSchema,
+});
+
+export type RecoveryRequestValues = z.infer<typeof recoveryRequestSchema>;
+
+export const newPasswordSchema = z.object({
+    password: passwordSchema,
+});
+
+export type NewPasswordValues = z.infer<typeof newPasswordSchema>;
+
 const onboardingShape = z.object({
     ...profileSchema.shape,
     email: z.string().optional(),

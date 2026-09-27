@@ -82,6 +82,17 @@ describe("credentials", () => {
     });
 });
 
+describe("with a forgotten password", () => {
+    it("offers to recover it", () => {
+        renderSignIn();
+
+        expect(screen.getByRole("link", { name: /Olvidaste tu contraseña/ })).toHaveAttribute(
+            "href",
+            "/recuperar",
+        );
+    });
+});
+
 describe("on a device that was already in use", () => {
     beforeEach(() => {
         useSession.setState({ user });

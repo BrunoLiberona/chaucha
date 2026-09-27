@@ -3,7 +3,9 @@ import { useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { onAuthChange } from "./services/auth";
 import Dashboard from "./routes/Dashboard";
+import ForgotPassword from "./routes/ForgotPassword";
 import Onboarding from "./routes/Onboarding";
+import ResetPassword from "./routes/ResetPassword";
 import Settings from "./routes/Settings";
 import SignIn from "./routes/SignIn";
 import { useSession } from "./stores/session";
@@ -93,6 +95,17 @@ function App(): JSX.Element {
                         </RequireSignedOut>
                     }
                 />
+                <Route
+                    path="/recuperar"
+                    element={
+                        <RequireSignedOut>
+                            <ForgotPassword />
+                        </RequireSignedOut>
+                    }
+                />
+                {/* Unguarded: the recovery link may open on a device with no user yet,
+                    and the screen itself tells a valid link from an expired one. */}
+                <Route path="/restablecer" element={<ResetPassword />} />
                 <Route
                     path="/dashboard"
                     element={
