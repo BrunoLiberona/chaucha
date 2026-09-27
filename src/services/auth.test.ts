@@ -1,7 +1,14 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import type { Session, SupabaseClient } from "@supabase/supabase-js";
+import {
+    AuthApiError,
+    AuthRetryableFetchError,
+    AuthSessionMissingError,
+    type Session,
+    type SupabaseClient,
+} from "@supabase/supabase-js";
 import {
     getSession,
+    getVerifiedSession,
     onAuthChange,
     requestPasswordReset,
     signIn,
@@ -27,6 +34,7 @@ interface AuthStub {
     signInWithPassword: Mock;
     signOut: Mock;
     getSession: Mock;
+    getUser: Mock;
     onAuthStateChange: Mock;
     resetPasswordForEmail: Mock;
     updateUser: Mock;
@@ -42,6 +50,7 @@ beforeEach(() => {
         signInWithPassword: vi.fn(),
         signOut: vi.fn().mockResolvedValue({ error: null }),
         getSession: vi.fn().mockResolvedValue({ data: { session: null }, error: null }),
+        getUser: vi.fn().mockResolvedValue({ data: { user: {} }, error: null }),
         onAuthStateChange: vi.fn().mockReturnValue({ data: { subscription: { unsubscribe } } }),
         resetPasswordForEmail: vi.fn().mockResolvedValue({ data: {}, error: null }),
         updateUser: vi.fn().mockResolvedValue({ data: {}, error: null }),
@@ -198,5 +207,55 @@ describe("onAuthChange", () => {
         stop?.();
 
         expect(unsubscribe).toHaveBeenCalled();
+    });
+});
+
+describe("getVerifiedSession", () => {
+    beforeEach(() => {
+        auth.getSession.mockResolvedValue({ data: { session }, error: null });
+    });
+
+    it("returns the session once the server confirms it still exists", async () => {
+        await expect(getVerifiedSession()).resolves.toBe(session);
+    });
+
+    it("drops a session the server revoked, which the local copy alone cannot tell", async () => {
+        auth.getUser.mockResolvedValue({
+            data: { user: null },
+            error: new AuthSessionMissingError(),
+        });
+
+        await expect(getVerifiedSession()).resolves.toBeNull();
+        expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
+    });
+
+    it("drops the session of an account that was deleted", async () => {
+        auth.getUser.mockResolvedValue({
+            data: { user: null },
+            error: new AuthApiError(
+                "User from sub claim in JWT does not exist",
+                403,
+                "user_not_found",
+            ),
+        });
+
+        await expect(getVerifiedSession()).resolves.toBeNull();
+    });
+
+    it("keeps the session when the server cannot be reached, because offline is not signed out", async () => {
+        auth.getUser.mockResolvedValue({
+            data: { user: null },
+            error: new AuthRetryableFetchError("Failed to fetch", 0),
+        });
+
+        await expect(getVerifiedSession()).resolves.toBe(session);
+        expect(auth.signOut).not.toHaveBeenCalled();
+    });
+
+    it("asks the server nothing when there is no session to verify", async () => {
+        auth.getSession.mockResolvedValue({ data: { session: null }, error: null });
+
+        await expect(getVerifiedSession()).resolves.toBeNull();
+        expect(auth.getUser).not.toHaveBeenCalled();
     });
 });

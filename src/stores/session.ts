@@ -50,7 +50,8 @@ export const useSession = create<SessionState>((set, get) => ({
 
     async bootstrap() {
         // Without credentials or connectivity there is no session, and that is not an error.
-        const session = await auth.getSession().catch(() => null);
+        // The session is confirmed with the server: a revoked one still reads as valid locally.
+        const session = await auth.getVerifiedSession().catch(() => null);
 
         if (session) {
             try {
@@ -139,7 +140,20 @@ export const useSession = create<SessionState>((set, get) => ({
     },
 
     async changePassword(password) {
-        await auth.updatePassword(password);
+        try {
+            await auth.updatePassword(password);
+        } catch (error) {
+            // The server revoked this session since it was verified: stop claiming it,
+            // so the screen offers signing in again instead of a change that cannot work.
+            if (auth.isSessionGone(error)) {
+                await get().handleAuthChange(null);
+                throw new Error(
+                    "Tu sesión se cerró. Vuelve a iniciar sesión para cambiar la contraseña.",
+                    { cause: error },
+                );
+            }
+            throw error;
+        }
     },
 
     async savePreferences(patch) {

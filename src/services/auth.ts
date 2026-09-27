@@ -1,5 +1,5 @@
 import { getSupabase, requireSupabase } from "../lib/supabase";
-import type { Session } from "@supabase/supabase-js";
+import { isAuthApiError, isAuthSessionMissingError, type Session } from "@supabase/supabase-js";
 
 /**
  * Result of a sign-up. It may come back without a session when the project
@@ -82,6 +82,36 @@ export async function getSession(): Promise<Session | null> {
     const { data, error } = await supabase.auth.getSession();
     if (error) throw error;
     return data.session;
+}
+
+/**
+ * The current session, confirmed with the server. `getSession` only reads the
+ * local copy, which outlives a session revoked on the server (by a password
+ * change, or by deleting the account) until its token expires; meanwhile every
+ * auth call fails. Offline the local copy is kept, because being offline is not
+ * being signed out.
+ */
+export async function getVerifiedSession(): Promise<Session | null> {
+    const session = await getSession();
+    if (!session) return null;
+
+    // Ask the server whether this session still exists.
+    const supabase = requireSupabase();
+    const { error } = await supabase.auth.getUser();
+    if (!error || !isSessionGone(error)) return session;
+
+    // It does not: drop the local copy so nothing keeps using it.
+    await supabase.auth.signOut({ scope: "local" });
+    return null;
+}
+
+/**
+ * Whether an auth failure means the session no longer exists on the server, as
+ * opposed to the server being unreachable or rejecting the request itself.
+ */
+export function isSessionGone(error: unknown): boolean {
+    if (isAuthSessionMissingError(error)) return true;
+    return isAuthApiError(error) && (error.status === 401 || error.status === 403);
 }
 
 /** Reports sign-ins and sign-outs, including those from another tab. */

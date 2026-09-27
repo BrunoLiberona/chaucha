@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import type { Session, SupabaseClient } from "@supabase/supabase-js";
+import { AuthSessionMissingError, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { useSession } from "./session";
 import * as auth from "../services/auth";
+import type * as AuthModule from "../services/auth";
 import { requireSupabase } from "../lib/supabase";
 import { db } from "../lib/db";
 import { createUser, getCurrentUser } from "../repositories/users";
@@ -12,8 +13,12 @@ import { createUser, getCurrentUser } from "../repositories/users";
  * replaced — Supabase auth and the network — because it is precisely the wiring
  * between store, database and cloud that RF1's acceptance criteria describe.
  */
-vi.mock("../services/auth", () => ({
+vi.mock("../services/auth", async (importOriginal) => ({
     getSession: vi.fn(),
+    getVerifiedSession: vi.fn(),
+    updatePassword: vi.fn(),
+    // Pure classification of errors: the real one, so the test cannot drift from it.
+    isSessionGone: (await importOriginal<typeof AuthModule>()).isSessionGone,
     signUp: vi.fn(),
     signIn: vi.fn(),
     signOut: vi.fn(),
@@ -51,6 +56,7 @@ beforeEach(() => {
     vi.mocked(requireSupabase).mockReturnValue({ from } as unknown as SupabaseClient);
 
     vi.mocked(auth.getSession).mockResolvedValue(null);
+    vi.mocked(auth.getVerifiedSession).mockResolvedValue(null);
 });
 
 describe("bootstrap", () => {
@@ -74,7 +80,7 @@ describe("bootstrap", () => {
     });
 
     it("adopts an existing session and marks the device as signed in", async () => {
-        vi.mocked(auth.getSession).mockResolvedValue(session);
+        vi.mocked(auth.getVerifiedSession).mockResolvedValue(session);
         await createUser(profile);
 
         await useSession.getState().bootstrap();
@@ -84,7 +90,7 @@ describe("bootstrap", () => {
     });
 
     it("falls back to local mode when the cloud does not answer", async () => {
-        vi.mocked(auth.getSession).mockResolvedValue(session);
+        vi.mocked(auth.getVerifiedSession).mockResolvedValue(session);
         maybeSingle.mockRejectedValue(new Error("sin conexión"));
         const local = await createUser(profile);
 
@@ -272,5 +278,34 @@ describe("handleAuthChange", () => {
         // session, and signing in again brings it back in sync.
         expect(useSession.getState().isSignedIn).toBe(false);
         expect(useSession.getState().user?.uid).toBe("auth-uid");
+    });
+});
+
+describe("changePassword", () => {
+    beforeEach(async () => {
+        vi.mocked(auth.signIn).mockResolvedValue(session);
+        await createUser(profile);
+        await useSession.getState().logIn("bruno@correo.com", "12345678");
+    });
+
+    it("stops claiming a session the server no longer has, and says what to do", async () => {
+        vi.mocked(auth.updatePassword).mockRejectedValue(new AuthSessionMissingError());
+
+        await expect(useSession.getState().changePassword("nueva-clave")).rejects.toThrow(
+            /Tu sesión se cerró/,
+        );
+        expect(useSession.getState().isSignedIn).toBe(false);
+        expect(useSession.getState().user?.uid).toBe("auth-uid");
+    });
+
+    it("keeps the session for any other failure, which the screen reports as is", async () => {
+        vi.mocked(auth.updatePassword).mockRejectedValue(
+            new Error("New password should be different"),
+        );
+
+        await expect(useSession.getState().changePassword("la-misma-clave")).rejects.toThrow(
+            "should be different",
+        );
+        expect(useSession.getState().isSignedIn).toBe(true);
     });
 });
