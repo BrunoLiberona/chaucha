@@ -22,7 +22,7 @@ Las convenciones que salen de acá quedan en la sección **Testing** de [`CLAUDE
     - Archivos: `src/services/auth.test.ts`, `src/lib/supabase.test.ts`
     - `vi.mock` y el hoisting (por qué se ejecuta antes que los imports). `vi.mocked` y el tipado. La regla: se mockea el módulo propio, no el SDK del proveedor. `mockResolvedValue` / `mockRejectedValue`. Probar un módulo que lee variables de entorno al importarse.
 
-- [ ] **Paso 5 — Tests de contrato**
+- [x] **Paso 5 — Tests de contrato**
     - Archivo: `src/services/sync.test.ts`
     - Qué es un test de contrato y por qué es el que más ahorra: fija el shape `snake_case` entre el cliente y Postgres. Dobles encadenados (el builder de PostgREST). Afirmar sobre llamadas (`toHaveBeenCalledWith`). Cómo un test convierte la decisión 18 en algo que no se puede romper sin darse cuenta.
 
