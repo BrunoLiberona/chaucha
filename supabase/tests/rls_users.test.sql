@@ -74,28 +74,33 @@ select is(
     'another account sees nothing, not even that the row exists'
 );
 
+-- Postgres only allows a data-modifying CTE at the top level, so the assertion
+-- goes in the outer select instead of wrapping the CTE in a subquery.
+with changed as (
+    update public.users set name = 'Robado' where uid = '11111111-1111-1111-1111-111111111111'
+    returning 1
+)
 select is(
-    (with changed as (
-        update public.users set name = 'Robado' where uid = '11111111-1111-1111-1111-111111111111'
-        returning 1
-    ) select count(*) from changed),
+    count(*),
     0::bigint,
     'another account cannot edit a row that is not theirs'
-);
+) from changed;
 
+with removed as (
+    delete from public.users where uid = '11111111-1111-1111-1111-111111111111'
+    returning 1
+)
 select is(
-    (with removed as (
-        delete from public.users where uid = '11111111-1111-1111-1111-111111111111'
-        returning 1
-    ) select count(*) from removed),
+    count(*),
     0::bigint,
     'another account cannot delete a row that is not theirs'
-);
+) from removed;
 
 -- Nobody signed in: this is the role the anon key gets, which is the one
 -- shipped in the client bundle and therefore public.
 set local role anon;
-set local request.jwt.claims = null;
+-- SET does not accept null; `auth.uid()` turns an empty setting into null.
+set local request.jwt.claims = '';
 
 select is(
     (select count(*) from public.users),
