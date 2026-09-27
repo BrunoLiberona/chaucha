@@ -41,7 +41,24 @@ export default function Settings(): JSX.Element | null {
 
                 <PreferencesCard user={user} />
 
-                {!isSignedIn && cloudAvailable && <CreateAccountCard />}
+                {!isSignedIn && cloudAvailable && !user.uid && <CreateAccountCard />}
+
+                {/* The device belongs to an account, but its session expired or was
+                    closed elsewhere: creating another account would be the wrong offer. */}
+                {!isSignedIn && user.uid && (
+                    <Card title="Cuenta">
+                        <p className="text-sm text-slate-600">
+                            Tu sesión se cerró.{" "}
+                            <Link
+                                to="/entrar"
+                                className="font-medium text-slate-900 underline underline-offset-2"
+                            >
+                                Inicia sesión
+                            </Link>{" "}
+                            para volver a sincronizar con tu cuenta.
+                        </p>
+                    </Card>
+                )}
 
                 {isSignedIn && (
                     <Card

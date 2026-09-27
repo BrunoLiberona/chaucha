@@ -224,6 +224,32 @@ describe("with an account", () => {
     });
 });
 
+describe("with an account whose session ended", () => {
+    beforeEach(() => {
+        useSession.setState({
+            user: { ...user, uid: "auth-uid", email: "bruno@correo.com" },
+            isSignedIn: false,
+        });
+    });
+
+    it("asks to sign in again instead of offering to create an account it already has", () => {
+        renderSettings();
+
+        expect(screen.getByText(/Tu sesión se cerró/)).toBeVisible();
+        expect(screen.getByRole("link", { name: "Inicia sesión" })).toHaveAttribute(
+            "href",
+            "/entrar",
+        );
+        expect(screen.queryByRole("heading", { name: "Crear una cuenta" })).toBeNull();
+    });
+
+    it("offers no password change, which needs a live session", () => {
+        renderSettings();
+
+        expect(screen.queryByRole("button", { name: "Cambiar contraseña" })).toBeNull();
+    });
+});
+
 describe("changing the password without an account", () => {
     it("is not offered, because there is no password to change", () => {
         renderSettings();

@@ -247,4 +247,30 @@ describe("handleAuthChange", () => {
 
         expect(useSession.getState().user).not.toBeNull();
     });
+
+    it("stops claiming a session that another tab closed, since it also cleared the device", async () => {
+        vi.mocked(auth.signIn).mockResolvedValue(session);
+        await createUser(profile);
+        await useSession.getState().logIn("bruno@correo.com", "12345678");
+
+        // Signing out in another tab wipes the replica both tabs share.
+        await db.users.clear();
+        await useSession.getState().handleAuthChange(null);
+
+        expect(useSession.getState().isSignedIn).toBe(false);
+        expect(useSession.getState().user).toBeNull();
+    });
+
+    it("keeps the device's data when the session ends on its own, such as expiring", async () => {
+        vi.mocked(auth.signIn).mockResolvedValue(session);
+        await createUser(profile);
+        await useSession.getState().logIn("bruno@correo.com", "12345678");
+
+        await useSession.getState().handleAuthChange(null);
+
+        // Anything still on the device is kept: nothing is lost by a lapsed
+        // session, and signing in again brings it back in sync.
+        expect(useSession.getState().isSignedIn).toBe(false);
+        expect(useSession.getState().user?.uid).toBe("auth-uid");
+    });
 });

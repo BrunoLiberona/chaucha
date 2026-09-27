@@ -82,7 +82,16 @@ export const useSession = create<SessionState>((set, get) => ({
      * queried. Without this the user would have to reload by hand.
      */
     async handleAuthChange(session) {
-        if (!session || get().isSignedIn) return;
+        // The session vanished without this tab signing out: another tab did, or
+        // it expired or was revoked. Claiming it anyway makes every cloud call fail.
+        if (!session) {
+            if (!get().isSignedIn) return;
+            const user = await getCurrentUser();
+            set({ user, isSignedIn: false });
+            return;
+        }
+
+        if (get().isSignedIn) return;
         const user = await adoptSession(session).catch(() => null);
         if (user) {
             set({ user, isSignedIn: true, awaitingEmailConfirmation: false });
