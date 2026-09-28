@@ -15,7 +15,7 @@ Estos archivos son la fuente de verdad. Léelos antes de implementar cualquier f
 | Archivo | Contiene |
 |---|---|
 | [`FEATURES.md`](FEATURES.md) | Los 12 requisitos funcionales con sus criterios de aceptación, ordenados por orden de desarrollo |
-| [`MODEL.md`](MODEL.md) | El modelo de datos completo: entidades, reglas de borrado, fórmulas de presupuesto, sincronización y las 17 decisiones de diseño |
+| [`MODEL.md`](MODEL.md) | El modelo de datos completo: entidades, reglas de borrado, fórmulas de presupuesto, sincronización y las decisiones de diseño |
 | `UML-initial.png` | Punto de partida histórico. No refleja el estado actual, se conserva como referencia |
 
 ## Stack

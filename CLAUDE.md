@@ -58,7 +58,7 @@ Lo que el linter exige:
 - **JSDoc en cada declaración de función**, con descripción. Sin `@param` ni `@returns`: los tipos ya están en la firma y repetirlos solo se desincroniza.
 - **Declaraciones de función a nivel de archivo**, nunca `const foo = () => {}`. Dentro de un componente o un callback la arrow está bien.
 - Nada de promesas flotantes, ni `!` para silenciar un posible null, ni `==`.
-- `TODO`, `FIXME`, `HACK`, `HOTFIX`, `XXX`, `WIP` **al comienzo** de un comentario se avisan como deuda técnica. La regla mira solo el comienzo y no el comentario completo porque los comentarios están en español, donde "todo" es una palabra corriente.
+- `TODO`, `FIXME`, `HACK`, `HOTFIX`, `XXX`, `DEBUG`, `WIP` **en cualquier parte** de un comentario se avisan como deuda técnica. Antes miraba solo el comienzo porque los comentarios estaban en español, donde "todo" es una palabra corriente; ahora están en inglés.
 
 Lo que el linter no puede verificar y hay que respetar igual:
 
@@ -99,7 +99,7 @@ Estos dos archivos son la **fuente de verdad**. Léelos antes de implementar cua
 | Archivo | Contiene |
 |---|---|
 | `FEATURES.md` | Los 12 requisitos funcionales con sus criterios de aceptación, **ordenados por orden de desarrollo** y con tabla de dependencias |
-| `MODEL.md` | El modelo de datos completo: entidades, enumeraciones, reglas de borrado, fórmulas de presupuesto, sincronización y resolución de conflictos, y las 17 decisiones de diseño con su justificación |
+| `MODEL.md` | El modelo de datos completo: entidades, enumeraciones, reglas de borrado, fórmulas de presupuesto, sincronización y resolución de conflictos, y las decisiones de diseño con su justificación |
 | `UML-initial.png` | Punto de partida histórico. **No refleja el estado actual**, se conserva solo como referencia |
 
 ### Convenciones de estos documentos
@@ -112,9 +112,25 @@ Estos dos archivos son la **fuente de verdad**. Léelos antes de implementar cua
 
 ## Estado del código
 
-El proyecto está esencialmente en scaffold: `App.tsx` solo tiene una ruta placeholder al dashboard y no hay componentes ni lógica de negocio.
+Implementados RF1 (cuenta e identidad) y la parte de RF2 (cuentas bancarias) que no depende de transacciones. Qué falta de cada uno está en su bloque `- Verificación:` de `FEATURES.md`. Lo siguiente, por orden de desarrollo, es RF3 (tipos de transacción).
 
-**Advertencia importante:** `src/types/index.ts` contiene un modelo de datos del scaffold inicial (transacciones planas con `amount`/`category_id`, presupuestos con `period`) que **contradice a `MODEL.md`**. Está obsoleto y hay que reemplazarlo al implementar el modelo real; no tomarlo como referencia.
+Hasta RF12 las pruebas manuales se hacen en modo local, sin cuenta: fuera de `User`, nada se sube todavía a la nube.
+
+Cómo está organizado, en el orden en que fluye una escritura:
+
+| Capa | Dónde | Qué hace |
+|---|---|---|
+| Tipos | `src/types/index.ts` | Entidades y enumeraciones de `MODEL.md`. Las entidades se agregan a medida que se implementa su RF |
+| Validación | `src/lib/schemas.ts` | Esquemas Zod de los formularios. El de cuentas recibe el texto tal como se escribió y lo transforma al modelo |
+| Réplica local | `src/lib/db.ts` | Dexie sobre IndexedDB. Es la fuente de verdad contra la que trabaja la interfaz. Cada cambio de esquema es un `.version()` nuevo, nunca una edición del anterior |
+| Repositorios | `src/repositories/` | Lectura y escritura sobre la réplica, con las reglas de borrado y purgado |
+| Stores | `src/stores/` | Zustand. `session` para el usuario y la autenticación; uno por entidad para lo demás |
+| Nube | `src/services/sync.ts`, `supabase/migrations/` | Hoy solo sincroniza `User`. Las demás tablas ya tienen esquema y RLS en Supabase, pero se suben recién con la cola de RF12 |
+| Pantallas | `src/routes/`, `src/components/form.tsx` | Rutas en español (`/cuentas`, `/ajustes`) protegidas por los guards de `App.tsx` |
+
+Los montos se escriben al estilo chileno (punto de miles, coma decimal) y se leen solo con `parseAmount` de `src/lib/money.ts`, que rechaza lo ambiguo en vez de adivinar.
+
+Cada tabla nueva en Supabase lleva en su migración las políticas RLS contra `current_user_id()` y los `revoke`/`grant` explícitos (decisión 19), y su propio `supabase/tests/rls_<tabla>.test.sql`.
 
 ## Invariantes del modelo que no hay que romper
 
@@ -129,4 +145,4 @@ Los detalles y el porqué están en `MODEL.md`; esto es el resumen de lo que má
 - `Debt.paidAmount` es derivado: se recalcula desde las transacciones con `paidDebtId`, nunca se edita como contador. Es lo que evita perder pagos parciales al sincronizar.
 - La resolución de conflictos es última escritura gana con marca de tiempo **del cliente**, salvo tres excepciones (transacción+ítems como unidad, acumuladores derivados, y `PAID` ganándole a `SKIPPED`).
 - Todas las entidades llevan `id`, `createdAt`, `updatedAt` y `deletedAt?`. `deletedAt` es lo que permite propagar borrados a dispositivos que estaban sin conexión.
-- Cada entidad con `userId` lleva política RLS `userId = auth.uid()`.
+- Cada entidad con `userId` lleva política RLS `user_id = (select public.current_user_id())`, **no** `auth.uid()`: el `userId` guarda el `id` local que el usuario tenía antes de registrarse (decisiones 18 y 20), y compararlo con `auth.uid()` rechaza todas las filas.
