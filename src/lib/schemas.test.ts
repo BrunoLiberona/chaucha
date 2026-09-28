@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { credentialsSchema, onboardingSchema, profileSchema } from "./schemas";
+import {
+    accountSchema,
+    credentialsSchema,
+    onboardingSchema,
+    profileSchema,
+    type AccountFormValues,
+} from "./schemas";
 
 describe("profileSchema", () => {
     it("normalises what the user typed instead of rejecting it", () => {
@@ -126,5 +132,157 @@ describe("onboardingSchema", () => {
 
         expect(result.success).toBe(false);
         expect(result.error?.issues[0].path[0]).toBe("name");
+    });
+});
+
+describe("accountSchema", () => {
+    const debit: AccountFormValues = {
+        name: "Cuenta RUT",
+        institution: "BancoEstado",
+        type: "SIGHT",
+        currency: "CLP",
+        balance: "250.000",
+        creditLimit: "",
+        statementClosingDay: "",
+        paymentDueDay: "",
+        paymentAccountId: "",
+    };
+
+    const card: AccountFormValues = {
+        ...debit,
+        name: "Visa",
+        institution: "Banco de Chile",
+        type: "CREDIT_CARD",
+        balance: "300.000",
+        creditLimit: "1.500.000",
+        statementClosingDay: "25",
+        paymentDueDay: "5",
+        paymentAccountId: "account-1",
+    };
+
+    /**
+     * The fields that failed, in order, which is what the form shows the user.
+     */
+    function failedFields(values: AccountFormValues): unknown[] {
+        const result = accountSchema.safeParse(values);
+        return result.error?.issues.map((issue) => issue.path[0]) ?? [];
+    }
+
+    it("turns a debit account into the model, with the balance as typed", () => {
+        expect(accountSchema.parse(debit)).toEqual({
+            name: "Cuenta RUT",
+            institution: "BancoEstado",
+            type: "SIGHT",
+            currency: "CLP",
+            initialBalance: 250000,
+            creditLimit: null,
+            statementClosingDay: null,
+            paymentDueDay: null,
+            paymentAccountId: null,
+        });
+    });
+
+    it("stores a card's initial debt negated, so its available credit starts right (decision 21)", () => {
+        expect(accountSchema.parse(card)).toEqual({
+            name: "Visa",
+            institution: "Banco de Chile",
+            type: "CREDIT_CARD",
+            currency: "CLP",
+            initialBalance: -300000,
+            creditLimit: 1500000,
+            statementClosingDay: 25,
+            paymentDueDay: 5,
+            paymentAccountId: "account-1",
+        });
+    });
+
+    it("stores a card with no debt as zero, not as minus zero", () => {
+        expect(Object.is(accountSchema.parse({ ...card, balance: "0" }).initialBalance, 0)).toBe(
+            true,
+        );
+    });
+
+    it("drops what a debit account cannot have, even if the form still holds it", () => {
+        // Switching the type in the form leaves the hidden fields filled in.
+        const parsed = accountSchema.parse({ ...card, type: "CHECKING", balance: "10.000" });
+
+        expect(parsed).toMatchObject({
+            initialBalance: 10000,
+            creditLimit: null,
+            statementClosingDay: null,
+            paymentDueDay: null,
+            paymentAccountId: null,
+        });
+    });
+
+    it("gives a credit line a limit but no statement (decision 22)", () => {
+        const parsed = accountSchema.parse({ ...card, type: "CREDIT_LINE" });
+
+        expect(parsed).toMatchObject({
+            initialBalance: -300000,
+            creditLimit: 1500000,
+            statementClosingDay: null,
+            paymentDueDay: null,
+            paymentAccountId: null,
+        });
+    });
+
+    it("leaves the statement dates and the paying account optional on a card", () => {
+        const parsed = accountSchema.parse({
+            ...card,
+            statementClosingDay: "",
+            paymentDueDay: "",
+            paymentAccountId: "",
+        });
+
+        expect(parsed).toMatchObject({
+            statementClosingDay: null,
+            paymentDueDay: null,
+            paymentAccountId: null,
+        });
+    });
+
+    it("reads an empty balance as zero, so the field can start blank", () => {
+        expect(accountSchema.parse({ ...debit, balance: "" }).initialBalance).toBe(0);
+        expect(accountSchema.parse({ ...card, balance: " " }).initialBalance).toBe(0);
+    });
+
+    it("allows an overdrawn debit account", () => {
+        expect(accountSchema.parse({ ...debit, balance: "-5.000" }).initialBalance).toBe(-5000);
+    });
+
+    it("rejects a negative debt, whose sign the type already gives", () => {
+        expect(failedFields({ ...card, balance: "-5.000" })).toEqual(["balance"]);
+    });
+
+    it("requires a limit above zero on credit accounts", () => {
+        expect(failedFields({ ...card, creditLimit: "0" })).toEqual(["creditLimit"]);
+        expect(failedFields({ ...card, creditLimit: "" })).toEqual(["creditLimit"]);
+    });
+
+    it("does not ask a debit account for a limit", () => {
+        expect(failedFields({ ...debit, creditLimit: "" })).toEqual([]);
+    });
+
+    it("rejects a day that no month has", () => {
+        expect(failedFields({ ...card, statementClosingDay: "32", paymentDueDay: "0" })).toEqual([
+            "statementClosingDay",
+            "paymentDueDay",
+        ]);
+        expect(failedFields({ ...card, paymentDueDay: "5,5" })).toEqual(["paymentDueDay"]);
+    });
+
+    it("reads the amounts in the account's currency", () => {
+        expect(failedFields({ ...debit, balance: "100,50" })).toEqual(["balance"]);
+        expect(
+            accountSchema.parse({ ...debit, currency: "USD", balance: "100,50" }).initialBalance,
+        ).toBe(100.5);
+    });
+
+    it("requires a name and an institution", () => {
+        expect(failedFields({ ...debit, name: " ", institution: "" })).toEqual([
+            "name",
+            "institution",
+        ]);
     });
 });

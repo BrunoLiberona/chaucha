@@ -92,16 +92,20 @@ export async function pushUser(user: User): Promise<void> {
  *
  * Two paths, and the difference matters:
  *
- * - **The account already has a user in the cloud** — an existing account was
- *   signed into. The cloud wins and the local replica is replaced.
+ * - **The account already has a user in the cloud** — either an existing
+ *   account was signed into, or the page was reloaded with a live session. The
+ *   cloud's user row wins. If it is a different user from the one on the device,
+ *   the whole replica is replaced, accounts included: Settings warns about it
+ *   before signing in, and leaving them would keep rows pointing at a user no
+ *   longer on the device. If it is the same user, their data stays: until RF12
+ *   uploads it, the device holds the only copy.
  * - **The account has no user** — this is the sign-up of someone who had been
  *   using the app in local mode. The local row keeps its `id` and only gets
  *   `uid` and `email` filled in (decision 18), which is what later allows
  *   uploading everything already created without reassigning its `userId`.
  *
- * Once more entities exist, the first path needs to decide what to do with
- * pre-existing local data instead of discarding it; today `User` is the only
- * entity and there is nothing to lose beyond a name and preferences.
+ * Merging the local data into the existing account instead of discarding it is
+ * RF12's job, once there is a queue to upload it through.
  */
 export async function adoptSession(session: Session): Promise<User> {
     // Find out whether the account already came with data in the cloud.
@@ -111,8 +115,13 @@ export async function adoptSession(session: Session): Promise<User> {
 
     // An existing account was signed into: the cloud wins.
     if (remote) {
-        await db.users.clear();
-        await db.users.put(remote);
+        const local = await getCurrentUser();
+        await db.transaction("rw", db.tables, async () => {
+            if (local?.id !== remote.id) {
+                await Promise.all(db.tables.map((table) => table.clear()));
+            }
+            await db.users.put(remote);
+        });
         return remote;
     }
 

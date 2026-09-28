@@ -1,0 +1,190 @@
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import Accounts from "./Accounts";
+import { useAccounts } from "../stores/accounts";
+import type { Account } from "../types";
+
+/**
+ * RF2 in the list: balances of the active accounts only, and the deleted ones
+ * set apart, where purging asks for confirmation because it cannot be undone.
+ */
+
+const initialAccounts = useAccounts.getState();
+
+/**
+ * An account with every entity field filled in, overridable per test.
+ */
+function anAccount(overrides: Partial<Account>): Account {
+    return {
+        id: "account-1",
+        createdAt: "2026-09-27T12:00:00.000Z",
+        updatedAt: "2026-09-27T12:00:00.000Z",
+        deletedAt: null,
+        userId: "user-1",
+        name: "Cuenta RUT",
+        institution: "BancoEstado",
+        type: "SIGHT",
+        currency: "CLP",
+        initialBalance: 250000,
+        creditLimit: null,
+        statementClosingDay: null,
+        paymentDueDay: null,
+        paymentAccountId: null,
+        ...overrides,
+    };
+}
+
+const rut = anAccount({ id: "rut" });
+const old = anAccount({
+    id: "old",
+    name: "Corriente antigua",
+    type: "CHECKING",
+    initialBalance: 999999,
+    deletedAt: "2026-09-27T13:00:00.000Z",
+});
+const visa = anAccount({
+    id: "visa",
+    name: "Visa",
+    institution: "Banco de Chile",
+    type: "CREDIT_CARD",
+    initialBalance: -300000,
+    creditLimit: 1500000,
+    statementClosingDay: 25,
+    paymentDueDay: 5,
+    paymentAccountId: "old",
+});
+
+let restore: Mock;
+let purge: Mock;
+
+beforeEach(() => {
+    restore = vi.fn().mockResolvedValue(undefined);
+    purge = vi.fn().mockResolvedValue(undefined);
+
+    useAccounts.setState(initialAccounts, true);
+    useAccounts.setState({
+        status: "ready",
+        accounts: [rut, old, visa],
+        load: vi.fn().mockResolvedValue(undefined),
+        restore,
+        purge,
+    });
+});
+
+/**
+ * Renders the list inside a router, which its links need.
+ */
+function renderAccounts(): void {
+    render(
+        <MemoryRouter>
+            <Accounts />
+        </MemoryRouter>,
+    );
+}
+
+/**
+ * The main list, where only active accounts belong.
+ */
+function activeList(): HTMLElement {
+    return screen.getAllByRole("list")[0];
+}
+
+describe("active accounts", () => {
+    it("shows each one with its balance", () => {
+        renderAccounts();
+
+        const row = within(activeList()).getByRole("link", { name: /Cuenta RUT/ });
+        expect(row).toHaveTextContent("BancoEstado · Cuenta Vista");
+        expect(row).toHaveTextContent(/\$250\.000/);
+    });
+
+    it("shows a card's available credit, its limit minus the debt it started with", () => {
+        renderAccounts();
+
+        const row = within(activeList()).getByRole("link", { name: /Visa/ });
+        expect(row).toHaveTextContent(/\$1\.200\.000/);
+        expect(row).toHaveTextContent(/disponible de \$1\.500\.000/);
+    });
+
+    it("tells when a card pays from a deleted account", () => {
+        renderAccounts();
+
+        const row = within(activeList()).getByRole("link", { name: /Visa/ });
+        expect(row).toHaveTextContent(
+            "Factura el día 25 · paga el día 5 · desde Corriente antigua (eliminada)",
+        );
+    });
+
+    it("leaves deleted accounts out of the balances", () => {
+        renderAccounts();
+
+        expect(within(activeList()).queryByText("Corriente antigua")).not.toBeInTheDocument();
+        expect(within(activeList()).queryByText(/999\.999/)).not.toBeInTheDocument();
+    });
+
+    it("says so when there are none yet", () => {
+        useAccounts.setState({ accounts: [] });
+        renderAccounts();
+
+        expect(screen.getByText("Todavía no registras ninguna cuenta.")).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Nueva cuenta" })).toBeInTheDocument();
+    });
+
+    it("waits for the replica instead of showing an empty list", () => {
+        useAccounts.setState({ status: "loading", accounts: [] });
+        renderAccounts();
+
+        expect(screen.getByText("Cargando…")).toBeInTheDocument();
+        expect(screen.queryByText("Todavía no registras ninguna cuenta.")).not.toBeInTheDocument();
+    });
+});
+
+describe("deleted accounts", () => {
+    it("are listed apart, where they can be restored", async () => {
+        const events = userEvent.setup();
+        renderAccounts();
+
+        const section = screen.getByRole("heading", { name: "Eliminadas" }).closest("section");
+        if (!section) throw new Error("Falta la sección de eliminadas");
+        expect(within(section).getByText("Corriente antigua")).toBeInTheDocument();
+
+        await events.click(within(section).getByRole("button", { name: "Restaurar" }));
+
+        expect(restore).toHaveBeenCalledWith("old");
+    });
+
+    it("are not listed apart when there are none", () => {
+        useAccounts.setState({ accounts: [rut] });
+        renderAccounts();
+
+        expect(screen.queryByRole("heading", { name: "Eliminadas" })).not.toBeInTheDocument();
+    });
+
+    it("are purged only after confirming, since it cannot be undone", async () => {
+        const events = userEvent.setup();
+        renderAccounts();
+
+        await events.click(screen.getByRole("button", { name: "Purgar" }));
+        expect(purge).not.toHaveBeenCalled();
+        expect(screen.getByText(/No se puede deshacer/)).toBeInTheDocument();
+
+        await events.click(screen.getByRole("button", { name: "Purgar definitivamente" }));
+
+        expect(purge).toHaveBeenCalledWith("old");
+    });
+
+    it("show why a purge failed", async () => {
+        purge.mockRejectedValue(new Error("Solo se puede purgar una cuenta ya eliminada"));
+        const events = userEvent.setup();
+        renderAccounts();
+
+        await events.click(screen.getByRole("button", { name: "Purgar" }));
+        await events.click(screen.getByRole("button", { name: "Purgar definitivamente" }));
+
+        expect(await screen.findByRole("alert")).toHaveTextContent(
+            "Solo se puede purgar una cuenta ya eliminada",
+        );
+    });
+});

@@ -4,7 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate } from "react-router-dom";
 import { ConfirmationPending } from "../components/account";
-import { Alert, Button, Field, Input, Select } from "../components/form";
+import { Alert, Button, Card, Field, Input, Select } from "../components/form";
 import { COMMON_CURRENCIES, listTimezones } from "../lib/currencies";
 import {
     credentialsSchema,
@@ -80,27 +80,6 @@ export default function Settings(): JSX.Element | null {
                 {isSignedIn && <ChangePasswordCard />}
             </div>
         </div>
-    );
-}
-
-/**
- * Section with a title and description inside the settings page.
- */
-function Card({
-    title,
-    description,
-    children,
-}: {
-    title: string;
-    description?: string;
-    children: React.ReactNode;
-}): JSX.Element {
-    return (
-        <section className="rounded-2xl bg-white p-6 shadow-sm">
-            <h2 className="font-medium text-slate-900">{title}</h2>
-            {description && <p className="mt-1 text-sm text-slate-600">{description}</p>}
-            <div className="mt-4">{children}</div>
-        </section>
     );
 }
 
