@@ -128,6 +128,11 @@ test("splits a purchase into items, and edits the breakdown later", async ({ pag
         .getByRole("region", { name: /martes 1 de septiembre/ })
         .getByRole("link", { name: /Compra de la semana/ });
     await expect(row).toContainText("2 categorías");
+    const lines = row.getByRole("list", { name: "Ítems de Compra de la semana" });
+    await expect(lines.getByRole("listitem")).toHaveText([
+        /^Abarrotes · Mercadería › Supermercado-\$18\.000$/,
+        /^Fruta ×3 · Mercadería › Feria-\$6\.000$/,
+    ]);
     await expect(row).toContainText("-$24.000");
 
     // Dropping the fruit leaves a single line, still shown as a breakdown.

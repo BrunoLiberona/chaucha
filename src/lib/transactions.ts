@@ -70,3 +70,17 @@ export function timestampToDay(timestamp: string, timezone: string): string {
 export function transactionTotal(items: Pick<TransactionItem, "amount">[]): number {
     return items.reduce((total, item) => total + item.amount, 0);
 }
+
+/**
+ * Whether a transaction has a breakdown worth showing: more than one line, or
+ * a single line that differs from the transaction. A simple transaction's only
+ * item is named after it with a quantity of 1, and stays out of sight (RF4).
+ */
+export function hasBreakdown(
+    transaction: Pick<Transaction, "name"> & {
+        items: Pick<TransactionItem, "name" | "quantity">[];
+    },
+): boolean {
+    const [first] = transaction.items;
+    return transaction.items.length > 1 || first.name !== transaction.name || first.quantity !== 1;
+}

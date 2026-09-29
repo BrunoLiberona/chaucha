@@ -1,10 +1,11 @@
 import type { JSX } from "react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { Button } from "../components/form";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { formatMoney } from "../lib/money";
-import { timestampToDay, transactionTotal } from "../lib/transactions";
+import { hasBreakdown, timestampToDay, transactionTotal } from "../lib/transactions";
 import { typeLabel } from "../lib/transactionTypes";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
@@ -28,6 +29,9 @@ export default function Transactions(): JSX.Element | null {
     const typesStatus = useTransactionTypes((s) => s.status);
     const types = useTransactionTypes((s) => s.types);
     const loadTypes = useTransactionTypes((s) => s.load);
+
+    // Breakdowns show under their transaction until the user collapses them all.
+    const [showItems, setShowItems] = useState(true);
 
     // Rows name their account and category, so all three are read first.
     useEffect(() => {
@@ -63,12 +67,25 @@ export default function Transactions(): JSX.Element | null {
                     </Link>
                 </header>
 
-                <Link
-                    to="/movimientos/nueva"
-                    className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
-                >
-                    Nueva transacción
-                </Link>
+                <div className="flex items-center justify-between gap-2">
+                    <Link
+                        to="/movimientos/nueva"
+                        className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
+                    >
+                        Nueva transacción
+                    </Link>
+                    {ready && transactions.some(hasBreakdown) && (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => {
+                                setShowItems(!showItems);
+                            }}
+                        >
+                            {showItems ? "Contraer ítems" : "Expandir ítems"}
+                        </Button>
+                    )}
+                </div>
 
                 {!ready ? (
                     <p className="text-sm text-slate-500">Cargando…</p>
@@ -98,6 +115,7 @@ export default function Transactions(): JSX.Element | null {
                                         transaction={transaction}
                                         accounts={accounts}
                                         types={types}
+                                        showItems={showItems}
                                     />
                                 ))}
                             </ul>
@@ -132,10 +150,12 @@ function TransactionRow({
     transaction,
     accounts,
     types,
+    showItems,
 }: {
     transaction: TransactionWithItems;
     accounts: Account[];
     types: TransactionType[];
+    showItems: boolean;
 }): JSX.Element {
     const account = accounts.find((candidate) => candidate.id === transaction.accountId);
     const accountName = account
@@ -155,32 +175,84 @@ function TransactionRow({
     const total = transactionTotal(transaction.items);
     const currency = transaction.items[0]?.currency ?? "";
 
+    // At most three lines of the breakdown, so a long receipt does not take
+    // over the list; the rest are in the editor.
+    const shown = showItems && hasBreakdown(transaction) ? transaction.items.slice(0, 3) : [];
+    const hidden = shown.length > 0 ? transaction.items.length - shown.length : 0;
+
     return (
         <li>
             <Link
                 to={`/movimientos/${transaction.id}`}
-                className="flex items-center justify-between gap-4 p-4 transition hover:bg-slate-50"
+                className="block p-4 transition hover:bg-slate-50"
             >
-                <div className="flex min-w-0 items-center gap-3">
-                    <span aria-hidden="true" className="text-xl">
-                        {typeIds.length === 1 && type ? type.icon : "🧾"}
-                    </span>
-                    <div className="min-w-0">
-                        <p className="truncate font-medium text-slate-900">{transaction.name}</p>
-                        <p className="truncate text-sm text-slate-600">
-                            {accountName} · {category}
-                        </p>
+                <div className="flex items-center justify-between gap-4">
+                    <div className="flex min-w-0 items-center gap-3">
+                        <span aria-hidden="true" className="text-xl">
+                            {typeIds.length === 1 && type ? type.icon : "🧾"}
+                        </span>
+                        <div className="min-w-0">
+                            <p className="truncate font-medium text-slate-900">
+                                {transaction.name}
+                            </p>
+                            <p className="truncate text-sm text-slate-600">
+                                {accountName} · {category}
+                            </p>
+                        </div>
                     </div>
+                    <p
+                        className={`shrink-0 font-medium tabular-nums ${
+                            total > 0 ? "text-emerald-700" : "text-slate-900"
+                        }`}
+                    >
+                        {signedMoney(total, currency)}
+                    </p>
                 </div>
-                <p
-                    className={`shrink-0 font-medium tabular-nums ${
-                        total > 0 ? "text-emerald-700" : "text-slate-900"
-                    }`}
-                >
-                    {total > 0 ? "+" : total < 0 ? "-" : ""}
-                    {formatMoney(Math.abs(total), currency)}
-                </p>
+
+                {shown.length > 0 && (
+                    <ul
+                        aria-label={`Ítems de ${transaction.name}`}
+                        className="mt-2 ml-9 space-y-1 border-l border-slate-200 pl-3 text-sm text-slate-600"
+                    >
+                        {shown.map((item) => {
+                            const itemType = types.find(
+                                (candidate) => candidate.id === item.typeId,
+                            );
+                            return (
+                                <li key={item.id} className="flex justify-between gap-3">
+                                    <span className="min-w-0 truncate">
+                                        {item.name}
+                                        {item.quantity > 1 && ` ×${String(item.quantity)}`}
+                                        {itemType && (
+                                            <span className="text-slate-400">
+                                                {" "}
+                                                · {typeLabel(itemType, types)}
+                                            </span>
+                                        )}
+                                    </span>
+                                    <span className="shrink-0 tabular-nums">
+                                        {signedMoney(item.amount, item.currency)}
+                                    </span>
+                                </li>
+                            );
+                        })}
+                        {hidden > 0 && (
+                            <li className="text-slate-400">
+                                y {hidden === 1 ? "1 ítem más" : `${String(hidden)} ítems más`}
+                            </li>
+                        )}
+                    </ul>
+                )}
             </Link>
         </li>
     );
+}
+
+/**
+ * An amount with its sign in front, "-$25.990" or "+$900.000": the Chilean
+ * format puts the minus after the currency sign, which reads worse.
+ */
+function signedMoney(amount: number, currency: string): string {
+    const sign = amount > 0 ? "+" : amount < 0 ? "-" : "";
+    return sign + formatMoney(Math.abs(amount), currency);
 }

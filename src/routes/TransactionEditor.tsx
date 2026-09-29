@@ -20,7 +20,7 @@ import {
     type TransactionFormValues,
     type TransactionValues,
 } from "../lib/schemas";
-import { dayToTimestamp, timestampToDay } from "../lib/transactions";
+import { dayToTimestamp, hasBreakdown, timestampToDay } from "../lib/transactions";
 import { TYPE_KIND_LABELS, selectableTypes, typeLabel } from "../lib/transactionTypes";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
@@ -556,8 +556,7 @@ function toFormValues(
                       useGrouping: false,
                   }).format(first.exchangeRate),
         direction: total > 0 ? "IN" : "OUT",
-        split:
-            transaction.items.length > 1 || first.name !== transaction.name || first.quantity !== 1,
+        split: hasBreakdown(transaction),
         items: transaction.items.map((item) => ({
             id: item.id,
             name: item.name,

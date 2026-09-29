@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
     dayToTimestamp,
+    hasBreakdown,
     timestampToDay,
     transactionOrigin,
     transactionTotal,
@@ -70,5 +71,16 @@ describe("transactionTotal", () => {
         expect(transactionTotal([{ amount: -15000 }, { amount: -4990 }, { amount: 2000 }])).toBe(
             -17990,
         );
+    });
+});
+
+describe("hasBreakdown", () => {
+    it("hides the only item of a simple transaction, and shows any other", () => {
+        const line = { name: "Líder", quantity: 1 };
+
+        expect(hasBreakdown({ name: "Líder", items: [line] })).toBe(false);
+        expect(hasBreakdown({ name: "Líder", items: [line, line] })).toBe(true);
+        expect(hasBreakdown({ name: "Líder", items: [{ ...line, name: "Pan" }] })).toBe(true);
+        expect(hasBreakdown({ name: "Líder", items: [{ ...line, quantity: 3 }] })).toBe(true);
     });
 });

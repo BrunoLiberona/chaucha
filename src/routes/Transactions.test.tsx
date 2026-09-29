@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import Transactions from "./Transactions";
 import type { TransactionWithItems } from "../repositories/transactions";
@@ -214,6 +215,61 @@ describe("the list", () => {
             "Cuenta RUT · 2 categorías",
         );
         expect(screen.getByRole("link", { name: /Ferretería/ })).toHaveTextContent("-$6.000");
+    });
+
+    it("shows up to three lines of a breakdown under its transaction, and how many more", () => {
+        const receipt = aTransaction("receipt", "Líder", "rut", "2026-09-29T14:00:00.000Z", [
+            ["casa-otros", -1000],
+            ["casa-otros", -2000],
+            ["kiosco", -3000],
+            ["casa-otros", -4000],
+        ]);
+        receipt.items = receipt.items.map((item, index) => ({
+            ...item,
+            name: ["Pan", "Leche", "Chicle", "Arroz"][index],
+            quantity: index === 0 ? 3 : 1,
+        }));
+        useTransactions.setState({ transactions: [receipt] });
+        renderList();
+
+        const lines = within(screen.getByRole("list", { name: "Ítems de Líder" })).getAllByRole(
+            "listitem",
+        );
+        expect(lines.map((line) => line.textContent)).toEqual([
+            "Pan ×3 · Casa › Otros-$1.000",
+            "Leche · Casa › Otros-$2.000",
+            "Chicle · Kiosco-$3.000",
+            "y 1 ítem más",
+        ]);
+    });
+
+    it("keeps a simple transaction's only item out of sight", () => {
+        renderList();
+
+        expect(screen.queryByRole("list", { name: "Ítems de Sueldo" })).not.toBeInTheDocument();
+        expect(screen.getByRole("list", { name: "Ítems de Ferretería" })).toBeInTheDocument();
+    });
+
+    it("collapses and expands every breakdown at once", async () => {
+        const events = userEvent.setup();
+        renderList();
+
+        await events.click(screen.getByRole("button", { name: "Contraer ítems" }));
+        expect(screen.queryByRole("list", { name: /^Ítems de/ })).not.toBeInTheDocument();
+
+        await events.click(screen.getByRole("button", { name: "Expandir ítems" }));
+        expect(screen.getByRole("list", { name: "Ítems de Ferretería" })).toBeInTheDocument();
+    });
+
+    it("offers no toggle when nothing has a breakdown", () => {
+        useTransactions.setState({
+            transactions: useTransactions
+                .getState()
+                .transactions.filter((transaction) => transaction.id !== "mix"),
+        });
+        renderList();
+
+        expect(screen.queryByRole("button", { name: /ítems/ })).not.toBeInTheDocument();
     });
 
     it("says so when there are none yet", () => {
