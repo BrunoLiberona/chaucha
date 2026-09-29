@@ -57,9 +57,9 @@ Tres notas sobre el orden:
 
 - Criterios de Aceptación:
 
-    - [ ] Registrar una cuenta bancaria, con propiedades Nombre, Banco, Tipo (Cuenta Corriente, Cuenta Vista, Cuenta de Ahorro, Tarjeta de Crédito, Línea de Crédito), Moneda, Saldo/Cupo.
-    - [ ] Modificar las propiedades de cuentas bancarias ya creadas.
-    - [ ] Eliminar una cuenta bancaria, conservando todas sus transacciones asociadas. La eliminación es lógica: la cuenta deja de aparecer en selectores, listados de saldo y totales, pero su nombre sigue siendo visible en el historial de las transacciones que la referencian.
+    - [x] Registrar una cuenta bancaria, con propiedades Nombre, Banco, Tipo (Cuenta Corriente, Cuenta Vista, Cuenta de Ahorro, Tarjeta de Crédito, Línea de Crédito), Moneda, Saldo/Cupo.
+    - [x] Modificar las propiedades de cuentas bancarias ya creadas.
+    - [x] Eliminar una cuenta bancaria, conservando todas sus transacciones asociadas. La eliminación es lógica: la cuenta deja de aparecer en selectores, listados de saldo y totales, pero su nombre sigue siendo visible en el historial de las transacciones que la referencian.
     - [ ] Las transacciones de una cuenta eliminada siguen contabilizándose en los presupuestos de sus respectivos meses.
     - [ ] Al eliminar una cuenta, las facturaciones de tarjeta asociadas se eliminan, pero sus transacciones se conservan sin facturación.
     - [ ] Al eliminar una cuenta, las transacciones recurrentes y los ahorros que la tuvieran como cuenta predeterminada quedan pausados, requiriendo que el usuario asigne una nueva cuenta antes de reanudarlos.
@@ -68,6 +68,19 @@ Tres notas sobre el orden:
     - [ ] Para cuentas de tipo crédito, poder asociar fechas de facturación y de pago, para así poder revisar montos a pagar por mes, considerando las transacciones asociadas a cada cuenta en dichos períodos.
     - [ ] Para cuentas de tipo crédito, poder marcar como pagadas las facturaciones, marcando de la misma manera los movimientos entre cuentas automáticamente.
     - [ ] Al marcar una facturación como pagada, se genera el traspaso correspondiente desde la cuenta de pago asociada, según lo descrito en RF5.
+
+- Verificación:
+
+    - [x] **Suite automatizada** (2026-09-27): 96 pruebas nuevas de Vitest (258 en total), sobre la lectura y el formato de montos mientras se escriben, el esquema del formulario por tipo de cuenta, la migración de la réplica de la versión 1 a la 2, el repositorio con `fake-indexeddb`, el store, las dos pantallas, y el reemplazo de la réplica al iniciar sesión en una cuenta existente. Se comprobó que las reglas clave (purgar solo lo eliminado, anular la cuenta de pago al purgar, conservar una cuenta de pago eliminada, excluir las eliminadas de los saldos, mantener el cursor al reformatear) hacen fallar su prueba si se rompen.
+    - [x] **Camino local en navegador** (2026-09-27): 4 casos de Playwright en `e2e/rf2-local.spec.ts`. Registro de una cuenta vista y una tarjeta pagada desde ella, con saldo y cupo disponible, y persistencia tras recargar; edición partiendo de lo guardado; formato del saldo al escribir, con el cursor en su lugar al insertar en medio y los decimales según la moneda; eliminación lógica, restauración y purgado con confirmación, tras el cual la tarjeta queda sin cuenta de pago. Consola sin errores ni advertencias. Los 8 casos de RF1 siguen pasando.
+    - [x] **Políticas RLS** (2026-09-27): `supabase/tests/rls_accounts.test.sql` (pgTAP) pasa 16 de 16 contra el stack local, con `0003_accounts.sql` aplicada. Comprueba que `current_user_id()` resuelve el `id` local y no el `auth.uid()`, que una cuenta no pueda leer, crear, editar, traspasar ni purgar cuentas de otra, que una tarjeta no pueda pagarse desde una cuenta ajena, y que purgar la cuenta de pago deje la tarjeta sin ella pero con su dueño. Se comprobó que escribir la política contra `auth.uid()` hace fallar 4 pruebas.
+    - [x] **Políticas RLS contra el proyecto real** (2026-09-27): con `0003_accounts.sql` aplicada, `supabase test db --linked` pasa 16 de 16 en `rls_accounts` y 12 de 12 en `rls_users`. Para correr ahí, las pruebas tuvieron que asumir el rol `postgres` y fijar el `search_path`: la CLI se conecta como `cli_login_postgres`, que no hereda los permisos de `postgres` y no tiene `extensions` (donde vive pgTAP) en su ruta.
+    - [ ] **Nombre de la cuenta eliminada en el historial:** el registro se conserva y `listAccounts` la incluye, pero no hay historial donde verlo hasta RF4.
+    - [ ] **Saldo a partir de las transacciones:** hoy el saldo es el saldo inicial. Sumar las transacciones llega con RF4.
+    - [ ] **Purgado:** hoy deja sin cuenta de pago a las tarjetas que se pagaban desde la cuenta purgada. Poner en null `accountId` en transacciones y traspasos llega con RF4 y RF5.
+    - [ ] **Facturación:** los días de facturación y de pago se guardan, pero revisar montos por período requiere `CreditStatement` y transacciones (RF4), y pagarla requiere traspasos (RF5).
+    - [ ] **Efectos de eliminar en otras entidades:** borrar facturaciones (RF4), pausar recurrencias y ahorros (RF7, RF10) y seguir contando en el presupuesto (RF6) se prueban al implementar esas entidades.
+    - [ ] **Sincronización:** las cuentas viven solo en el dispositivo hasta RF12. La tabla y su RLS ya existen en Supabase, pero nada las sube todavía. Una prueba manual con sesión iniciada encontró que las cuentas desaparecían al recargar: cada recarga vuelve a adoptar la sesión, y eso vaciaba la réplica aunque el usuario fuera el mismo. Corregido: solo se vacía si la sesión es de otro usuario, y lo cubre `sync.test.ts`. Las pruebas manuales con cuenta quedan para después de RF12.
 
 ## RF3: Gestionar Tipos de Transacción
 
@@ -239,7 +252,7 @@ Tres notas sobre el orden:
 
 - Criterios de Aceptación:
 
-    - [ ] Definir una moneda base por usuario, en la que se expresan todos los presupuestos y totales consolidados.
+    - [x] Definir una moneda base por usuario, en la que se expresan todos los presupuestos y totales consolidados.
     - [ ] Registrar transacciones en una moneda distinta a la de su cuenta y a la moneda base.
     - [ ] Al registrar una transacción en moneda extranjera, almacenar el monto convertido a la moneda base junto al tipo de cambio aplicado, de modo que los reportes históricos no cambien si el tipo de cambio se mueve.
     - [ ] El tipo de cambio se ingresa manualmente al registrar la transacción, precargando como sugerencia el último valor usado para esa moneda.
@@ -249,6 +262,12 @@ Tres notas sobre el orden:
     - [ ] Las instancias futuras de recurrencias y ahorros en moneda extranjera se proyectan con el último tipo de cambio conocido para esa moneda, actualizándose mientras sigan pendientes.
     - [ ] Al marcar pagada una instancia proyectada, el tipo de cambio que vale es el ingresado en su transacción, no el usado para proyectarla.
     - [ ] Los presupuestos se definen exclusivamente en la moneda base.
+
+- Verificación:
+
+    - [x] **Moneda base por usuario** (2026-08-23, con RF1): se elige en el onboarding y se edita en Ajustes, persiste en la réplica local tras recargar y se sube como `users.base_currency`. Lo cubren la prueba en navegador y la suite de RF1.
+    - [ ] **Presupuestos y totales en moneda base:** no hay presupuestos ni totales consolidados hasta RF3 y RF6.
+    - [ ] **Cuentas en otra moneda:** RF2 ya permite registrar cuentas en cualquier moneda y muestra cada saldo en la suya, sin consolidar; el resto de los criterios empieza con las transacciones (RF4).
 
 ## RF12: Sincronizar Datos entre Dispositivos
 

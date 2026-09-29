@@ -11,7 +11,7 @@ Aplican a todas las entidades y no se repiten en las definiciones:
 - `id: ID [PK]` — identificador único propio, incluso en entidades con clave natural compuesta.
 - `createdAt: Date`, `updatedAt: Date`.
 - `deletedAt: Date?` — borrado lógico. Necesario para RF12: un borrado físico no se puede propagar a un dispositivo que estaba sin conexión cuando ocurrió.
-- Persistencia en Supabase (Postgres). Cada entidad con `userId` lleva una política RLS `userId = auth.uid()`.
+- Persistencia en Supabase (Postgres). Cada entidad con `userId` lleva una política RLS `userId = current_user_id()`, no `userId = auth.uid()` (decisión 20).
 - Todos los montos consolidados se expresan en `User.baseCurrency`.
 
 ## Decisiones
@@ -39,6 +39,10 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 17 | Última escritura gana, salvo agregados, acumuladores y transiciones con efecto | `updatedAt` lo sella el cliente; `Debt.paidAmount` pasa a ser derivado |
 | 18 | La identidad existe sin cuenta | `User.uid` y `User.email` son opcionales; el `id` local sobrevive al registro |
 | 19 | Los permisos de tabla se declaran en cada migración, no se heredan del entorno | `revoke all` + `grant` explícito a `authenticated`; `anon` no recibe nada y nadie recibe `TRUNCATE`, que salta el RLS |
+| 20 | El RLS compara `userId` con el `id` local del usuario de la sesión, no con `auth.uid()` | `public.current_user_id()` resuelve `users.id` desde `auth.uid()`, y toda política sobre una tabla con `userId` la usa |
+| 21 | Toda cuenta tiene saldo inicial, también las de crédito | `Account.initialBalance` no es nullable; en crédito es la deuda inicial con signo negativo, y el cupo disponible es `creditLimit + saldo` |
+| 22 | Solo la tarjeta de crédito tiene facturación | `statementClosingDay`, `paymentDueDay` y `paymentAccountId` existen solo en `CREDIT_CARD`; la línea de crédito tiene cupo pero no facturación |
+| 23 | El purgado de una cuenta también alcanza a lo que llega tarde | Al sincronizar, una referencia a una cuenta purgada se pone en null en vez de rechazarse, como el comodín de la decisión 13 |
 
 ---
 
@@ -58,6 +62,8 @@ User
 `timezone` determina a qué mes pertenece cada transacción (RF6); sin él los bordes de mes quedan ambiguos y las cifras cambian según el dispositivo.
 
 `uid` y `email` son opcionales por la decisión 18. RF1 exige que la aplicación funcione completa sin cuenta, así que el usuario existe como fila local desde el primer uso, mucho antes de que haya un `auth.users` al que apuntar. Al registrarse, esa fila **no se reemplaza**: conserva su `id`, y solo se le completan `uid` y `email`. Es lo que permite migrar los datos locales sin reasignar el `userId` de todo lo que ya se creó, que es el requisito de *"sin pérdida"* de RF1.
+
+La consecuencia para el RLS es la decisión 20: el `userId` de las demás entidades guarda ese `id` local, no el `auth.uid()`, así que una política `userId = auth.uid()` rechazaría todas las filas. Las políticas comparan contra `public.current_user_id()`, que busca el `id` de la fila de `users` cuyo `uid` es el de la sesión. La función corre con los permisos de quien llama (`security invoker`): el RLS de `users` ya le muestra solo su propia fila, y no necesita más.
 
 Mientras `uid` sea null el usuario es puramente local: no hay `auth.uid()` con el cual evaluar RLS, y por lo tanto tampoco nada que sincronizar. Es también lo que distingue las funcionalidades que RF1 permite bloquear —las que dependen de conexión con otros usuarios (RF8)— del resto, que debe funcionar igual.
 
@@ -154,16 +160,31 @@ Account
   institution: Institution
   type: AccountType
   currency: Currency
-  initialBalance: Number?
+  initialBalance: Number
   creditLimit: Number?
   statementClosingDay: Number?
   paymentDueDay: Number?
   paymentAccountId: Account? [FK]
 ```
 
-Los campos nullable aplican según `type`: `initialBalance` en cuentas de débito, y `creditLimit`, `statementClosingDay`, `paymentDueDay` y `paymentAccountId` en cuentas de crédito.
+Los campos nullable aplican según `type`:
 
-El saldo actual es derivado: `initialBalance` más las transacciones de la cuenta.
+| Campo | Débito | `CREDIT_LINE` | `CREDIT_CARD` |
+|---|---|---|---|
+| `initialBalance` | saldo inicial | − deuda inicial | − deuda inicial |
+| `creditLimit` | null | requerido, > 0 | requerido, > 0 |
+| `statementClosingDay`, `paymentDueDay` | null | null | opcionales, 1 a 31 |
+| `paymentAccountId` | null | null | opcional |
+
+**`initialBalance` en todos los tipos** (decisión 21). Si la cuenta de crédito solo tuviera cupo, una tarjeta registrada a mitad de uso partiría con todo el cupo disponible aunque ya tenga $300.000 usados, y las compras anteriores no se van a registrar nunca, así que el error sería permanente. En crédito el valor va con signo negativo: el saldo de una cuenta de crédito es lo que se debe, y así la misma fórmula sirve para los cinco tipos. La interfaz lo pide como deuda positiva y lo niega al guardar.
+
+**La facturación es solo de la tarjeta** (decisión 22). Una línea de crédito cobra intereses y se repone a medida que se paga, pero no emite un estado de cuenta con fecha de pago como una tarjeta. Por eso tiene cupo y no tiene días de facturación ni cuenta de pago.
+
+El saldo actual es derivado: `initialBalance` más las transacciones de la cuenta. En crédito, el cupo disponible es `creditLimit + saldo`.
+
+`paymentAccountId` apunta a una cuenta de débito del mismo usuario, distinta de la propia. Que sea del mismo usuario lo asegura la base de datos con una clave foránea compuesta `(paymentAccountId, userId)`: una FK no pasa por el RLS, y una simple permitiría apuntar al `id` de una cuenta ajena. Que sea de débito lo valida el cliente, porque cruza filas. Una cuenta de pago eliminada lógicamente se conserva en la tarjeta que ya la tenía, pero no se puede elegir de nuevo.
+
+`institution` es texto libre. La interfaz sugiere los bancos chilenos más comunes, pero no restringe la elección.
 
 Ver [Borrado lógico y purgado](#borrado-lógico-y-purgado).
 
@@ -569,7 +590,13 @@ Tres situaciones donde aplicar la regla base al pie de la letra corrompe datos.
 
 ### Purgados y dispositivos desconectados
 
-El purgado de un `TransactionType` es la única operación que borra filas físicamente, y un dispositivo desconectado puede haber creado mientras tanto transacciones que apuntan al tipo purgado. Al sincronizar, esas referencias reciben la misma reasignación al comodín que se aplicó al purgar (decisión 13), en vez de rechazarse por clave foránea. La regla de purgado no es solo una operación puntual: hay que conservar a qué comodín se reasignó cada tipo purgado el tiempo suficiente para aplicarla a lo que llegue tarde.
+El purgado borra filas físicamente, y un dispositivo desconectado puede haber creado mientras tanto filas que apuntan a lo purgado. Al sincronizar, esas referencias reciben el mismo tratamiento que se aplicó al purgar, en vez de rechazarse por clave foránea:
+
+- **`TransactionType`**: se reasignan al comodín de su misma naturaleza (decisión 13). Hay que conservar a qué comodín se reasignó cada tipo purgado el tiempo suficiente para aplicarla a lo que llegue tarde.
+- **`Account`**: se ponen en null, igual que al purgar (decisión 23). Una transacción creada sin conexión en una cuenta que otro dispositivo purgó queda sin cuenta, como las que ya existían. No hace falta recordar nada: el destino es siempre null.
+- **`Contact`**: el purgado se bloquea si hay deudas abiertas, pero una deuda nueva puede llegar después de purgar. Queda por decidir al implementar RF8.
+
+La regla de purgado no es solo una operación puntual: también se aplica a lo que llega tarde.
 
 ### Qué se le avisa al usuario
 

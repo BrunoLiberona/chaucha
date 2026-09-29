@@ -3,6 +3,7 @@ import { PostgrestError, type Session, type SupabaseClient } from "@supabase/sup
 import { adoptSession, pushUser } from "./sync";
 import { requireSupabase } from "../lib/supabase";
 import { db } from "../lib/db";
+import { createAccount } from "../repositories/accounts";
 import { createUser } from "../repositories/users";
 import type { User } from "../types";
 
@@ -92,6 +93,61 @@ describe("adoptSession, signing into an account that already has data", () => {
         const stored = await db.users.toArray();
         expect(stored).toHaveLength(1);
         expect(stored[0].id).toBe("cloud-id");
+    });
+
+    it("discards the previous local user's accounts too, as Settings warns before signing in", async () => {
+        // Left behind, they would point at a user no longer on the device.
+        const local = await createUser({
+            name: "Local",
+            baseCurrency: "CLP",
+            timezone: "America/Santiago",
+        });
+        await createAccount(local.id, {
+            name: "Cuenta RUT",
+            institution: "BancoEstado",
+            type: "SIGHT",
+            currency: "CLP",
+            initialBalance: 0,
+            creditLimit: null,
+            statementClosingDay: null,
+            paymentDueDay: null,
+            paymentAccountId: null,
+        });
+
+        await adoptSession(session);
+
+        expect(await db.accounts.count()).toBe(0);
+    });
+
+    it("keeps this user's own accounts when a reload adopts the same session again", async () => {
+        // Every reload with a live session runs adoptSession again. Wiping here
+        // would erase, on each reload, everything not yet uploaded.
+        await db.users.put({
+            id: "cloud-id",
+            uid: "auth-uid",
+            name: "Bruno en la nube",
+            email: "bruno@correo.com",
+            baseCurrency: "USD",
+            timezone: "Europe/Madrid",
+            createdAt: "2026-01-01T10:00:00.000Z",
+            updatedAt: "2026-08-01T10:00:00.000Z",
+            deletedAt: null,
+        });
+        await createAccount("cloud-id", {
+            name: "Cuenta RUT",
+            institution: "BancoEstado",
+            type: "SIGHT",
+            currency: "CLP",
+            initialBalance: 0,
+            creditLimit: null,
+            statementClosingDay: null,
+            paymentDueDay: null,
+            paymentAccountId: null,
+        });
+
+        await adoptSession(session);
+
+        expect(await db.accounts.count()).toBe(1);
     });
 
     it("uploads nothing: there was nothing local to migrate", async () => {

@@ -1,0 +1,125 @@
+import type { Currency } from "../types";
+
+/**
+ * Outcome of reading an amount typed by the user: the number, or the message
+ * that explains why it is not one.
+ */
+export type ParsedAmount = { value: number } | { error: string };
+
+/**
+ * Reads an amount the way it is written in Chile: dots group thousands and a
+ * comma marks the decimals, so "1.500.000" and "1500,50" are both valid.
+ *
+ * A dot followed by something other than three digits is rejected rather than
+ * guessed at: "10.5" could be ten and a half or a typo of "10.500", and reading
+ * it the wrong way stores an amount off by a factor of a thousand.
+ */
+export function parseAmount(text: string, currency: Currency): ParsedAmount {
+    // Spaces and the currency sign carry no information.
+    const compact = text.replace(/[\s$]/g, "");
+    if (compact === "") return { error: "Ingresa un monto" };
+
+    // Either plain digits or properly grouped thousands, with optional decimals.
+    // Checked piece by piece rather than with one pattern, whose nested
+    // repetition is the shape that makes a regular expression backtrack.
+    const digits = /^\d+$/;
+    const parts = compact.replace(/^-/, "").split(",");
+    const groups = parts[0].split(".");
+    const wellGrouped =
+        groups.length === 1 ||
+        (groups[0].length <= 3 && groups.slice(1).every((g) => g.length === 3));
+    const valid =
+        parts.length <= 2 &&
+        groups.every((group) => digits.test(group)) &&
+        wellGrouped &&
+        (parts.length === 1 || digits.test(parts[1]));
+    if (!valid) {
+        return { error: "Monto inválido. Usa coma para los decimales, como 1.500,50" };
+    }
+
+    // More decimals than the currency has would be silently rounded later.
+    const decimals = parts.length === 2 ? parts[1].length : 0;
+    const allowed = currencyDecimals(currency);
+    if (decimals > allowed) {
+        return {
+            error:
+                allowed === 0
+                    ? `${currency} no usa decimales`
+                    : `${currency} admite hasta ${String(allowed)} decimales`,
+        };
+    }
+
+    return { value: Number(compact.replace(/\./g, "").replace(",", ".")) };
+}
+
+/**
+ * Rewrites an amount while it is being typed: only digits, thousands grouped
+ * with dots, and a decimal comma only if the currency has decimals. A leading
+ * zero gives way to the next digit, so a field starting at 0 needs no erasing.
+ *
+ * The integer part is capped at 13 digits, well inside what a JavaScript number
+ * holds exactly even with two decimals.
+ */
+export function formatAmountInput(
+    text: string,
+    currency: Currency,
+    allowNegative: boolean,
+): string {
+    // The sign, if it makes sense for this field.
+    const sign = allowNegative && text.trimStart().startsWith("-") ? "-" : "";
+
+    // Digits and the first comma; typed dots are dropped, since grouping is ours.
+    const decimals = currencyDecimals(currency);
+    const [integerPart, ...fractionParts] = text.replace(/[^\d,]/g, "").split(",");
+    const hasComma = decimals > 0 && fractionParts.length > 0;
+    const fraction = fractionParts.join("").slice(0, decimals);
+
+    // No leading zeros, but a comma always has a digit before it.
+    let integer = integerPart.replace(/^0+/, "").slice(0, 13);
+    if (integer === "" && (integerPart !== "" || hasComma)) integer = "0";
+
+    // Thousands grouping, from the right.
+    const groups: string[] = [];
+    for (let end = integer.length; end > 0; end -= 3) {
+        groups.unshift(integer.slice(Math.max(0, end - 3), end));
+    }
+
+    return sign + groups.join(".") + (hasComma ? `,${fraction}` : "");
+}
+
+/**
+ * Decimal places a currency uses, as ISO 4217 defines them: none for CLP, two
+ * for USD. Unknown codes fall back to two.
+ */
+export function currencyDecimals(currency: Currency): number {
+    try {
+        return (
+            new Intl.NumberFormat("es-CL", { style: "currency", currency }).resolvedOptions()
+                .maximumFractionDigits ?? 2
+        );
+    } catch {
+        return 2;
+    }
+}
+
+/**
+ * Formats an amount with its currency for display, in Chilean style.
+ */
+export function formatMoney(amount: number, currency: Currency): string {
+    try {
+        return new Intl.NumberFormat("es-CL", { style: "currency", currency }).format(amount);
+    } catch {
+        return `${currency} ${amount.toLocaleString("es-CL")}`;
+    }
+}
+
+/**
+ * The inverse of `parseAmount`: an amount written so that the form shows it
+ * back and reads it again unchanged.
+ */
+export function amountToText(amount: number, currency: Currency): string {
+    return new Intl.NumberFormat("es-CL", {
+        maximumFractionDigits: currencyDecimals(currency),
+        useGrouping: true,
+    }).format(amount);
+}

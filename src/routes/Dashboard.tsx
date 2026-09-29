@@ -24,12 +24,20 @@ export default function Dashboard(): JSX.Element | null {
                                 : "Modo local — solo en este dispositivo"}
                         </p>
                     </div>
-                    <Link
-                        to="/ajustes"
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                    >
-                        Ajustes
-                    </Link>
+                    <nav className="flex gap-1">
+                        <Link
+                            to="/cuentas"
+                            className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                        >
+                            Cuentas
+                        </Link>
+                        <Link
+                            to="/ajustes"
+                            className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                        >
+                            Ajustes
+                        </Link>
+                    </nav>
                 </header>
 
                 <section className="rounded-2xl bg-white p-6 shadow-sm">
@@ -38,8 +46,11 @@ export default function Dashboard(): JSX.Element | null {
                         · Zona horaria <strong className="text-slate-900">{user.timezone}</strong>
                     </p>
                     <p className="mt-4 text-sm text-slate-500">
-                        El resumen del mes llega con RF6. Lo siguiente es RF2, gestionar cuentas
-                        bancarias.
+                        El resumen del mes llega con RF6. Por ahora puedes registrar tus{" "}
+                        <Link to="/cuentas" className="font-medium underline underline-offset-2">
+                            cuentas bancarias
+                        </Link>
+                        .
                     </p>
                 </section>
             </div>

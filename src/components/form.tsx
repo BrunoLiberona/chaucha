@@ -1,5 +1,7 @@
 import type { JSX } from "react";
 import type { ReactNode, SelectHTMLAttributes, InputHTMLAttributes } from "react";
+import { formatAmountInput } from "../lib/money";
+import type { Currency } from "../types";
 
 /**
  * Label, control and error or hint message, grouped as one form block.
@@ -39,6 +41,48 @@ const control =
  */
 export function Input(props: InputHTMLAttributes<HTMLInputElement>): JSX.Element {
     return <input {...props} className={control} />;
+}
+
+/**
+ * Amount field that rewrites itself as the user types (see `formatAmountInput`):
+ * only digits, thousands grouped, decimals as the currency allows. The caret is
+ * put back after the same digit it followed, or regrouping would throw it to
+ * the end on every keystroke.
+ */
+export function AmountInput({
+    currency,
+    allowNegative = false,
+    onChange,
+    ...props
+}: InputHTMLAttributes<HTMLInputElement> & {
+    currency: Currency;
+    allowNegative?: boolean;
+}): JSX.Element {
+    return (
+        <input
+            {...props}
+            className={control}
+            inputMode="decimal"
+            autoComplete="off"
+            onChange={(event) => {
+                // Count the meaningful characters before the caret, then format.
+                const input = event.target;
+                const meaningful = /[\d,-]/;
+                const caret = input.selectionStart ?? input.value.length;
+                const before = input.value.slice(0, caret).replace(/[^\d,-]/g, "").length;
+                input.value = formatAmountInput(input.value, currency, allowNegative);
+
+                // Put the caret back after as many meaningful characters.
+                let position = 0;
+                for (let seen = 0; position < input.value.length && seen < before; position++) {
+                    if (meaningful.test(input.value[position])) seen++;
+                }
+                input.setSelectionRange(position, position);
+
+                onChange?.(event);
+            }}
+        />
+    );
 }
 
 /**
@@ -119,5 +163,26 @@ export function Screen({
                 <div className="mt-6">{children}</div>
             </div>
         </div>
+    );
+}
+
+/**
+ * Section with a title and description inside an inner page.
+ */
+export function Card({
+    title,
+    description,
+    children,
+}: {
+    title: string;
+    description?: string;
+    children: ReactNode;
+}): JSX.Element {
+    return (
+        <section className="rounded-2xl bg-white p-6 shadow-sm">
+            <h2 className="font-medium text-slate-900">{title}</h2>
+            {description && <p className="mt-1 text-sm text-slate-600">{description}</p>}
+            <div className="mt-4">{children}</div>
+        </section>
     );
 }

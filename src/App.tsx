@@ -2,6 +2,8 @@ import type { JSX } from "react";
 import { useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { onAuthChange } from "./services/auth";
+import AccountEditor from "./routes/AccountEditor";
+import Accounts from "./routes/Accounts";
 import Dashboard from "./routes/Dashboard";
 import ForgotPassword from "./routes/ForgotPassword";
 import Onboarding from "./routes/Onboarding";
@@ -111,6 +113,30 @@ function App(): JSX.Element {
                     element={
                         <RequireUser>
                             <Dashboard />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/cuentas"
+                    element={
+                        <RequireUser>
+                            <Accounts />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/cuentas/nueva"
+                    element={
+                        <RequireUser>
+                            <AccountEditor />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/cuentas/:id"
+                    element={
+                        <RequireUser>
+                            <AccountEditor />
                         </RequireUser>
                     }
                 />

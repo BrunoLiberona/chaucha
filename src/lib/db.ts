@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from "dexie";
-import type { User } from "../types";
+import type { Account, User } from "../types";
 
 /**
  * Local replica. This is the source of truth the interface works against: every
@@ -11,6 +11,7 @@ import type { User } from "../types";
  */
 class AppDatabase extends Dexie {
     users!: EntityTable<User, "id">;
+    accounts!: EntityTable<Account, "id">;
 
     constructor() {
         super("payments-app");
@@ -19,6 +20,12 @@ class AppDatabase extends Dexie {
         // object either way.
         this.version(1).stores({
             users: "id, uid, updatedAt",
+        });
+
+        // RF2. `paymentAccountId` is indexed for purging, which has to find the
+        // cards that pay from the account being removed.
+        this.version(2).stores({
+            accounts: "id, userId, paymentAccountId, updatedAt",
         });
     }
 }

@@ -1,8 +1,8 @@
 /**
  * Data model types. The source of truth is MODEL.md.
  *
- * Entities are added as their RF is implemented; today only `User` exists
- * (RF1). The enumerations are complete because they are the shared vocabulary
+ * Entities are added as their RF is implemented; today `User` (RF1) and
+ * `Account` (RF2) exist. The enumerations are complete because they are the shared vocabulary
  * of the whole model.
  */
 
@@ -69,6 +69,32 @@ export interface User extends Entity {
     email?: string | null;
     baseCurrency: Currency;
     timezone: string;
+}
+
+/**
+ * RF2. Which fields apply depends on `type`:
+ *
+ * - `initialBalance` applies to every type (decision 21). On a debit account it
+ *   is the money in it; on a credit account it is minus what was already used,
+ *   so a card registered mid-life starts with its real available credit.
+ * - `creditLimit` applies to both credit types.
+ * - The statement fields apply only to credit cards (decision 22): a credit line
+ *   has no statement to pay, it simply replenishes as it is paid down.
+ *
+ * The current balance is derived from `initialBalance` plus the account's
+ * transactions; it is never stored.
+ */
+export interface Account extends Entity {
+    userId: string;
+    name: string;
+    institution: string;
+    type: AccountType;
+    currency: Currency;
+    initialBalance: number;
+    creditLimit: number | null;
+    statementClosingDay: number | null;
+    paymentDueDay: number | null;
+    paymentAccountId: string | null;
 }
 
 /** The user is local-only until there is a cloud account behind it. */

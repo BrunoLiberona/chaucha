@@ -11,6 +11,13 @@
 
 begin;
 
+-- Against the hosted project the CLI connects as `cli_login_postgres`, a member
+-- of `postgres` that does not inherit its privileges, and whose search path
+-- lacks `extensions`, where pgTAP lives. Locally it already connects as
+-- `postgres` with `extensions` on its path, so this changes nothing there.
+set local role postgres;
+set local search_path = public, extensions;
+
 create extension if not exists pgtap with schema extensions;
 
 select plan(12);

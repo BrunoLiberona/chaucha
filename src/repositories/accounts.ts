@@ -1,0 +1,154 @@
+import { db } from "../lib/db";
+import { isCreditType } from "../lib/accounts";
+import { newId, now } from "../lib/id";
+import type { Account, Entity } from "../types";
+
+/**
+ * Everything about an account the user decides; the rest is bookkeeping.
+ */
+export type AccountInput = Omit<Account, keyof Entity | "userId">;
+
+/**
+ * Every account of the user, deleted ones included: the transaction history
+ * keeps showing their names (RF2). Whoever needs only the active ones filters on
+ * `deletedAt`. Oldest first, so the list does not reshuffle on every edit.
+ */
+export async function listAccounts(userId: string): Promise<Account[]> {
+    const accounts = await db.accounts.where("userId").equals(userId).toArray();
+    return accounts.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+/**
+ * Registers an account.
+ */
+export async function createAccount(userId: string, input: AccountInput): Promise<Account> {
+    const id = newId();
+    await checkPaymentAccount(userId, id, input.paymentAccountId, null);
+
+    const timestamp = now();
+    const account: Account = {
+        ...input,
+        id,
+        userId,
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        deletedAt: null,
+    };
+    await db.accounts.add(account);
+    return account;
+}
+
+/**
+ * The paying account of a card is where its statements are paid from (RF5),
+ * so it has to be another debit account of the same user.
+ *
+ * It must also be active, unless it is the one the card already had: deleting
+ * the paying account keeps the reference, and editing anything else on the card
+ * must not fail because of it.
+ */
+async function checkPaymentAccount(
+    userId: string,
+    cardId: string,
+    paymentAccountId: string | null,
+    previous: string | null,
+): Promise<void> {
+    if (paymentAccountId === null) return;
+    if (paymentAccountId === cardId) throw new Error("Una tarjeta no puede pagarse a sí misma");
+
+    const payer = await db.accounts.get(paymentAccountId);
+    if (payer?.userId !== userId) throw new Error("La cuenta de pago no existe");
+    if (isCreditType(payer.type)) {
+        throw new Error("La cuenta de pago tiene que ser una cuenta de débito");
+    }
+    if (payer.deletedAt && paymentAccountId !== previous) {
+        throw new Error("La cuenta de pago está eliminada");
+    }
+}
+
+/**
+ * Replaces what the user decides about an account and refreshes `updatedAt`,
+ * which is what orders conflict resolution.
+ */
+export async function updateAccount(id: string, input: AccountInput): Promise<Account> {
+    const current = await requireAccount(id);
+    if (current.deletedAt) throw new Error("La cuenta está eliminada: restáurala para editarla");
+
+    await checkPaymentAccount(current.userId, id, input.paymentAccountId, current.paymentAccountId);
+
+    // A card that pays from this account would end up paying from a credit one.
+    if (isCreditType(input.type) && !isCreditType(current.type)) {
+        const cards = await db.accounts.where("paymentAccountId").equals(id).toArray();
+        if (cards.length > 0) {
+            const names = cards.map((card) => card.name).join(", ");
+            throw new Error(
+                `No puede pasar a ser de crédito: paga ${names}. Cambia primero su cuenta de pago.`,
+            );
+        }
+    }
+
+    const updated: Account = { ...current, ...input, updatedAt: now() };
+    await db.accounts.put(updated);
+    return updated;
+}
+
+/**
+ * Looks an account up, failing when it does not exist.
+ */
+async function requireAccount(id: string): Promise<Account> {
+    const account = await db.accounts.get(id);
+    if (!account) throw new Error(`No existe la cuenta ${id}`);
+    return account;
+}
+
+/**
+ * Logical deletion (decision 6): the account leaves pickers, balances and
+ * totals, but every reference to it stays, so its name remains visible in the
+ * history.
+ *
+ * Deleting the card's statements and pausing the schedules that default to it
+ * arrive with the entities that hold them (RF4, RF7, RF10).
+ */
+export async function deleteAccount(id: string): Promise<Account> {
+    const current = await requireAccount(id);
+    if (current.deletedAt) return current;
+
+    const timestamp = now();
+    const deleted: Account = { ...current, deletedAt: timestamp, updatedAt: timestamp };
+    await db.accounts.put(deleted);
+    return deleted;
+}
+
+/**
+ * Undoes a logical deletion.
+ */
+export async function restoreAccount(id: string): Promise<Account> {
+    const current = await requireAccount(id);
+    const restored: Account = { ...current, deletedAt: null, updatedAt: now() };
+    await db.accounts.put(restored);
+    return restored;
+}
+
+/**
+ * Physical deletion of an account already deleted logically. What pointed at
+ * it is set to null rather than deleted (MODEL.md § Borrado lógico y purgado):
+ * today that is only the cards paying from it; transactions and transfers join
+ * with RF4 and RF5.
+ *
+ * Requiring the logical deletion first is what makes it a two-step decision,
+ * since this one cannot be undone.
+ */
+export async function purgeAccount(id: string): Promise<void> {
+    const current = await requireAccount(id);
+    if (!current.deletedAt) throw new Error("Solo se puede purgar una cuenta ya eliminada");
+
+    await db.transaction("rw", db.accounts, async () => {
+        // Each card that loses its paying account is an edit of that card.
+        const timestamp = now();
+        const cards = await db.accounts.where("paymentAccountId").equals(id).toArray();
+        await db.accounts.bulkPut(
+            cards.map((card) => ({ ...card, paymentAccountId: null, updatedAt: timestamp })),
+        );
+
+        await db.accounts.delete(id);
+    });
+}
