@@ -52,6 +52,7 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 30 | El monto de un ítem lleva signo, visto desde la cuenta | `TransactionItem.amount` es negativo si sale y positivo si entra. La naturaleza del tipo solo dice dónde se cuenta: cambiarla no mueve saldos, una devolución en un gasto lo rebaja sola, y las dos patas de un traspaso (RF5) comparten tipo con signos opuestos. `gastado` es `−Σ baseAmount`. La interfaz pide el monto en positivo y un sentido, precargado según la naturaleza |
 | 31 | Una hoja que recibe su primera subcategoría le traspasa también sus ítems | Igual que el presupuesto (decisión 27): los ítems pasan a la hija y ningún mes cambia su total, porque un ítem en un padre no lo sumaría ninguna hoja. Una hija restaurada vuelve como raíz si su padre ganó ítems propios mientras tanto |
 | 32 | `TransactionItem` repite el `userId` de su transacción | Permite claves foráneas compuestas `(typeId, userId)` y `(transactionId, userId)`, que impiden colgar un ítem de un tipo o una transacción ajenos, y una política RLS directa en vez de una que pase por la transacción |
+| 33 | Los ítems de una transacción guardan su orden | `TransactionItem.position` es la posición en el desglose, desde 0, tal como se escribió. Los ids son aleatorios, así que sin ella el desglose volvía en otro orden y editar por posición tocaba el ítem equivocado |
 
 ---
 
@@ -270,6 +271,7 @@ TransactionItem
   amount: Number           // con signo: negativo sale de la cuenta (decisión 30)
   exchangeRate: Number     // 1 si currency == User.baseCurrency
   baseAmount: Number       // columna generada
+  position: Integer        // lugar en el desglose, desde 0 (decisión 33)
 ```
 
 `amount` es el total de la línea; `quantity` es informativa. Lleva signo desde el punto de vista de la cuenta (decisión 30): el saldo de una cuenta es `initialBalance + Σ amount` de sus transacciones, sin mirar la naturaleza del tipo.

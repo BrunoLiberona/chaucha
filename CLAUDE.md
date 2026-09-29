@@ -128,7 +128,7 @@ Cómo está organizado, en el orden en que fluye una escritura:
 | Nube | `src/services/sync.ts`, `supabase/migrations/` | Hoy solo sincroniza `User`. Las demás tablas ya tienen esquema y RLS en Supabase, pero se suben recién con la cola de RF12 |
 | Pantallas | `src/routes/`, `src/components/` | Rutas en español (`/cuentas`, `/categorias`, `/ajustes`) protegidas por los guards de `App.tsx`. En la interfaz los tipos de transacción se llaman "categorías" |
 
-Los montos se escriben al estilo chileno (punto de miles, coma decimal) y se leen solo con `parseAmount` de `src/lib/money.ts`, que rechaza lo ambiguo en vez de adivinar.
+Los montos se escriben al estilo chileno (punto de miles, coma decimal) y se leen solo con `parseAmount` de `src/lib/money.ts`, que rechaza lo ambiguo en vez de adivinar. Las fechas se escriben y muestran como DD/MM/AAAA con `DateInput` y `parseDay` (`src/lib/dates.ts`), nunca con `<input type="date">`, que sigue el idioma del navegador y en inglés muestra el mes primero.
 
 Las filas que más de un dispositivo puede crear por su cuenta (los tipos predeterminados, el presupuesto de un tipo en un mes) llevan un id de `derivedId` en `src/lib/id.ts`, no de `newId` (decisión 25). El hash es asíncrono y no es una petición de IndexedDB: dentro de una transacción de Dexie se envuelve en `Dexie.waitFor`, o se calcula antes de abrirla, porque si no la transacción se cierra antes de tiempo.
 
