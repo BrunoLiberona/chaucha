@@ -16,7 +16,7 @@ set local search_path = public, extensions;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(29);
+select plan(30);
 
 select table_privs_are(
     'public', 'transactions', 'authenticated',
@@ -148,6 +148,16 @@ select throws_ok(
     '23514',
     null,
     'as is one whose items mix currencies'
+);
+
+select throws_ok(
+    $$
+        update public.transaction_items set position = -1
+        where id = 'a5000000-0000-0000-0000-000000000001'
+    $$,
+    '23514',
+    null,
+    'an item has no place before the first one (decision 33)'
 );
 
 select throws_ok(
