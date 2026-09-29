@@ -63,8 +63,8 @@ Tres notas sobre el orden:
     - [ ] Las transacciones de una cuenta eliminada siguen contabilizándose en los presupuestos de sus respectivos meses.
     - [ ] Al eliminar una cuenta, las facturaciones de tarjeta asociadas se eliminan, pero sus transacciones se conservan sin facturación.
     - [ ] Al eliminar una cuenta, las transacciones recurrentes y los ahorros que la tuvieran como cuenta predeterminada quedan pausados, requiriendo que el usuario asigne una nueva cuenta antes de reanudarlos.
-    - [ ] Purgar definitivamente una cuenta eliminada, dejando sus transacciones sin cuenta asociada pero sin eliminarlas.
-    - [ ] Visualizar el saldo actual de cada cuenta activa, calculado a partir del saldo inicial y sus transacciones.
+    - [x] Purgar definitivamente una cuenta eliminada, dejando sus transacciones sin cuenta asociada pero sin eliminarlas.
+    - [x] Visualizar el saldo actual de cada cuenta activa, calculado a partir del saldo inicial y sus transacciones.
     - [ ] Para cuentas de tipo crédito, poder asociar fechas de facturación y de pago, para así poder revisar montos a pagar por mes, considerando las transacciones asociadas a cada cuenta en dichos períodos.
     - [ ] Para cuentas de tipo crédito, poder marcar como pagadas las facturaciones, marcando de la misma manera los movimientos entre cuentas automáticamente.
     - [ ] Al marcar una facturación como pagada, se genera el traspaso correspondiente desde la cuenta de pago asociada, según lo descrito en RF5.
@@ -75,9 +75,10 @@ Tres notas sobre el orden:
     - [x] **Camino local en navegador** (2026-09-27): 4 casos de Playwright en `e2e/rf2-local.spec.ts`. Registro de una cuenta vista y una tarjeta pagada desde ella, con saldo y cupo disponible, y persistencia tras recargar; edición partiendo de lo guardado; formato del saldo al escribir, con el cursor en su lugar al insertar en medio y los decimales según la moneda; eliminación lógica, restauración y purgado con confirmación, tras el cual la tarjeta queda sin cuenta de pago. Consola sin errores ni advertencias. Los 8 casos de RF1 siguen pasando.
     - [x] **Políticas RLS** (2026-09-27): `supabase/tests/rls_accounts.test.sql` (pgTAP) pasa 16 de 16 contra el stack local, con `0003_accounts.sql` aplicada. Comprueba que `current_user_id()` resuelve el `id` local y no el `auth.uid()`, que una cuenta no pueda leer, crear, editar, traspasar ni purgar cuentas de otra, que una tarjeta no pueda pagarse desde una cuenta ajena, y que purgar la cuenta de pago deje la tarjeta sin ella pero con su dueño. Se comprobó que escribir la política contra `auth.uid()` hace fallar 4 pruebas.
     - [x] **Políticas RLS contra el proyecto real** (2026-09-27): con `0003_accounts.sql` aplicada, `supabase test db --linked` pasa 16 de 16 en `rls_accounts` y 12 de 12 en `rls_users`. Para correr ahí, las pruebas tuvieron que asumir el rol `postgres` y fijar el `search_path`: la CLI se conecta como `cli_login_postgres`, que no hereda los permisos de `postgres` y no tiene `extensions` (donde vive pgTAP) en su ruta.
-    - [ ] **Nombre de la cuenta eliminada en el historial:** el registro se conserva y `listAccounts` la incluye, pero no hay historial donde verlo hasta RF4.
-    - [ ] **Saldo a partir de las transacciones:** hoy el saldo es el saldo inicial. Sumar las transacciones llega con RF4.
-    - [ ] **Purgado:** hoy deja sin cuenta de pago a las tarjetas que se pagaban desde la cuenta purgada. Poner en null `accountId` en transacciones y traspasos llega con RF4 y RF5.
+    - [x] **Nombre de la cuenta eliminada en el historial** (2026-09-29, con RF4): la lista de movimientos muestra la cuenta como "(eliminada)". Lo cubren `Transactions.test.tsx` y el último caso de `e2e/rf4-local.spec.ts`.
+    - [x] **Saldo a partir de las transacciones** (2026-09-29, con RF4): el saldo es el inicial más los montos con signo de las transacciones vivas de la cuenta (decisión 30), y el cupo disponible de una tarjeta se calcula sobre él. En navegador, un gasto y un sueldo mueven el saldo, dividir y editar una compra lo ajusta, y eliminarla lo devuelve. Los traspasos (RF5) entran por el mismo camino, porque sus patas son transacciones.
+    - [x] **Purgado de transacciones** (2026-09-29, con RF4): purgar pone en null `accountId` en sus transacciones, que se conservan con sus ítems, y en Postgres lo hace la clave compuesta con `on delete set null (account_id)`. Lo cubren `accounts.test.ts` y `rls_transactions.test.sql`.
+    - [ ] **Purgado de traspasos:** poner en null las cuentas de un `Transfer` llega con RF5.
     - [ ] **Facturación:** los días de facturación y de pago se guardan, pero revisar montos por período requiere `CreditStatement` y transacciones (RF4), y pagarla requiere traspasos (RF5).
     - [ ] **Efectos de eliminar en otras entidades:** borrar facturaciones (RF4), pausar recurrencias y ahorros (RF7, RF10) y seguir contando en el presupuesto (RF6) se prueban al implementar esas entidades.
     - [ ] **Sincronización:** las cuentas viven solo en el dispositivo hasta RF12. La tabla y su RLS ya existen en Supabase, pero nada las sube todavía. Una prueba manual con sesión iniciada encontró que las cuentas desaparecían al recargar: cada recarga vuelve a adoptar la sesión, y eso vaciaba la réplica aunque el usuario fuera el mismo. Corregido: solo se vacía si la sesión es de otro usuario, y lo cubre `sync.test.ts`. Las pruebas manuales con cuenta quedan para después de RF12.
@@ -110,9 +111,11 @@ Tres notas sobre el orden:
     - [x] **Camino local en navegador** (2026-09-28): 5 casos de Playwright en `e2e/rf3-local.spec.ts`. El catálogo predeterminado agrupado por naturaleza, con las subcategorías de Mercadería bajo ella, Giro y Ahorro como traspasos, Intereses y reajustes como ingreso y Otros como único tipo de sistema, y su persistencia tras recargar; el presupuesto de Mascotas que pasa a Veterinario al crearla como subcategoría, con Mascotas mostrando la suma; un mes propio en 0 que le gana al constante y vuelve a él al quitarlo; el cambio de naturaleza de Giro con el aviso de reclasificación; y eliminar Movilización, que deja a sus subcategorías como raíz, y purgarla tras el aviso que nombra a Otros. Consola sin errores ni advertencias. Los 12 casos de RF1 y RF2 siguen pasando.
     - [x] **Políticas RLS** (2026-09-28): `supabase/tests/rls_transaction_types.test.sql` (pgTAP) pasa 23 de 23 contra el stack local, con `0004_transaction_types.sql` aplicada. Comprueba que nadie pueda crear tipos a nombre de otro, colgar un tipo de uno ajeno, poner presupuesto a un tipo ajeno ni mover uno propio a él, ver, editar o purgar lo de otro; que haya un solo comodín por naturaleza y no se pueda eliminar; y que purgar un padre deje a su hija como raíz con su presupuesto, y purgar un tipo se lleve el suyo. Se comprobó que una clave de padre no compuesta hace fallar 2 pruebas.
     - [x] **Políticas RLS contra el proyecto real** (2026-09-28): con `0004_transaction_types.sql` aplicada, `supabase test db --linked` pasa 23 de 23 en `rls_transaction_types`, 16 de 16 en `rls_accounts` y 12 de 12 en `rls_users`.
-    - [ ] **Reasignación al purgar:** hoy no hay transacciones, deudas ni recurrencias que reasignar. El aviso ya nombra el comodín real, pero sus conteos son 0 hasta RF4, RF9 y RF7, que agregan cada uno su tabla a `purgePreview` y a `purgeType`.
-    - [ ] **Historial y meses cerrados al eliminar:** el tipo eliminado conserva su fila y su padre, pero no hay transacciones donde ver su clasificación hasta RF4, ni cifras de meses cerrados hasta RF6.
-    - [ ] **Aviso de reclasificación con conteo:** hoy el aviso es genérico. Decir cuántas transacciones cambian de naturaleza llega con RF4.
+    - [x] **Reasignación de transacciones al purgar** (2026-09-29, con RF4): purgar pasa los ítems del tipo al comodín de su naturaleza, también los borrados, y el aviso cuenta las transacciones vivas. En navegador, purgar Mascotas avisa "1 transacción" y la deja en Otros. En Postgres, la clave del tipo impide purgar un tipo con ítems sin reasignarlos antes.
+    - [ ] **Reasignación de deudas y recurrencias:** sus conteos son 0 hasta RF9 y RF7, que agregan cada uno su tabla a `purgePreview` y a `purgeType`.
+    - [x] **Clasificación histórica al eliminar** (2026-09-29, con RF4): la lista de movimientos sigue mostrando el tipo eliminado, marcado "(eliminada)", y el editor lo conserva en la transacción que ya lo tenía.
+    - [ ] **Meses cerrados al eliminar:** no hay cifras de meses hasta RF6.
+    - [x] **Aviso de reclasificación con conteo** (2026-09-29, con RF4): el aviso dice cuántas transacciones del tipo y de sus subcategorías cambian de naturaleza.
     - [ ] **Solo gastos en los cálculos:** hoy solo los tipos de gasto pueden tener presupuesto. Que ingresos y traspasos queden fuera de las cifras del mes se prueba con RF6.
     - [ ] **Sincronización:** tipos y presupuestos viven solo en el dispositivo hasta RF12. La tabla y su RLS ya existen en Supabase, pero nada las sube todavía. Para entonces queda pendiente guardar a qué comodín se reasignó cada tipo purgado, para aplicarlo a lo que llegue tarde y para que un predeterminado purgado no reaparezca desde otro dispositivo.
 
@@ -122,16 +125,26 @@ Tres notas sobre el orden:
 
 - Criterios de Aceptación:
 
-    - [ ] Registro de transacción, con propiedades Fecha, Nombre y Cuenta.
-    - [ ] Toda transacción debe tener al menos un ítem. El monto y el tipo de la transacción se derivan de sus ítems; no se almacenan en la transacción.
-    - [ ] Desglose por ítems, con propiedades Nombre, Tipo, Moneda, Cantidad y Monto.
-    - [ ] Al registrar una transacción simple, la aplicación crea automáticamente un único ítem con el monto y tipo ingresados, sin exponer el desglose al usuario.
-    - [ ] Todos los ítems de una transacción deben compartir la misma moneda.
+    - [x] Registro de transacción, con propiedades Fecha, Nombre y Cuenta.
+    - [x] Toda transacción debe tener al menos un ítem. El monto y el tipo de la transacción se derivan de sus ítems; no se almacenan en la transacción.
+    - [x] Desglose por ítems, con propiedades Nombre, Tipo, Moneda, Cantidad y Monto.
+    - [x] Al registrar una transacción simple, la aplicación crea automáticamente un único ítem con el monto y tipo ingresados, sin exponer el desglose al usuario.
+    - [x] Todos los ítems de una transacción deben compartir la misma moneda.
     - [ ] Asociar transacciones/ítems a otros usuarios para adjudicar deudas.
     - [ ] Editar transacción, pudiendo modificar todas las propiedades, el desglose y las asociaciones a otros usuarios.
     - [ ] Eliminar una transacción, eliminando en cascada el desglose y deudas asociadas.
-    - [ ] Toda transacción registra su origen: manual, pago de deuda (RF9), instancia de transacción recurrente (RF7), aporte a un ahorro (RF10), o pata de un traspaso (RF5).
-    - [ ] Una transacción puede tener como máximo un origen.
+    - [x] Toda transacción registra su origen: manual, pago de deuda (RF9), instancia de transacción recurrente (RF7), aporte a un ahorro (RF10), o pata de un traspaso (RF5).
+    - [x] Una transacción puede tener como máximo un origen.
+
+- Verificación:
+
+    - [x] **Suite automatizada** (2026-09-29): 78 pruebas nuevas de Vitest (438 en total), sobre el origen derivado, el día en la zona del usuario, el tipo de cambio, el esquema del formulario, las etiquetas "Padre › Hija" del selector, la migración de la réplica de la versión 3 a la 4, el repositorio con `fake-indexeddb`, el store, las dos pantallas y los efectos en cuentas y tipos. Se comprobó que las reglas clave hacen fallar su prueba si se rompen: al menos un ítem, una sola moneda, solo hojas en el selector y en el repositorio, el monto base congelado a la tasa ingresada, el signo según el sentido, el mediodía en la zona del usuario, el saldo con las transacciones de la propia cuenta, el traspaso de ítems a la primera subcategoría, la restauración como raíz si el padre ganó ítems, la reasignación al comodín al purgar un tipo y dejar sin cuenta las transacciones al purgar una cuenta.
+    - [x] **Camino local en navegador** (2026-09-29): 4 casos de Playwright en `e2e/rf4-local.spec.ts`. Un gasto simple y un sueldo que invierte el sentido por sí solo, con su efecto en el saldo y su persistencia tras recargar; una compra dividida en dos ítems con su total, editada después para quitar uno; la eliminación con confirmación, que devuelve el monto al saldo; y el historial de una cuenta eliminada y una categoría purgada, que pasa a Otros tras un aviso que la cuenta. Consola sin errores ni advertencias. Los 17 casos de RF1 a RF3 siguen pasando; al de reclasificación se le actualizó el texto, que ahora trae el conteo.
+    - [x] **Políticas RLS** (2026-09-29): `supabase/tests/rls_transactions.test.sql` (pgTAP) pasa 29 de 29 contra el stack local, con `0005_transactions.sql` aplicada. Comprueba que nadie pueda crear transacciones a nombre de otro, ponerlas en una cuenta ajena, darle a un ítem un tipo ajeno ni colgarlo de una transacción ajena, ni ver, editar o borrar lo de otro. También comprueba que se rechacen una transacción sin ítems, ítems en dos monedas, dos orígenes, quitar el último ítem y escribir el monto base. Además, que una transacción y su ítem escritos en dos sentencias queden bien al commit; que un tipo con ítems no se pueda purgar sin reasignarlos; que purgar una cuenta deje sus transacciones sin ella; y que borrar un usuario se lleve todo. Se comprobó que quitar los triggers hace fallar 6 pruebas, y una clave de tipo no compuesta, 4.
+    - [ ] **Políticas RLS contra el proyecto real:** `0005_transactions.sql` no está aplicada en el proyecto de Supabase. Hace falta `supabase db push` y después `supabase test db --linked`.
+    - [ ] **Asociar ítems a otras personas, y borrar sus deudas en cascada:** requiere `Contact` (RF8) y `Debt` (RF9). Editar y eliminar ya cubren todo lo demás.
+    - [ ] **Orígenes distintos del manual:** las columnas existen y el origen se deriva de ellas, con la restricción de uno como máximo en el cliente y en Postgres. Crear transacciones con esos orígenes llega con RF5, RF7, RF9 y RF10, y cada uno agrega su clave foránea.
+    - [ ] **Sincronización:** las transacciones viven solo en el dispositivo hasta RF12. Como la unidad se verifica al commit, RF12 tiene que subir cada transacción con sus ítems en una sola transacción de Postgres, y sin `base_amount`, que es generada.
 
 ## RF5: Registrar Traspasos entre Cuentas
 
@@ -266,9 +279,9 @@ Tres notas sobre el orden:
 
     - [x] Definir una moneda base por usuario, en la que se expresan todos los presupuestos y totales consolidados.
     - [ ] Registrar transacciones en una moneda distinta a la de su cuenta y a la moneda base.
-    - [ ] Al registrar una transacción en moneda extranjera, almacenar el monto convertido a la moneda base junto al tipo de cambio aplicado, de modo que los reportes históricos no cambien si el tipo de cambio se mueve.
+    - [x] Al registrar una transacción en moneda extranjera, almacenar el monto convertido a la moneda base junto al tipo de cambio aplicado, de modo que los reportes históricos no cambien si el tipo de cambio se mueve.
     - [ ] El tipo de cambio se ingresa manualmente al registrar la transacción, precargando como sugerencia el último valor usado para esa moneda.
-    - [ ] Permitir corregir manualmente el tipo de cambio de una transacción ya registrada, recalculando su monto en moneda base.
+    - [x] Permitir corregir manualmente el tipo de cambio de una transacción ya registrada, recalculando su monto en moneda base.
     - [ ] Registrar deudas en una moneda distinta a la base, almacenando junto a ellas el tipo de cambio aplicado y los montos convertidos, con el mismo criterio que las transacciones.
     - [ ] Una deuda originada al adjudicar un ítem usa el mismo tipo de cambio que el ítem, para que lo adjudicado descuente exactamente la parte que corresponde del gasto.
     - [ ] Las instancias futuras de recurrencias y ahorros en moneda extranjera se proyectan con el último tipo de cambio conocido para esa moneda, actualizándose mientras sigan pendientes.
@@ -279,7 +292,8 @@ Tres notas sobre el orden:
 
     - [x] **Moneda base por usuario** (2026-08-23, con RF1): se elige en el onboarding y se edita en Ajustes, persiste en la réplica local tras recargar y se sube como `users.base_currency`. Lo cubren la prueba en navegador y la suite de RF1.
     - [ ] **Presupuestos y totales en moneda base:** no hay presupuestos ni totales consolidados hasta RF3 y RF6.
-    - [ ] **Cuentas en otra moneda:** RF2 ya permite registrar cuentas en cualquier moneda y muestra cada saldo en la suya, sin consolidar; el resto de los criterios empieza con las transacciones (RF4).
+    - [x] **Transacciones en la moneda de una cuenta extranjera** (2026-09-29, con RF4): en una cuenta cuya moneda no es la base, el formulario pide el tipo de cambio y el ítem guarda el monto base congelado a esa tasa; editar la tasa lo recalcula. Lo cubren `transactions.test.ts`, `TransactionEditor.test.tsx` y `rls_transactions.test.sql` (la columna generada de Postgres).
+    - [ ] **Moneda distinta a la de la cuenta y tasa precargada:** hoy la moneda de la transacción es siempre la de su cuenta, y la tasa se escribe cada vez. Elegir otra moneda y precargar la última tasa usada quedan para RF11.
 
 ## RF12: Sincronizar Datos entre Dispositivos
 

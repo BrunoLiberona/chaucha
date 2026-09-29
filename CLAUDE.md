@@ -112,7 +112,7 @@ Estos dos archivos son la **fuente de verdad**. Léelos antes de implementar cua
 
 ## Estado del código
 
-Implementados RF1 (cuenta e identidad), y de RF2 (cuentas bancarias) y RF3 (tipos de transacción y presupuestos) la parte que no depende de transacciones. Qué falta de cada uno está en su bloque `- Verificación:` de `FEATURES.md`. Lo siguiente, por orden de desarrollo, es RF4 (transacciones).
+Implementados RF1 (cuenta e identidad), y de RF2 (cuentas bancarias), RF3 (tipos de transacción y presupuestos) y RF4 (transacciones) la parte que no depende de entidades posteriores: traspasos, deudas, recurrencias. Qué falta de cada uno está en su bloque `- Verificación:` de `FEATURES.md`. Lo siguiente, por orden de desarrollo, es RF5 (traspasos entre cuentas).
 
 Hasta RF12 las pruebas manuales se hacen en modo local, sin cuenta: fuera de `User`, nada se sube todavía a la nube.
 
@@ -139,6 +139,8 @@ Cada tabla nueva en Supabase lleva en su migración las políticas RLS contra `c
 Los detalles y el porqué están en `MODEL.md`; esto es el resumen de lo que más fácil se rompe al implementar:
 
 - Toda `Transaction` tiene **al menos un** `TransactionItem`. El monto, la moneda y el tipo se derivan de los ítems y **no** se almacenan en la transacción.
+- `TransactionItem.amount` lleva **signo desde la cuenta**: negativo sale, positivo entra (decisión 30). La naturaleza del tipo no decide el signo; `gastado` es `−Σ baseAmount`.
+- Un ítem solo toma tipos **hoja**. Cuando una hoja recibe su primera subcategoría, sus ítems pasan a ella junto con su presupuesto (decisión 31).
 - Solo los tipos **hoja** con naturaleza `EXPENSE` tienen presupuesto. El de un padre es siempre la suma de sus hijas, y los totales del mes se calculan sobre hojas únicamente para no duplicar.
 - La agregación de presupuesto siempre usa `TransactionItem.baseAmount` (moneda base, congelada al registrar), nunca `amount`.
 - Editar el presupuesto constante **no** cambia meses pasados: inserta una `BudgetRule` nueva con `validFrom` en el mes actual.

@@ -49,6 +49,9 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 27 | Una hoja con presupuesto que recibe su primera subcategoría se lo traspasa | Ningún mes cambia su total. Si las dos tienen presupuesto propio, anidar se rechaza y el usuario elige cuál quitar |
 | 28 | Una subcategoría eliminada conserva su padre; un padre eliminado promueve a todas sus hijas | Eliminar una hija no cambia el presupuesto histórico del padre, que es la suma de sus hijas. Al restaurarla vuelve bajo su padre, salvo que este haya recibido mientras tanto presupuesto propio |
 | 29 | Solo un tipo sin presupuesto puede dejar de ser gasto | Existe "quitar presupuesto", que marca como borradas todas las reglas y excepciones del tipo, también las de meses pasados, y se pide antes del cambio de naturaleza |
+| 30 | El monto de un ítem lleva signo, visto desde la cuenta | `TransactionItem.amount` es negativo si sale y positivo si entra. La naturaleza del tipo solo dice dónde se cuenta: cambiarla no mueve saldos, una devolución en un gasto lo rebaja sola, y las dos patas de un traspaso (RF5) comparten tipo con signos opuestos. `gastado` es `−Σ baseAmount`. La interfaz pide el monto en positivo y un sentido, precargado según la naturaleza |
+| 31 | Una hoja que recibe su primera subcategoría le traspasa también sus ítems | Igual que el presupuesto (decisión 27): los ítems pasan a la hija y ningún mes cambia su total, porque un ítem en un padre no lo sumaría ninguna hoja. Una hija restaurada vuelve como raíz si su padre ganó ítems propios mientras tanto |
+| 32 | `TransactionItem` repite el `userId` de su transacción | Permite claves foráneas compuestas `(typeId, userId)` y `(transactionId, userId)`, que impiden colgar un ítem de un tipo o una transacción ajenos, y una política RLS directa en vez de una que pase por la transacción |
 
 ---
 
@@ -235,6 +238,10 @@ Transaction
 
 No lleva `amount`, `currency` ni `typeId`: se derivan de sus ítems, y toda transacción tiene al menos uno (decisión 2).
 
+`timestamp` es un instante. La interfaz pide solo el día y guarda el mediodía de ese día en `User.timezone`: así cae en el mismo día y mes en cualquier zona, lejos de los cambios de hora, que ocurren de noche. Editar sin cambiar el día conserva el instante guardado.
+
+Eliminar una transacción no es un borrado lógico como el de la decisión 6: no se restaura. `deletedAt` en la transacción y sus ítems es solo la lápida que lleva el borrado a los demás dispositivos (RF12).
+
 **Origen** (RF4). Los tres últimos FK identifican de dónde salió la transacción:
 
 | Origen | Campo |
@@ -254,15 +261,20 @@ El tipo de origen conviene derivarlo en consulta y no almacenarlo, para que no s
 
 ```
 TransactionItem
+  userId: User [FK]        // el de su transacción (decisión 32)
   transactionId: Transaction [FK]
   typeId: TransactionType [FK]
   name: String
   currency: Currency
   quantity: Integer
-  amount: Number
+  amount: Number           // con signo: negativo sale de la cuenta (decisión 30)
   exchangeRate: Number     // 1 si currency == User.baseCurrency
   baseAmount: Number       // columna generada
 ```
+
+`amount` es el total de la línea; `quantity` es informativa. Lleva signo desde el punto de vista de la cuenta (decisión 30): el saldo de una cuenta es `initialBalance + Σ amount` de sus transacciones, sin mirar la naturaleza del tipo.
+
+Un ítem solo puede tomar un tipo **hoja**: los totales del mes suman hojas, y un ítem en un padre no entraría en ninguna. Por eso, cuando una hoja recibe su primera subcategoría, sus ítems pasan a ella (decisión 31).
 
 `amount` queda en la moneda en que ocurrió el gasto; `baseAmount` es ese monto convertido a `User.baseCurrency`. `baseAmount` resuelve dos cosas:
 
@@ -275,7 +287,7 @@ Es redundante con `amount * exchangeRate`, y la redundancia es intencional: se d
 baseAmount NUMERIC GENERATED ALWAYS AS (amount * exchangeRate) STORED
 ```
 
-Restricción: todos los ítems de una misma transacción comparten `currency` (RF4).
+Restricción: todos los ítems de una misma transacción comparten `currency` (RF4), y una transacción viva tiene al menos un ítem vivo (decisión 2). Las dos cruzan filas, así que en Postgres son un trigger de restricción diferido al commit: la transacción y sus ítems se escriben juntos, en cualquier orden, como una unidad. Por lo mismo, la clave del tipo de un ítem se verifica al commit, lo que permite purgar un tipo reasignando sus ítems y borrarlo en la misma transacción.
 
 ### Debt
 
@@ -637,7 +649,7 @@ adjudicado(T, M)    = Σ Debt.baseAmount                                    // l
                               approvalStatus ∈ {AUTO, ACCEPTED},
                               y la transacción del ítem en Debt.originId cae en M
 
-gastado(T, M)       = Σ TransactionItem.baseAmount
+gastado(T, M)       = − Σ TransactionItem.baseAmount                       // con signo: lo que sale resta (decisión 30)
                       donde item.typeId = T
                         y la transacción cae en M según User.timezone
                         y la transacción no es pata de un Transfer
