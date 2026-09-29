@@ -177,6 +177,8 @@ test("keeps the history of a deleted account and a purged category", async ({ pa
     await balance(page).click();
     await page.getByRole("button", { name: "Eliminar cuenta" }).click();
     await page.getByRole("button", { name: "Eliminar", exact: true }).click();
+    // Back on the list means the deletion was stored; leaving earlier cuts the write.
+    await expect(page).toHaveURL(/\/cuentas$/);
     await page.goto("/movimientos");
     await expect(page.getByRole("link", { name: /Veterinario/ })).toContainText(
         "Cuenta RUT (eliminada) · Mascotas",
