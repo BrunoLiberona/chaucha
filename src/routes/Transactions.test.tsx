@@ -217,7 +217,7 @@ describe("the list", () => {
         expect(screen.getByRole("link", { name: /Ferretería/ })).toHaveTextContent("-$6.000");
     });
 
-    it("shows up to three lines of a breakdown under its transaction, and how many more", () => {
+    it("shows three lines of a breakdown at first, and the rest on request", async () => {
         const receipt = aTransaction("receipt", "Líder", "rut", "2026-09-29T14:00:00.000Z", [
             ["casa-otros", -1000],
             ["casa-otros", -2000],
@@ -230,17 +230,49 @@ describe("the list", () => {
             quantity: index === 0 ? 3 : 1,
         }));
         useTransactions.setState({ transactions: [receipt] });
+        const events = userEvent.setup();
         renderList();
 
-        const lines = within(screen.getByRole("list", { name: "Ítems de Líder" })).getAllByRole(
-            "listitem",
-        );
-        expect(lines.map((line) => line.textContent)).toEqual([
+        /**
+         * The text of each line of the receipt's breakdown, as shown.
+         */
+        function lines(): (string | null)[] {
+            const list = screen.getByRole("list", { name: "Ítems de Líder" });
+            return within(list)
+                .getAllByRole("listitem")
+                .map((line) => line.textContent);
+        }
+
+        expect(lines()).toEqual([
             "Pan ×3 · Casa › Otros-$1.000",
             "Leche · Casa › Otros-$2.000",
             "Chicle · Kiosco-$3.000",
-            "y 1 ítem más",
+            "Ver 1 ítem más",
         ]);
+
+        await events.click(screen.getByRole("button", { name: "Ver 1 ítem más" }));
+        expect(lines()).toEqual([
+            "Pan ×3 · Casa › Otros-$1.000",
+            "Leche · Casa › Otros-$2.000",
+            "Chicle · Kiosco-$3.000",
+            "Arroz · Casa › Otros-$4.000",
+            "Ver menos",
+        ]);
+        expect(screen.getByRole("button", { name: "Ver menos" })).toHaveAttribute(
+            "aria-expanded",
+            "true",
+        );
+
+        await events.click(screen.getByRole("button", { name: "Ver menos" }));
+        expect(lines()).toHaveLength(4);
+    });
+
+    it("keeps the button out of the transaction's link, so it never opens the editor", () => {
+        renderList();
+
+        const link = screen.getByRole("link", { name: /Ferretería/ });
+        expect(within(link).queryByRole("button")).not.toBeInTheDocument();
+        expect(within(link).queryByRole("list")).not.toBeInTheDocument();
     });
 
     it("keeps a simple transaction's only item out of sight", () => {

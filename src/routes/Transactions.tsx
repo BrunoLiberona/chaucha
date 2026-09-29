@@ -175,75 +175,86 @@ function TransactionRow({
     const total = transactionTotal(transaction.items);
     const currency = transaction.items[0]?.currency ?? "";
 
-    // At most three lines of the breakdown, so a long receipt does not take
-    // over the list; the rest are in the editor.
-    const shown = showItems && hasBreakdown(transaction) ? transaction.items.slice(0, 3) : [];
-    const hidden = shown.length > 0 ? transaction.items.length - shown.length : 0;
+    // Three lines of the breakdown at first, so a long receipt does not take
+    // over the list; the rest open from the list itself.
+    const [allItems, setAllItems] = useState(false);
+    const items = showItems && hasBreakdown(transaction) ? transaction.items : [];
+    const shown = allItems ? items : items.slice(0, 3);
+    const hidden = items.length - shown.length;
 
+    // The link covers the transaction itself; the breakdown sits outside it,
+    // since its button cannot live inside a link.
     return (
-        <li>
+        <li className="p-4 transition hover:bg-slate-50">
             <Link
                 to={`/movimientos/${transaction.id}`}
-                className="block p-4 transition hover:bg-slate-50"
+                className="flex items-center justify-between gap-4"
             >
-                <div className="flex items-center justify-between gap-4">
-                    <div className="flex min-w-0 items-center gap-3">
-                        <span aria-hidden="true" className="text-xl">
-                            {typeIds.length === 1 && type ? type.icon : "🧾"}
-                        </span>
-                        <div className="min-w-0">
-                            <p className="truncate font-medium text-slate-900">
-                                {transaction.name}
-                            </p>
-                            <p className="truncate text-sm text-slate-600">
-                                {accountName} · {category}
-                            </p>
-                        </div>
+                <div className="flex min-w-0 items-center gap-3">
+                    <span aria-hidden="true" className="text-xl">
+                        {typeIds.length === 1 && type ? type.icon : "🧾"}
+                    </span>
+                    <div className="min-w-0">
+                        <p className="truncate font-medium text-slate-900">{transaction.name}</p>
+                        <p className="truncate text-sm text-slate-600">
+                            {accountName} · {category}
+                        </p>
                     </div>
-                    <p
-                        className={`shrink-0 font-medium tabular-nums ${
-                            total > 0 ? "text-emerald-700" : "text-slate-900"
-                        }`}
-                    >
-                        {signedMoney(total, currency)}
-                    </p>
                 </div>
-
-                {shown.length > 0 && (
-                    <ul
-                        aria-label={`Ítems de ${transaction.name}`}
-                        className="mt-2 ml-9 space-y-1 border-l border-slate-200 pl-3 text-sm text-slate-600"
-                    >
-                        {shown.map((item) => {
-                            const itemType = types.find(
-                                (candidate) => candidate.id === item.typeId,
-                            );
-                            return (
-                                <li key={item.id} className="flex justify-between gap-3">
-                                    <span className="min-w-0 truncate">
-                                        {item.name}
-                                        {item.quantity > 1 && ` ×${String(item.quantity)}`}
-                                        {itemType && (
-                                            <span className="text-slate-400">
-                                                {" "}
-                                                · {typeLabel(itemType, types)}
-                                            </span>
-                                        )}
-                                    </span>
-                                    <span className="shrink-0 tabular-nums">
-                                        {signedMoney(item.amount, item.currency)}
-                                    </span>
-                                </li>
-                            );
-                        })}
-                        {hidden > 0 && (
-                            <li className="text-slate-400">
-                                y {hidden === 1 ? "1 ítem más" : `${String(hidden)} ítems más`}
-                            </li>
-                        )}
-                    </ul>
-                )}
+                <p
+                    className={`shrink-0 font-medium tabular-nums ${
+                        total > 0 ? "text-emerald-700" : "text-slate-900"
+                    }`}
+                >
+                    {signedMoney(total, currency)}
+                </p>
             </Link>
+
+            {shown.length > 0 && (
+                <ul
+                    aria-label={`Ítems de ${transaction.name}`}
+                    className="mt-2 ml-9 space-y-1 border-l border-slate-200 pl-3 text-sm text-slate-600"
+                >
+                    {shown.map((item) => {
+                        const itemType = types.find((candidate) => candidate.id === item.typeId);
+                        return (
+                            <li key={item.id} className="flex justify-between gap-3">
+                                <span className="min-w-0 truncate">
+                                    {item.name}
+                                    {item.quantity > 1 && ` ×${String(item.quantity)}`}
+                                    {itemType && (
+                                        <span className="text-slate-400">
+                                            {" "}
+                                            · {typeLabel(itemType, types)}
+                                        </span>
+                                    )}
+                                </span>
+                                <span className="shrink-0 tabular-nums">
+                                    {signedMoney(item.amount, item.currency)}
+                                </span>
+                            </li>
+                        );
+                    })}
+                    {(hidden > 0 || allItems) && items.length > 3 && (
+                        <li>
+                            <button
+                                type="button"
+                                aria-expanded={allItems}
+                                className="font-medium text-slate-500 underline-offset-2 hover:text-slate-900 hover:underline"
+                                onClick={() => {
+                                    setAllItems(!allItems);
+                                }}
+                            >
+                                {allItems
+                                    ? "Ver menos"
+                                    : hidden === 1
+                                      ? "Ver 1 ítem más"
+                                      : `Ver ${String(hidden)} ítems más`}
+                            </button>
+                        </li>
+                    )}
+                </ul>
+            )}
         </li>
     );
 }
