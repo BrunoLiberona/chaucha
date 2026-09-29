@@ -4,6 +4,7 @@ import {
     credentialsSchema,
     onboardingSchema,
     profileSchema,
+    transactionTypeSchema,
     type AccountFormValues,
 } from "./schemas";
 
@@ -284,5 +285,34 @@ describe("accountSchema", () => {
             "name",
             "institution",
         ]);
+    });
+});
+
+describe("transactionTypeSchema", () => {
+    const valid = { name: " Café ", icon: "☕", color: "#78716c", kind: "EXPENSE", parentId: "" };
+
+    it("reads a root type, trimming the name and turning the empty parent into null", () => {
+        expect(transactionTypeSchema.parse(valid)).toEqual({
+            name: "Café",
+            icon: "☕",
+            color: "#78716c",
+            kind: "EXPENSE",
+            parentId: null,
+        });
+    });
+
+    it("keeps the chosen parent", () => {
+        expect(transactionTypeSchema.parse({ ...valid, parentId: "p" }).parentId).toBe("p");
+    });
+
+    it("asks for a name and an icon", () => {
+        const result = transactionTypeSchema.safeParse({ ...valid, name: "  ", icon: "" });
+
+        expect(result.success).toBe(false);
+        expect(result.error?.issues.map((issue) => issue.path[0]).sort()).toEqual(["icon", "name"]);
+    });
+
+    it("refuses a color outside the hex form the database accepts", () => {
+        expect(transactionTypeSchema.safeParse({ ...valid, color: "red" }).success).toBe(false);
     });
 });

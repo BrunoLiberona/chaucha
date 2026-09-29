@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from "dexie";
-import type { Account, User } from "../types";
+import type { Account, Budget, BudgetRule, TransactionType, User } from "../types";
 
 /**
  * Local replica. This is the source of truth the interface works against: every
@@ -12,6 +12,9 @@ import type { Account, User } from "../types";
 class AppDatabase extends Dexie {
     users!: EntityTable<User, "id">;
     accounts!: EntityTable<Account, "id">;
+    transactionTypes!: EntityTable<TransactionType, "id">;
+    budgetRules!: EntityTable<BudgetRule, "id">;
+    budgets!: EntityTable<Budget, "id">;
 
     constructor() {
         super("payments-app");
@@ -26,6 +29,14 @@ class AppDatabase extends Dexie {
         // cards that pay from the account being removed.
         this.version(2).stores({
             accounts: "id, userId, paymentAccountId, updatedAt",
+        });
+
+        // RF3. `parentId` is indexed to find a type's children, and `typeId` to
+        // find a type's budgets, which purging deletes and nesting moves.
+        this.version(3).stores({
+            transactionTypes: "id, userId, parentId, updatedAt",
+            budgetRules: "id, typeId, updatedAt",
+            budgets: "id, typeId, updatedAt",
         });
     }
 }

@@ -1,0 +1,170 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+    currentYearMonth,
+    DEFAULT_TYPES,
+    formatYearMonth,
+    joinYearMonth,
+    plannedBudget,
+    splitYearMonth,
+    TYPE_COLORS,
+    TYPE_ICONS,
+} from "./transactionTypes";
+import type { Budget, BudgetRule } from "../types";
+
+afterEach(() => {
+    vi.useRealTimers();
+});
+
+describe("DEFAULT_TYPES", () => {
+    it("holds the roots RF3 lists, so every user starts with the same catalogue", () => {
+        const roots = DEFAULT_TYPES.filter((type) => type.parentKey === null);
+
+        expect(roots.map((type) => type.name).sort()).toEqual(
+            [
+                "Mercadería",
+                "Casa",
+                "Movilización",
+                "Hobbies",
+                "Servicios",
+                "Salidas",
+                "Deudas",
+                "Mascotas",
+                "Salud",
+                "Ropa/Accesorios",
+                "Educación",
+                "Regalos",
+                "Tecnología",
+                "Viajes/Paseos",
+                "Compra a Cuotas",
+                "Sueldo",
+                "Intereses y reajustes",
+                "Giro",
+                "Ahorro",
+                "Otros",
+                "Otros ingresos",
+                "Traspaso",
+            ].sort(),
+        );
+    });
+
+    it("holds the subcategories RF3 lists under their parents", () => {
+        /**
+         * The names of the subcategories under a default root.
+         */
+        function childrenOf(key: string): string[] {
+            return DEFAULT_TYPES.filter((type) => type.parentKey === key).map((type) => type.name);
+        }
+
+        expect(childrenOf("mercaderia")).toEqual(["Supermercado", "Negocio", "Feria", "Otros"]);
+        expect(childrenOf("casa")).toEqual(["Arriendo", "Gastos Comunes", "Servicios", "Otros"]);
+        expect(childrenOf("movilizacion")).toEqual(["Metro", "Micro", "Uber", "Otros"]);
+        expect(DEFAULT_TYPES.filter((type) => type.parentKey !== null)).toHaveLength(12);
+    });
+
+    it("keeps the default tree valid: one level deep, a child with its parent's kind, never under a wildcard", () => {
+        const byKey = new Map(DEFAULT_TYPES.map((type) => [type.key, type]));
+
+        for (const child of DEFAULT_TYPES.filter((type) => type.parentKey !== null)) {
+            const parent = byKey.get(child.parentKey ?? "");
+            expect(parent?.parentKey).toBeNull();
+            expect(parent?.isSystem).toBe(false);
+            expect(child.kind).toBe(parent?.kind);
+            expect(child.isSystem).toBe(false);
+        }
+    });
+
+    it("has exactly one wildcard per kind, which is where purging reassigns to (decision 13)", () => {
+        const wildcards = DEFAULT_TYPES.filter((type) => type.isSystem);
+
+        expect(wildcards.map((type) => [type.kind, type.name]).sort()).toEqual([
+            ["EXPENSE", "Otros"],
+            ["INCOME", "Otros ingresos"],
+            ["TRANSFER", "Traspaso"],
+        ]);
+    });
+
+    it("classifies income and transfers apart, since only expenses take part in budgets", () => {
+        const byKind = (kind: string): string[] =>
+            DEFAULT_TYPES.filter((type) => type.kind === kind)
+                .map((type) => type.name)
+                .sort();
+
+        expect(byKind("INCOME")).toEqual(["Intereses y reajustes", "Otros ingresos", "Sueldo"]);
+        expect(byKind("TRANSFER")).toEqual(["Ahorro", "Giro", "Traspaso"]);
+        expect(byKind("EXPENSE")).toHaveLength(28);
+    });
+
+    it("uses unique keys, since each type's id is derived from its key", () => {
+        const keys = new Set(DEFAULT_TYPES.map((type) => type.key));
+
+        expect(keys.size).toBe(DEFAULT_TYPES.length);
+    });
+
+    it("only uses colors and icons the editor offers, so editing a default shows its current choice", () => {
+        for (const type of DEFAULT_TYPES) {
+            expect(TYPE_COLORS.map((color) => color.value)).toContain(type.color);
+            expect(TYPE_ICONS).toContain(type.icon);
+        }
+    });
+});
+
+describe("currentYearMonth", () => {
+    it("uses the user's time zone, not UTC, at the edge of a month", () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        // 23:30 on 30 September in Santiago is already October in UTC.
+        vi.setSystemTime(new Date("2026-10-01T02:30:00.000Z"));
+
+        expect(currentYearMonth("America/Santiago")).toBe("2026-09");
+        expect(currentYearMonth("UTC")).toBe("2026-10");
+    });
+});
+
+describe("splitYearMonth", () => {
+    it("reads the year and month numbers a budget row stores", () => {
+        expect(splitYearMonth("2026-09")).toEqual({ year: 2026, month: 9 });
+    });
+});
+
+describe("joinYearMonth", () => {
+    it("pads the month, so months keep sorting chronologically as text", () => {
+        expect(joinYearMonth(2026, 9)).toBe("2026-09");
+        expect(joinYearMonth(2026, 10) > joinYearMonth(2026, 9)).toBe(true);
+    });
+});
+
+describe("formatYearMonth", () => {
+    it("names the month in Spanish", () => {
+        expect(formatYearMonth("2026-09")).toBe("septiembre de 2026");
+    });
+});
+
+describe("plannedBudget", () => {
+    const entity = { createdAt: "", updatedAt: "", deletedAt: null };
+    const rules: BudgetRule[] = [
+        { ...entity, id: "r1", typeId: "t", validFrom: "2026-01", amount: 300000 },
+        { ...entity, id: "r2", typeId: "t", validFrom: "2026-08", amount: 350000 },
+        { ...entity, id: "r3", typeId: "other", validFrom: "2026-01", amount: 1 },
+    ];
+    const months: Budget[] = [
+        { ...entity, id: "b1", typeId: "t", year: 2026, month: 9, amount: 0 },
+        { ...entity, id: "b2", typeId: "t", year: 2026, month: 10, amount: 5, deletedAt: "x" },
+    ];
+
+    it("keeps past months on the constant they had, so editing it never moves them (decision 11)", () => {
+        expect(plannedBudget("t", "2026-07", rules, months)).toBe(300000);
+        expect(plannedBudget("t", "2026-08", rules, months)).toBe(350000);
+        expect(plannedBudget("t", "2027-03", rules, months)).toBe(350000);
+    });
+
+    it("lets a month's own budget win, even a zero, which differs from having none", () => {
+        expect(plannedBudget("t", "2026-09", rules, months)).toBe(0);
+    });
+
+    it("ignores a cleared month and falls back to the constant", () => {
+        expect(plannedBudget("t", "2026-10", rules, months)).toBe(350000);
+    });
+
+    it("gives none before the first constant", () => {
+        expect(plannedBudget("t", "2025-12", rules, months)).toBeNull();
+    });
+});

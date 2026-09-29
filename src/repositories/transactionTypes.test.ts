@@ -1,0 +1,432 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+    createType,
+    deleteType,
+    ensureDefaultTypes,
+    listTypes,
+    purgePreview,
+    purgeType,
+    restoreType,
+    updateType,
+    type TransactionTypeInput,
+} from "./transactionTypes";
+import { listBudgetRules, listMonthBudgets, setConstantBudget, setMonthBudget } from "./budgets";
+import { db } from "../lib/db";
+import { derivedId } from "../lib/id";
+import type { TransactionType } from "../types";
+
+/**
+ * RF3 against a real IndexedDB. The tree and the wildcards are where types
+ * differ from a plain CRUD: a parent's figures are the sum of its children's,
+ * so every rule here protects either that sum or the wildcards purging needs.
+ */
+
+/**
+ * Only `Date` is faked, so Dexie keeps its own scheduling.
+ */
+function freezeClock(iso: string): void {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date(iso));
+}
+
+afterEach(() => {
+    vi.useRealTimers();
+});
+
+/**
+ * An expense type as the form would send it.
+ */
+function expense(name: string, parentId: string | null = null): TransactionTypeInput {
+    return { name, icon: "🍽️", color: "#f97316", kind: "EXPENSE", parentId };
+}
+
+/**
+ * The user's type with that name, failing if there is none. Several defaults
+ * share a name ("Otros"), so a root wins over a subcategory.
+ */
+async function byName(name: string, userId = "user-1"): Promise<TransactionType> {
+    const named = (await listTypes(userId)).filter((t) => t.name === name);
+    const type = named.find((t) => t.parentId === null) ?? named.at(0);
+    if (!type) throw new Error(`No type named ${name}`);
+    return type;
+}
+
+describe("ensureDefaultTypes", () => {
+    it("gives a user with no types the RF3 catalogue, wildcards included", async () => {
+        freezeClock("2026-09-28T12:00:00.000Z");
+
+        await ensureDefaultTypes("user-1");
+
+        const types = await listTypes("user-1");
+        expect(types).toHaveLength(34);
+        expect(types.filter((type) => type.isSystem).map((type) => type.name)).toEqual(
+            expect.arrayContaining(["Otros", "Otros ingresos", "Traspaso"]),
+        );
+        expect(types.every((type) => type.userId === "user-1" && !type.deletedAt)).toBe(true);
+        expect(types[0].createdAt).toBe("2026-09-28T12:00:00.000Z");
+    });
+
+    it("hangs the default subcategories from their parent", async () => {
+        await ensureDefaultTypes("user-1");
+
+        const casa = await byName("Casa");
+        const children = (await listTypes("user-1")).filter((type) => type.parentId === casa.id);
+        expect(children.map((type) => type.name)).toEqual([
+            "Arriendo",
+            "Gastos Comunes",
+            "Otros",
+            "Servicios",
+        ]);
+        expect(children.every((type) => type.kind === "EXPENSE" && !type.isSystem)).toBe(true);
+    });
+
+    it("derives each default's id from the user, so two devices seeding offline write the same rows", async () => {
+        await ensureDefaultTypes("user-1");
+
+        const otros = await byName("Otros");
+        expect(otros.id).toBe(await derivedId("user-1", "type", "otros"));
+    });
+
+    it("does nothing for a user who already has types, so a purged default does not come back", async () => {
+        await ensureDefaultTypes("user-1");
+        const supermercado = await byName("Supermercado");
+        await deleteType(supermercado.id);
+        await purgeType(supermercado.id);
+
+        await ensureDefaultTypes("user-1");
+
+        expect(await listTypes("user-1")).toHaveLength(33);
+    });
+
+    it("keeps each user's catalogue apart", async () => {
+        await ensureDefaultTypes("user-1");
+        await ensureDefaultTypes("user-2");
+
+        expect(await listTypes("user-1")).toHaveLength(34);
+        expect(await listTypes("user-2")).toHaveLength(34);
+        expect((await byName("Otros", "user-1")).id).not.toBe((await byName("Otros", "user-2")).id);
+    });
+});
+
+describe("createType", () => {
+    it("stores a root type under its user, never as a wildcard", async () => {
+        freezeClock("2026-09-28T12:00:00.000Z");
+
+        const type = await createType("user-1", expense("Café"));
+
+        expect(type).toMatchObject({
+            userId: "user-1",
+            name: "Café",
+            kind: "EXPENSE",
+            parentId: null,
+            isSystem: false,
+            deletedAt: null,
+            createdAt: "2026-09-28T12:00:00.000Z",
+        });
+        expect(await db.transactionTypes.get(type.id)).toEqual(type);
+    });
+
+    it("nests a child under a root of the same kind", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+
+        const delivery = await createType("user-1", expense("Delivery", comida.id));
+
+        expect(delivery.parentId).toBe(comida.id);
+    });
+
+    it("refuses a child whose kind differs from its parent's, since the parent sums its children", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+
+        await expect(
+            createType("user-1", { ...expense("Propinas", comida.id), kind: "INCOME" }),
+        ).rejects.toThrow(/naturaleza/);
+    });
+
+    it("keeps the tree one level deep", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        const delivery = await createType("user-1", expense("Delivery", comida.id));
+
+        await expect(createType("user-1", expense("Sushi", delivery.id))).rejects.toThrow(
+            /subcategoría/,
+        );
+    });
+
+    it("refuses a wildcard as parent, since reassigned items would hang from a parent", async () => {
+        await ensureDefaultTypes("user-1");
+        const otros = await byName("Otros");
+
+        await expect(createType("user-1", expense("Varios", otros.id))).rejects.toThrow(/sistema/);
+    });
+
+    it("refuses a deleted parent or another user's", async () => {
+        const deleted = await createType("user-1", expense("Antigua"));
+        await deleteType(deleted.id);
+        const foreign = await createType("user-2", expense("Ajena"));
+
+        await expect(createType("user-1", expense("Hija", deleted.id))).rejects.toThrow();
+        await expect(createType("user-1", expense("Hija", foreign.id))).rejects.toThrow();
+    });
+
+    it("moves a leaf's own budget to its first child, so no month changes its total", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        await setConstantBudget(comida.id, "2026-08", 300000);
+        await setMonthBudget(comida.id, "2026-09", 250000);
+
+        const delivery = await createType("user-1", expense("Delivery", comida.id));
+
+        expect(await listBudgetRules(comida.id)).toEqual([]);
+        expect(await listMonthBudgets(comida.id)).toEqual([]);
+        expect(await listBudgetRules(delivery.id)).toMatchObject([
+            { validFrom: "2026-08", amount: 300000 },
+        ]);
+        expect(await listMonthBudgets(delivery.id)).toMatchObject([
+            { year: 2026, month: 9, amount: 250000 },
+        ]);
+    });
+
+    it("moves nothing when the parent already has children, whose budgets are the parent's", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        const delivery = await createType("user-1", expense("Delivery", comida.id));
+        await setConstantBudget(delivery.id, "2026-08", 100000);
+
+        const restaurantes = await createType("user-1", expense("Restaurantes", comida.id));
+
+        expect(await listBudgetRules(delivery.id)).toHaveLength(1);
+        expect(await listBudgetRules(restaurantes.id)).toEqual([]);
+    });
+});
+
+describe("updateType", () => {
+    it("replaces what the user decides and refreshes updatedAt", async () => {
+        freezeClock("2026-09-28T12:00:00.000Z");
+        const type = await createType("user-1", expense("Café"));
+
+        freezeClock("2026-09-29T12:00:00.000Z");
+        const updated = await updateType(type.id, {
+            ...expense("Cafetería"),
+            icon: "☕",
+            color: "#78716c",
+        });
+
+        expect(updated).toMatchObject({
+            name: "Cafetería",
+            icon: "☕",
+            color: "#78716c",
+            createdAt: "2026-09-28T12:00:00.000Z",
+            updatedAt: "2026-09-29T12:00:00.000Z",
+        });
+    });
+
+    it("lets a wildcard change its name, icon and color", async () => {
+        await ensureDefaultTypes("user-1");
+        const otros = await byName("Otros");
+
+        const updated = await updateType(otros.id, {
+            name: "Varios",
+            icon: "🧾",
+            color: "#78716c",
+            kind: "EXPENSE",
+            parentId: null,
+        });
+
+        expect(updated).toMatchObject({ name: "Varios", isSystem: true });
+    });
+
+    it("refuses to change a wildcard's kind or nest it (decision 13)", async () => {
+        await ensureDefaultTypes("user-1");
+        const otros = await byName("Otros");
+        const comida = await createType("user-1", expense("Comida"));
+
+        await expect(updateType(otros.id, { ...expense("Otros"), kind: "INCOME" })).rejects.toThrow(
+            /sistema/,
+        );
+        await expect(updateType(otros.id, expense("Otros", comida.id))).rejects.toThrow(/sistema/);
+    });
+
+    it("changes the kind of a parent together with its children, deleted ones included", async () => {
+        const giro = await createType("user-1", { ...expense("Giro"), kind: "TRANSFER" });
+        const cajero = await createType("user-1", {
+            ...expense("Cajero", giro.id),
+            kind: "TRANSFER",
+        });
+        const caja = await createType("user-1", { ...expense("Caja", giro.id), kind: "TRANSFER" });
+        await deleteType(caja.id);
+
+        await updateType(giro.id, expense("Giro"));
+
+        expect((await db.transactionTypes.get(cajero.id))?.kind).toBe("EXPENSE");
+        expect((await db.transactionTypes.get(caja.id))?.kind).toBe("EXPENSE");
+    });
+
+    it("refuses a child's own kind change, since it follows its parent", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        const delivery = await createType("user-1", expense("Delivery", comida.id));
+
+        await expect(
+            updateType(delivery.id, { ...expense("Delivery", comida.id), kind: "INCOME" }),
+        ).rejects.toThrow(/naturaleza/);
+    });
+
+    it("refuses to stop being an expense while it has a budget, which only expenses can have", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        await setConstantBudget(comida.id, "2026-08", 300000);
+
+        await expect(
+            updateType(comida.id, { ...expense("Comida"), kind: "INCOME" }),
+        ).rejects.toThrow(/presupuesto/);
+    });
+
+    it("also looks at the children's budgets before a parent stops being an expense", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        const delivery = await createType("user-1", expense("Delivery", comida.id));
+        await setConstantBudget(delivery.id, "2026-08", 100000);
+
+        await expect(
+            updateType(comida.id, { ...expense("Comida"), kind: "INCOME" }),
+        ).rejects.toThrow(/presupuesto/);
+    });
+
+    it("refuses to nest a type that has children of its own", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        await createType("user-1", expense("Delivery", comida.id));
+        const casa = await createType("user-1", expense("Casa"));
+
+        await expect(updateType(comida.id, expense("Comida", casa.id))).rejects.toThrow(
+            /subcategorías/,
+        );
+    });
+
+    it("refuses a type as its own parent", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+
+        await expect(updateType(comida.id, expense("Comida", comida.id))).rejects.toThrow();
+    });
+
+    it("moves a leaf's budget to an existing type nested under it", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        await setConstantBudget(comida.id, "2026-08", 300000);
+        const delivery = await createType("user-1", expense("Delivery"));
+
+        await updateType(delivery.id, expense("Delivery", comida.id));
+
+        expect(await listBudgetRules(comida.id)).toEqual([]);
+        expect(await listBudgetRules(delivery.id)).toMatchObject([{ amount: 300000 }]);
+    });
+
+    it("refuses to nest when both the leaf and the new child have a budget, rather than pick one", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        await setConstantBudget(comida.id, "2026-08", 300000);
+        const delivery = await createType("user-1", expense("Delivery"));
+        await setConstantBudget(delivery.id, "2026-08", 50000);
+
+        await expect(updateType(delivery.id, expense("Delivery", comida.id))).rejects.toThrow(
+            /presupuesto/,
+        );
+    });
+
+    it("refuses to edit a deleted type until it is restored", async () => {
+        const type = await createType("user-1", expense("Café"));
+        await deleteType(type.id);
+
+        await expect(updateType(type.id, expense("Cafetería"))).rejects.toThrow(/eliminad/);
+    });
+});
+
+describe("deleteType", () => {
+    it("is logical: the type keeps its row for the history", async () => {
+        freezeClock("2026-09-28T12:00:00.000Z");
+        const type = await createType("user-1", expense("Café"));
+
+        await deleteType(type.id);
+
+        expect(await db.transactionTypes.get(type.id)).toMatchObject({
+            deletedAt: "2026-09-28T12:00:00.000Z",
+            updatedAt: "2026-09-28T12:00:00.000Z",
+        });
+    });
+
+    it("promotes the children of a deleted parent to roots, keeping their budgets", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        const delivery = await createType("user-1", expense("Delivery", comida.id));
+        await setConstantBudget(delivery.id, "2026-08", 100000);
+
+        await deleteType(comida.id);
+
+        expect((await db.transactionTypes.get(delivery.id))?.parentId).toBeNull();
+        expect(await listBudgetRules(delivery.id)).toHaveLength(1);
+    });
+
+    it("keeps a deleted child under its parent, whose past budget is the sum of its children", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        const delivery = await createType("user-1", expense("Delivery", comida.id));
+
+        await deleteType(delivery.id);
+
+        expect((await db.transactionTypes.get(delivery.id))?.parentId).toBe(comida.id);
+    });
+
+    it("refuses to delete a wildcard, which purging needs as a destination", async () => {
+        await ensureDefaultTypes("user-1");
+
+        await expect(deleteType((await byName("Otros")).id)).rejects.toThrow(/sistema/);
+    });
+});
+
+describe("restoreType", () => {
+    it("undoes the logical deletion, back under its parent", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        const delivery = await createType("user-1", expense("Delivery", comida.id));
+        await deleteType(delivery.id);
+
+        const restored = await restoreType(delivery.id);
+
+        expect(restored).toMatchObject({ deletedAt: null, parentId: comida.id });
+    });
+
+    it("restores as a root when the parent got a budget of its own meanwhile", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        const delivery = await createType("user-1", expense("Delivery", comida.id));
+        await deleteType(delivery.id);
+        await setConstantBudget(comida.id, "2026-09", 300000);
+
+        const restored = await restoreType(delivery.id);
+
+        expect(restored.parentId).toBeNull();
+        expect(await listBudgetRules(comida.id)).toHaveLength(1);
+    });
+});
+
+describe("purgePreview", () => {
+    it("names the wildcard of the same kind the references will go to", async () => {
+        await ensureDefaultTypes("user-1");
+        const sueldo = await byName("Sueldo");
+        await deleteType(sueldo.id);
+
+        const preview = await purgePreview(sueldo.id);
+
+        expect(preview.wildcard.name).toBe("Otros ingresos");
+        expect(preview).toMatchObject({ transactions: 0, debts: 0, recurring: 0 });
+    });
+});
+
+describe("purgeType", () => {
+    it("removes the row and its budgets, which mean nothing without it", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        await setConstantBudget(comida.id, "2026-08", 300000);
+        await setMonthBudget(comida.id, "2026-09", 250000);
+        await deleteType(comida.id);
+
+        await purgeType(comida.id);
+
+        expect(await db.transactionTypes.get(comida.id)).toBeUndefined();
+        expect(await db.budgetRules.where("typeId").equals(comida.id).count()).toBe(0);
+        expect(await db.budgets.where("typeId").equals(comida.id).count()).toBe(0);
+    });
+
+    it("only purges a type already deleted, making it a two-step decision", async () => {
+        const type = await createType("user-1", expense("Café"));
+
+        await expect(purgeType(type.id)).rejects.toThrow(/eliminad/);
+        expect(await db.transactionTypes.get(type.id)).toBeDefined();
+    });
+});
