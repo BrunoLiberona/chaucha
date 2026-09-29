@@ -1,9 +1,9 @@
 /**
  * Data model types. The source of truth is MODEL.md.
  *
- * Entities are added as their RF is implemented; today `User` (RF1) and
- * `Account` (RF2) exist. The enumerations are complete because they are the shared vocabulary
- * of the whole model.
+ * Entities are added as their RF is implemented; today `User` (RF1), `Account`
+ * (RF2) and `TransactionType` with its budgets (RF3) exist. The enumerations are
+ * complete because they are the shared vocabulary of the whole model.
  */
 
 // Conventions (MODEL.md § Convenciones)
@@ -53,6 +53,9 @@ export type Recurrence = "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY";
 /** ISO 4217. Open catalogue: the code is stored, not a closed enum. */
 export type Currency = string;
 
+/** A calendar month as `YYYY-MM`, which also sorts chronologically as text. */
+export type YearMonth = string;
+
 // Entities
 
 /**
@@ -95,6 +98,54 @@ export interface Account extends Entity {
     statementClosingDay: number | null;
     paymentDueDay: number | null;
     paymentAccountId: string | null;
+}
+
+/**
+ * RF3. The tree is one level deep: a type is either a root or the child of a
+ * root, and a child always has its parent's `kind`, since a parent's figures
+ * are the sum of its children's.
+ *
+ * `isSystem` marks the three wildcards, one per `kind` (decision 13): Otros,
+ * Otros ingresos and Traspaso. Purging a type reassigns its references to the
+ * wildcard of its kind, so a wildcard can never be deleted, nested, or become a
+ * parent.
+ *
+ * `icon` is an emoji, stored as is.
+ */
+export interface TransactionType extends Entity {
+    userId: string;
+    parentId: string | null;
+    name: string;
+    icon: string;
+    color: string;
+    kind: TypeKind;
+    isSystem: boolean;
+}
+
+/**
+ * RF3. The constant budget of a type, in force from `validFrom` until the next
+ * rule (decision 11). Editing the constant inserts a rule for the current month
+ * instead of changing an earlier one, so past months keep the budget they had.
+ *
+ * Always in `User.baseCurrency`.
+ */
+export interface BudgetRule extends Entity {
+    typeId: string;
+    validFrom: YearMonth;
+    amount: number;
+}
+
+/**
+ * RF3. The budget of one specific month, which beats the rule in force. No row
+ * means "use the constant"; a row with 0 means "nothing this month".
+ *
+ * Always in `User.baseCurrency`.
+ */
+export interface Budget extends Entity {
+    typeId: string;
+    year: number;
+    month: number;
+    amount: number;
 }
 
 /** The user is local-only until there is a cloud account behind it. */

@@ -32,6 +32,12 @@ export default function Dashboard(): JSX.Element | null {
                             Cuentas
                         </Link>
                         <Link
+                            to="/categorias"
+                            className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                        >
+                            Categorías
+                        </Link>
+                        <Link
                             to="/ajustes"
                             className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                         >
@@ -49,6 +55,10 @@ export default function Dashboard(): JSX.Element | null {
                         El resumen del mes llega con RF6. Por ahora puedes registrar tus{" "}
                         <Link to="/cuentas" className="font-medium underline underline-offset-2">
                             cuentas bancarias
+                        </Link>{" "}
+                        y ordenar tus{" "}
+                        <Link to="/categorias" className="font-medium underline underline-offset-2">
+                            categorías y presupuestos
                         </Link>
                         .
                     </p>

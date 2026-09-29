@@ -17,3 +17,42 @@ export function newId(): string {
 export function now(): string {
     return new Date().toISOString();
 }
+
+/**
+ * An id every device computes the same from the same parts, for rows that more
+ * than one device may create on its own: the default transaction types, or the
+ * budget of a given type and month. Two devices creating them offline then
+ * write the same row, which RF12 merges, instead of two that duplicate it.
+ *
+ * Parts are joined with a separator no part contains, so ("a", "bc") and
+ * ("ab", "c") cannot collide.
+ */
+export async function derivedId(...parts: string[]): Promise<string> {
+    // Fixed and arbitrary: it only has to set this application's ids apart
+    // from any other UUID v5 built over the same names.
+    const namespace = "5d0f6c3e-8f5a-4c1e-9b7d-2a64c0e1f3b9";
+    return uuidV5(namespace, parts.join("\u0000"));
+}
+
+/**
+ * UUID version 5 (RFC 9562): the SHA-1 of the namespace and the name, with the
+ * version and variant bits set.
+ */
+export async function uuidV5(namespace: string, name: string): Promise<string> {
+    // The hash input is the namespace's 16 bytes followed by the name in UTF-8.
+    const namespaceBytes = Uint8Array.from(namespace.replace(/-/g, "").match(/../g) ?? [], (pair) =>
+        parseInt(pair, 16),
+    );
+    const nameBytes = new TextEncoder().encode(name);
+    const input = new Uint8Array(namespaceBytes.length + nameBytes.length);
+    input.set(namespaceBytes);
+    input.set(nameBytes, namespaceBytes.length);
+
+    // Only the first 16 bytes of the hash are used, with the version and variant set.
+    const hash = new Uint8Array(await crypto.subtle.digest("SHA-1", input)).slice(0, 16);
+    hash[6] = (hash[6] & 0x0f) | 0x50;
+    hash[8] = (hash[8] & 0x3f) | 0x80;
+
+    const hex = Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}

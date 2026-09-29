@@ -43,6 +43,12 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 21 | Toda cuenta tiene saldo inicial, también las de crédito | `Account.initialBalance` no es nullable; en crédito es la deuda inicial con signo negativo, y el cupo disponible es `creditLimit + saldo` |
 | 22 | Solo la tarjeta de crédito tiene facturación | `statementClosingDay`, `paymentDueDay` y `paymentAccountId` existen solo en `CREDIT_CARD`; la línea de crédito tiene cupo pero no facturación |
 | 23 | El purgado de una cuenta también alcanza a lo que llega tarde | Al sincronizar, una referencia a una cuenta purgada se pone en null en vez de rechazarse, como el comodín de la decisión 13 |
+| 24 | Cambiar la naturaleza de un tipo reclasifica su historial | La naturaleza no se congela en cada ítem: se lee del tipo. La interfaz avisa antes de guardar que cambian las cifras de meses pasados, y las subcategorías cambian junto con su padre |
+| 25 | Las filas que varios dispositivos pueden crear por su cuenta llevan un id derivado | UUID v5 a partir del usuario y la clave del tipo predeterminado, o del tipo y el mes del presupuesto. Dos dispositivos sin conexión escriben la misma fila, y sincronizar la funde en vez de duplicarla o chocar con el `UNIQUE` |
+| 26 | Los tipos predeterminados se crean cuando el usuario no tiene ninguno | Como los comodines no se purgan, "cero tipos" solo puede significar "nunca creados". Cubre a los usuarios anteriores a RF3 y a la réplica vaciada al iniciar sesión, sin resucitar un predeterminado purgado |
+| 27 | Una hoja con presupuesto que recibe su primera subcategoría se lo traspasa | Ningún mes cambia su total. Si las dos tienen presupuesto propio, anidar se rechaza y el usuario elige cuál quitar |
+| 28 | Una subcategoría eliminada conserva su padre; un padre eliminado promueve a todas sus hijas | Eliminar una hija no cambia el presupuesto histórico del padre, que es la suma de sus hijas. Al restaurarla vuelve bajo su padre, salvo que este haya recibido mientras tanto presupuesto propio |
+| 29 | Solo un tipo sin presupuesto puede dejar de ser gasto | Existe "quitar presupuesto", que marca como borradas todas las reglas y excepciones del tipo, también las de meses pasados, y se pide antes del cambio de naturaleza |
 
 ---
 
@@ -97,14 +103,22 @@ TransactionType
   isSystem: Boolean
 ```
 
-`kind` es imprescindible para RF6: la lista por defecto de RF3 mezcla gastos (Súpermercado), ingresos (Sueldo, Giro) y traspasos, y sin distinguirlos el cálculo de presupuesto vs. gasto no cierra. Solo los tipos `EXPENSE` participan en presupuestos.
+`kind` es imprescindible para RF6: la lista por defecto de RF3 mezcla gastos (Mercadería), ingresos (Sueldo, Intereses y reajustes) y traspasos (Traspaso, Giro, Ahorro), y sin distinguirlos el cálculo de presupuesto vs. gasto no cierra. Solo los tipos `EXPENSE` participan en presupuestos.
+
+Giro es un traspaso por defecto, porque mueve plata de una cuenta al efectivo; quien no registra su efectivo lo puede cambiar a gasto. Ahorro también es un traspaso: la plata sigue siendo del usuario, en otra cuenta. Intereses y reajustes es el ingreso que abona una cuenta de ahorro. La naturaleza se puede editar, y hacerlo reclasifica todas las transacciones del tipo, también las de meses pasados (decisión 24): la interfaz lo advierte antes de guardar.
+
+`icon` es un emoji guardado tal cual, y `color` un hexadecimal `#rrggbb` de una paleta cerrada.
+
+Los tipos predeterminados se crean la primera vez que se cargan los tipos de un usuario que no tiene ninguno (decisión 26), con ids derivados del usuario (decisión 25). Incluyen subcategorías: Mercadería, Casa y Movilización traen las suyas, cada una con un "Otros" propio que no es el comodín. La clave de una subcategoría lleva la de su padre como prefijo (`casa/otros`), así que su id tampoco choca con el del comodín.
 
 `isSystem` marca los tres **tipos comodín**, uno por cada valor de `TypeKind`: Otros (`EXPENSE`), Otros ingresos (`INCOME`) y Traspaso (`TRANSFER`). Se crean junto con el usuario y son el destino al que se reasignan las referencias de un tipo purgado (decisión 13). No se pueden eliminar ni purgar: si desaparecieran, el purgado se quedaría sin destino.
 
 Restricciones:
 
 - El árbol se limita a un nivel de anidamiento (RF3).
-- Solo los tipos hoja con `kind = EXPENSE` pueden tener filas de `Budget` o `BudgetRule`, por la decisión 1.
+- Una subcategoría tiene siempre la `kind` de su padre, porque las cifras del padre son la suma de las de sus hijas. Cambiar la del padre cambia la de todas sus hijas, eliminadas incluidas.
+- Una subcategoría eliminada conserva su `parentId`, y un padre eliminado promueve a raíz a todas sus hijas (decisión 28). Una hoja es un tipo sin hijas **activas**.
+- Solo los tipos hoja con `kind = EXPENSE` pueden tener filas de `Budget` o `BudgetRule`, por la decisión 1. Por eso una hoja con presupuesto que recibe su primera hija se lo traspasa (decisión 27), y un tipo con presupuesto no puede dejar de ser gasto (decisión 29).
 - Un tipo con `isSystem` no puede tener `parentId` ni `deletedAt`, y ningún tipo puede tener uno como padre. Debe seguir siendo una hoja raíz siempre disponible: si dejara de ser hoja, los ítems reasignados a él quedarían colgando de un padre y la agregación por hojas los perdería.
 
 ### BudgetRule
@@ -118,12 +132,14 @@ BudgetRule
 
 `UNIQUE (typeId, validFrom)`
 
+`validFrom` se guarda como texto `YYYY-MM`, que también se ordena cronológicamente como texto. El `id` se deriva de `typeId` y `validFrom` (decisión 25).
+
 El presupuesto **constante** de un tipo, con vigencia. Un campo plano en `TransactionType` no servía: al editarlo cambiaba el presupuesto de todos los meses sin fila propia, incluidos los ya cerrados, y los informes históricos se movían solos (decisión 11).
 
 Editar el constante no modifica nada existente, **inserta una regla nueva** con `validFrom` en el mes actual:
 
 ```
-Súpermercado
+Supermercado
   BudgetRule(validFrom = 2026-01, amount = 300.000)
   BudgetRule(validFrom = 2026-08, amount = 350.000)   ← editado en agosto
 
@@ -150,6 +166,8 @@ La **excepción de un mes puntual**, que gana por sobre la `BudgetRule` vigente.
 Distinguir "sin fila" de "fila con 0" importa: lo primero es *usa el default*, lo segundo es *este mes no quiero gastar nada aquí*. La interfaz debe ofrecer ambas cosas por separado.
 
 La moneda es siempre `User.baseCurrency`, por lo que no lleva campo propio.
+
+El `id` se deriva de `typeId`, `year` y `month` (decisión 25). Volver un mes al constante marca la fila como borrada (`deletedAt`) para que el cambio llegue a los demás dispositivos; si el mes vuelve a tener presupuesto propio, revive la misma fila.
 
 ### Account
 
@@ -553,7 +571,7 @@ En vez de bloquear el purgado hasta que el usuario reasigne a mano, las referenc
 
 El purgado ya no se bloquea, pero tampoco es silencioso: antes de ejecutarlo la interfaz informa cuántas filas de cada entidad se van a reasignar y a qué comodín, y pide confirmación (RF3). Es irreversible, y conviene decirlo en el aviso: el presupuesto del tipo se pierde y sus transacciones quedan mezcladas con las del comodín sin forma de separarlas después.
 
-Los totales del mes no cambian, porque el monto sigue contando con la misma naturaleza. Lo que sí cambia es el desglose por categoría de los meses pasados: lo que era Súpermercado aparece desde entonces como Otros. Es una pérdida de detalle aceptada a cambio de un purgado en un paso; el borrado lógico sigue siendo la opción para quien quiera conservar el desglose.
+Los totales del mes no cambian, porque el monto sigue contando con la misma naturaleza. Lo que sí cambia es el desglose por categoría de los meses pasados: lo que era Supermercado aparece desde entonces como Otros. Es una pérdida de detalle aceptada a cambio de un purgado en un paso; el borrado lógico sigue siendo la opción para quien quiera conservar el desglose.
 
 Los comodines no se pueden purgar, porque no habría a dónde reasignar sus propias referencias.
 
@@ -592,7 +610,7 @@ Tres situaciones donde aplicar la regla base al pie de la letra corrompe datos.
 
 El purgado borra filas físicamente, y un dispositivo desconectado puede haber creado mientras tanto filas que apuntan a lo purgado. Al sincronizar, esas referencias reciben el mismo tratamiento que se aplicó al purgar, en vez de rechazarse por clave foránea:
 
-- **`TransactionType`**: se reasignan al comodín de su misma naturaleza (decisión 13). Hay que conservar a qué comodín se reasignó cada tipo purgado el tiempo suficiente para aplicarla a lo que llegue tarde.
+- **`TransactionType`**: se reasignan al comodín de su misma naturaleza (decisión 13). Hay que conservar a qué comodín se reasignó cada tipo purgado el tiempo suficiente para aplicarla a lo que llegue tarde. Ese mismo registro evita que un predeterminado purgado reaparezca: un dispositivo cuya réplica todavía no tiene tipos los crea con los mismos ids derivados (decisiones 25 y 26), y al sincronizar debe descartar los que ya se purgaron.
 - **`Account`**: se ponen en null, igual que al purgar (decisión 23). Una transacción creada sin conexión en una cuenta que otro dispositivo purgó queda sin cuenta, como las que ya existían. No hace falta recordar nada: el destino es siempre null.
 - **`Contact`**: el purgado se bloquea si hay deudas abiertas, pero una deuda nueva puede llegar después de purgar. Queda por decidir al implementar RF8.
 

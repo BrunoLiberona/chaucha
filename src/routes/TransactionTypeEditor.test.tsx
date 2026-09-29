@@ -1,0 +1,339 @@
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import TransactionTypeEditor from "./TransactionTypeEditor";
+import { useSession } from "../stores/session";
+import { useTransactionTypes } from "../stores/transactionTypes";
+import type { Budget, BudgetRule, TransactionType, User } from "../types";
+
+/**
+ * RF3 in the form: where a type can hang and what that decides about its kind,
+ * the warning before reclassifying, and the budget of a leaf.
+ */
+
+const initialTypes = useTransactionTypes.getState();
+const initialSession = useSession.getState();
+
+const user: User = {
+    id: "user-1",
+    createdAt: "2026-09-28T12:00:00.000Z",
+    updatedAt: "2026-09-28T12:00:00.000Z",
+    deletedAt: null,
+    name: "Bruno",
+    baseCurrency: "CLP",
+    timezone: "America/Santiago",
+    uid: null,
+    email: null,
+};
+
+/**
+ * A type with every entity field filled in, overridable per test.
+ */
+function aType(overrides: Partial<TransactionType>): TransactionType {
+    return {
+        id: "type",
+        createdAt: "2026-09-28T12:00:00.000Z",
+        updatedAt: "2026-09-28T12:00:00.000Z",
+        deletedAt: null,
+        userId: "user-1",
+        parentId: null,
+        name: "Tipo",
+        icon: "🛒",
+        color: "#22c55e",
+        kind: "EXPENSE",
+        isSystem: false,
+        ...overrides,
+    };
+}
+
+const entity = { createdAt: "", updatedAt: "", deletedAt: null };
+const otros = aType({ id: "otros", name: "Otros", icon: "📦", isSystem: true });
+const comida = aType({ id: "comida", name: "Comida", icon: "🍽️" });
+const delivery = aType({ id: "delivery", name: "Delivery", parentId: "comida" });
+const cafe = aType({ id: "cafe", name: "Café", icon: "☕" });
+const sueldo = aType({ id: "sueldo", name: "Sueldo", icon: "💼", kind: "INCOME" });
+const giro = aType({ id: "giro", name: "Giro", icon: "🏧", kind: "TRANSFER" });
+const antigua = aType({ id: "antigua", name: "Antigua", deletedAt: "2026-09-28T13:00:00.000Z" });
+const rules: BudgetRule[] = [
+    { ...entity, id: "r1", typeId: "cafe", validFrom: "2026-08", amount: 30000 },
+    { ...entity, id: "r2", typeId: "delivery", validFrom: "2026-08", amount: 80000 },
+];
+const monthBudgets: Budget[] = [
+    { ...entity, id: "b1", typeId: "cafe", year: 2026, month: 7, amount: 0 },
+];
+
+let actions: Record<string, Mock>;
+
+beforeEach(() => {
+    // Mid-September in Santiago, so "this month" is fixed.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-09-15T12:00:00.000Z"));
+
+    actions = {
+        create: vi.fn().mockResolvedValue(undefined),
+        update: vi.fn().mockResolvedValue(undefined),
+        remove: vi.fn().mockResolvedValue(undefined),
+        setConstantBudget: vi.fn().mockResolvedValue(undefined),
+        setMonthBudget: vi.fn().mockResolvedValue(undefined),
+        clearMonthBudget: vi.fn().mockResolvedValue(undefined),
+        removeBudget: vi.fn().mockResolvedValue(undefined),
+    };
+
+    useSession.setState(initialSession, true);
+    useSession.setState({ status: "ready", user });
+    useTransactionTypes.setState(initialTypes, true);
+    useTransactionTypes.setState({
+        status: "ready",
+        types: [otros, comida, delivery, cafe, sueldo, giro, antigua],
+        rules,
+        monthBudgets,
+        // The list is already in place; reading the replica again is not under test.
+        load: vi.fn().mockResolvedValue(undefined),
+        ...actions,
+    });
+});
+
+afterEach(() => {
+    vi.useRealTimers();
+});
+
+/**
+ * Renders the editor at a path, with the list route present to land on.
+ */
+function renderAt(path: string): void {
+    render(
+        <MemoryRouter initialEntries={[path]}>
+            <Routes>
+                <Route path="/categorias" element={<p>Lista de categorías</p>} />
+                <Route path="/categorias/nueva" element={<TransactionTypeEditor />} />
+                <Route path="/categorias/:id" element={<TransactionTypeEditor />} />
+            </Routes>
+        </MemoryRouter>,
+    );
+}
+
+describe("a new type", () => {
+    it("hands the store what was chosen, then goes back to the list", async () => {
+        const events = userEvent.setup();
+        renderAt("/categorias/nueva");
+
+        await events.type(screen.getByLabelText("Nombre"), "Arriendo");
+        await events.selectOptions(screen.getByLabelText(/^Naturaleza/), "EXPENSE");
+        await events.click(screen.getByRole("button", { name: "🏠" }));
+        await events.click(screen.getByRole("radio", { name: "Azul" }));
+        await events.click(screen.getByRole("button", { name: "Crear categoría" }));
+
+        expect(actions.create).toHaveBeenCalledWith({
+            name: "Arriendo",
+            icon: "🏠",
+            color: "#3b82f6",
+            kind: "EXPENSE",
+            parentId: null,
+        });
+        expect(await screen.findByText("Lista de categorías")).toBeInTheDocument();
+    });
+
+    it("takes the kind of the parent it hangs from, instead of letting it differ", async () => {
+        const events = userEvent.setup();
+        renderAt("/categorias/nueva");
+
+        await events.selectOptions(screen.getByLabelText(/^Naturaleza/), "INCOME");
+        await events.selectOptions(screen.getByLabelText(/Subcategoría de/), "comida");
+
+        expect(screen.queryByLabelText(/^Naturaleza/)).not.toBeInTheDocument();
+        expect(screen.getByText(/la de su categoría principal/)).toBeInTheDocument();
+
+        await events.type(screen.getByLabelText("Nombre"), "Sushi");
+        await events.click(screen.getByRole("button", { name: "Crear categoría" }));
+        expect(actions.create).toHaveBeenCalledWith(
+            expect.objectContaining({ kind: "EXPENSE", parentId: "comida" }),
+        );
+    });
+
+    it("offers as parents only active roots that are not wildcards", () => {
+        renderAt("/categorias/nueva");
+
+        const options = within(screen.getByLabelText(/Subcategoría de/)).getAllByRole("option");
+        expect(options.map((option) => option.textContent)).toEqual([
+            "Ninguna, es una categoría principal",
+            "🍽️ Comida",
+            "☕ Café",
+            "💼 Sueldo",
+            "🏧 Giro",
+        ]);
+    });
+
+    it("accepts any emoji typed by hand", async () => {
+        const events = userEvent.setup();
+        renderAt("/categorias/nueva");
+
+        await events.type(screen.getByLabelText("Nombre"), "Plantas");
+        await events.clear(screen.getByLabelText("U otro emoji"));
+        await events.type(screen.getByLabelText("U otro emoji"), "🌱");
+        await events.click(screen.getByRole("button", { name: "Crear categoría" }));
+
+        expect(actions.create).toHaveBeenCalledWith(expect.objectContaining({ icon: "🌱" }));
+    });
+
+    it("shows what is wrong instead of saving", async () => {
+        const events = userEvent.setup();
+        renderAt("/categorias/nueva");
+
+        await events.click(screen.getByRole("button", { name: "Crear categoría" }));
+
+        expect(await screen.findByText("Ponle un nombre al tipo")).toBeInTheDocument();
+        expect(actions.create).not.toHaveBeenCalled();
+    });
+});
+
+describe("an existing type", () => {
+    it("starts from what is stored", () => {
+        renderAt("/categorias/giro");
+
+        expect(screen.getByLabelText("Nombre")).toHaveValue("Giro");
+        expect(screen.getByLabelText(/^Naturaleza/)).toHaveValue("TRANSFER");
+        expect(screen.getByRole("button", { name: "🏧" })).toHaveAttribute("aria-pressed", "true");
+    });
+
+    it("warns that changing the kind reclassifies past months before saving", async () => {
+        const events = userEvent.setup();
+        renderAt("/categorias/giro");
+
+        expect(screen.queryByText(/reclasifica/)).not.toBeInTheDocument();
+        await events.selectOptions(screen.getByLabelText(/^Naturaleza/), "EXPENSE");
+
+        expect(screen.getByText(/reclasifica todas las transacciones/)).toBeInTheDocument();
+        await events.click(screen.getByRole("button", { name: "Guardar y reclasificar" }));
+        expect(actions.update).toHaveBeenCalledWith(
+            "giro",
+            expect.objectContaining({ kind: "EXPENSE" }),
+        );
+    });
+
+    it("does not let a parent become a subcategory, but still lets it change kind", () => {
+        renderAt("/categorias/comida");
+
+        expect(screen.queryByLabelText(/Subcategoría de/)).not.toBeInTheDocument();
+        expect(screen.getByText(/Tiene subcategorías/)).toBeInTheDocument();
+        expect(screen.getByLabelText(/^Naturaleza/)).toBeInTheDocument();
+    });
+
+    it("keeps a wildcard's place and kind fixed, and offers no deletion (decision 13)", () => {
+        renderAt("/categorias/otros");
+
+        expect(screen.queryByLabelText(/Subcategoría de/)).not.toBeInTheDocument();
+        expect(screen.queryByLabelText(/^Naturaleza/)).not.toBeInTheDocument();
+        expect(screen.getByText(/Es un tipo de sistema/)).toBeInTheDocument();
+        expect(
+            screen.queryByRole("button", { name: "Eliminar categoría" }),
+        ).not.toBeInTheDocument();
+    });
+
+    it("shows the refusal of the store", async () => {
+        const events = userEvent.setup();
+        actions.update.mockRejectedValue(new Error("Café tiene presupuesto. Quítalo antes."));
+        renderAt("/categorias/cafe");
+
+        await events.selectOptions(screen.getByLabelText(/^Naturaleza/), "INCOME");
+        await events.click(screen.getByRole("button", { name: "Guardar y reclasificar" }));
+
+        expect(await screen.findByText(/Café tiene presupuesto/)).toBeInTheDocument();
+    });
+
+    it("says so when it does not exist or is deleted", () => {
+        renderAt("/categorias/antigua");
+
+        expect(screen.getByText(/no existe o está eliminada/)).toBeInTheDocument();
+    });
+
+    it("deletes only after confirming, and says the subcategories become roots", async () => {
+        const events = userEvent.setup();
+        renderAt("/categorias/comida");
+
+        expect(screen.getByText(/pasan a ser categorías principales/)).toBeInTheDocument();
+        await events.click(screen.getByRole("button", { name: "Eliminar categoría" }));
+        expect(actions.remove).not.toHaveBeenCalled();
+        await events.click(screen.getByRole("button", { name: "Eliminar" }));
+
+        expect(actions.remove).toHaveBeenCalledWith("comida");
+        expect(await screen.findByText("Lista de categorías")).toBeInTheDocument();
+    });
+});
+
+describe("budget", () => {
+    it("shows the constant's history, with the month each value applies from", () => {
+        renderAt("/categorias/cafe");
+
+        const history = screen.getByRole("list", { name: "Historial del presupuesto constante" });
+        expect(history).toHaveTextContent(/Desde agosto de 2026\s*\$30\.000/);
+    });
+
+    it("sets the constant from this month on, read the Chilean way", async () => {
+        const events = userEvent.setup();
+        renderAt("/categorias/cafe");
+
+        expect(screen.getByText(/Rige desde septiembre de 2026/)).toBeInTheDocument();
+        await events.type(screen.getByLabelText(/Nuevo presupuesto constante/), "35000");
+        await events.click(screen.getByRole("button", { name: "Guardar" }));
+
+        expect(actions.setConstantBudget).toHaveBeenCalledWith("cafe", 35000);
+    });
+
+    it("refuses an empty constant instead of storing a zero", async () => {
+        const events = userEvent.setup();
+        renderAt("/categorias/cafe");
+
+        await events.click(screen.getByRole("button", { name: "Guardar" }));
+
+        expect(await screen.findByText("Ingresa un monto")).toBeInTheDocument();
+        expect(actions.setConstantBudget).not.toHaveBeenCalled();
+    });
+
+    it("sets a specific month, zero included, and brings one back to the constant", async () => {
+        const events = userEvent.setup();
+        renderAt("/categorias/cafe");
+
+        const months = screen.getByRole("list", { name: "Meses con presupuesto propio" });
+        expect(months).toHaveTextContent(/julio de 2026\s*\$0/);
+
+        await events.clear(screen.getByLabelText("Mes"));
+        await events.type(screen.getByLabelText("Mes"), "2026-12");
+        await events.type(screen.getByLabelText("Presupuesto del mes"), "0");
+        await events.click(screen.getByRole("button", { name: "Guardar mes" }));
+        expect(actions.setMonthBudget).toHaveBeenCalledWith("cafe", "2026-12", 0);
+
+        await events.click(
+            screen.getByRole("button", { name: "Volver julio de 2026 al constante" }),
+        );
+        expect(actions.clearMonthBudget).toHaveBeenCalledWith("cafe", "2026-07");
+    });
+
+    it("removes the whole budget only after warning that past months lose it", async () => {
+        const events = userEvent.setup();
+        renderAt("/categorias/cafe");
+
+        await events.click(screen.getByRole("button", { name: "Quitar presupuesto" }));
+        expect(screen.getByText(/también los pasados/)).toBeInTheDocument();
+        expect(actions.removeBudget).not.toHaveBeenCalled();
+
+        const warning = screen.getByText(/también los pasados/).closest("div");
+        if (!warning) throw new Error("No warning");
+        await events.click(within(warning).getByRole("button", { name: "Quitar presupuesto" }));
+        expect(actions.removeBudget).toHaveBeenCalledWith("cafe");
+    });
+
+    it("shows a parent's budget as the sum of its children's (decision 1)", () => {
+        renderAt("/categorias/comida");
+
+        expect(screen.getByText(/suma el presupuesto de ellas/)).toBeInTheDocument();
+        expect(screen.getByText("$80.000")).toBeInTheDocument();
+        expect(screen.queryByLabelText(/Nuevo presupuesto constante/)).not.toBeInTheDocument();
+    });
+
+    it("is not offered on income or transfers, which take no part in budgets", () => {
+        renderAt("/categorias/sueldo");
+
+        expect(screen.queryByText("Presupuesto")).not.toBeInTheDocument();
+    });
+});

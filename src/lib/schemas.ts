@@ -147,6 +147,27 @@ export const accountSchema = z
 export type AccountFormValues = z.input<typeof accountSchema>;
 export type AccountValues = z.output<typeof accountSchema>;
 
+/**
+ * RF3. The parent picker holds "" for a root, which the schema turns into null.
+ * Whether the parent is a valid one, and whether the kind matches it, cuts
+ * across types and is the repository's call.
+ */
+export const transactionTypeSchema = z
+    .object({
+        name: z.string().trim().min(1, "Ponle un nombre al tipo").max(40, "Máximo 40 caracteres"),
+        icon: z.string().trim().min(1, "Elige un ícono").max(16, "Usa un solo emoji"),
+        color: z.string().regex(/^#[0-9a-f]{6}$/, "Elige un color"),
+        kind: z.enum(["EXPENSE", "INCOME", "TRANSFER"]),
+        parentId: z.string(),
+    })
+    .transform((values) => ({
+        ...values,
+        parentId: values.parentId === "" ? null : values.parentId,
+    }));
+
+export type TransactionTypeFormValues = z.input<typeof transactionTypeSchema>;
+export type TransactionTypeValues = z.output<typeof transactionTypeSchema>;
+
 const onboardingShape = z.object({
     ...profileSchema.shape,
     email: z.string().optional(),

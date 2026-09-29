@@ -45,12 +45,12 @@ function anAccount(overrides: Partial<Account> = {}): Account {
 }
 
 describe("schema", () => {
-    it("declares version 2 with the indexes the queries need", () => {
+    it("declares version 3 with the indexes the queries need", () => {
         // A failure here means someone edited an existing `.version()` instead
         // of adding a new one. Doing that leaves devices that already ran the
         // old version with a schema nobody upgrades. Every new table or index
         // goes in as an additional version, with its own migration test below.
-        expect(db.verno).toBe(2);
+        expect(db.verno).toBe(3);
         expect(db.users.schema.primKey.keyPath).toBe("id");
         expect(db.users.schema.indexes.map((index) => index.name).sort()).toEqual([
             "uid",
@@ -86,6 +86,26 @@ describe("upgrade from version 1", () => {
 
         expect(await db.users.get("user-1")).toEqual(aUser());
         expect(await db.accounts.count()).toBe(0);
+    });
+});
+
+describe("upgrade from version 2", () => {
+    it("keeps the user and accounts of a device that ran RF2 before transaction types existed", async () => {
+        // Rebuild the device as RF2 left it: version 2, with a user and an account.
+        db.close();
+        await Dexie.delete("payments-app");
+        const old = new Dexie("payments-app");
+        old.version(1).stores({ users: "id, uid, updatedAt" });
+        old.version(2).stores({ accounts: "id, userId, paymentAccountId, updatedAt" });
+        await old.table("users").add(aUser());
+        await old.table("accounts").add(anAccount());
+        old.close();
+
+        await db.open();
+
+        expect(await db.users.get("user-1")).toEqual(aUser());
+        expect(await db.accounts.get("account-1")).toEqual(anAccount());
+        expect(await db.transactionTypes.count()).toBe(0);
     });
 });
 

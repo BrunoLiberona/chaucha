@@ -88,21 +88,33 @@ Tres notas sobre el orden:
 
 - Criterios de Aceptación:
 
-    - [ ] Cada usuario tendrá de manera predeterminada los siguientes tipos de transacciones: Súpermercado, Hobbies, Servicios, Salidas, Deudas, Mascotas, Salud, Movilización, Ropa/Accesorios, Educación, Regalos, Giro, Sueldo, Casa, Tecnología, Traspaso, Viajes/Paseos, Comida, Compra a Cuotas, Otros, Otros ingresos.
-    - [ ] Añadir un nuevo tipo de transacción, con propiedades Nombre, Naturaleza (Gasto, Ingreso, Traspaso), Ícono, Color, Presupuesto Mensual (constante o específico por mes).
-    - [ ] Editar las propiedades de un tipo de transacción.
-    - [ ] Eliminar un tipo de transacción. La eliminación es lógica: el tipo deja de aparecer en selectores, pero las transacciones históricas conservan su clasificación y los presupuestos de meses ya cerrados no cambian.
-    - [ ] Al eliminar un tipo padre, sus subcategorías se promueven a raíz conservando sus presupuestos.
+    - [x] Cada usuario tendrá de manera predeterminada los siguientes tipos de transacciones: Mercadería (con las subcategorías Supermercado, Negocio, Feria y Otros), Casa (con Arriendo, Gastos Comunes, Servicios y Otros), Movilización (con Metro, Micro, Uber y Otros), Hobbies, Servicios, Salidas, Deudas, Mascotas, Salud, Ropa/Accesorios, Educación, Regalos, Tecnología, Viajes/Paseos, Compra a Cuotas y Otros como gastos; Sueldo, Intereses y reajustes y Otros ingresos como ingresos; Giro, Ahorro y Traspaso como traspasos.
+    - [x] Añadir un nuevo tipo de transacción, con propiedades Nombre, Naturaleza (Gasto, Ingreso, Traspaso), Ícono, Color, Presupuesto Mensual (constante o específico por mes).
+    - [x] Editar las propiedades de un tipo de transacción.
+    - [x] Eliminar un tipo de transacción. La eliminación es lógica: el tipo deja de aparecer en selectores, pero las transacciones históricas conservan su clasificación y los presupuestos de meses ya cerrados no cambian.
+    - [x] Al eliminar un tipo padre, sus subcategorías se promueven a raíz conservando sus presupuestos.
     - [ ] Purgar definitivamente un tipo eliminado, reasignando automáticamente al tipo comodín de su misma naturaleza todas las transacciones, deudas y recurrencias que lo usen. Sus presupuestos se eliminan.
-    - [ ] Antes de purgar, advertir cuántas transacciones, deudas y recurrencias se van a reasignar y a qué tipo comodín, exigiendo confirmación explícita. La operación no se puede deshacer.
-    - [ ] Los tipos comodín son Otros (Gasto), Otros ingresos (Ingreso) y Traspaso (Traspaso). Son tipos de sistema: no se pueden eliminar, ni purgar, ni anidar como subcategoría, ni recibir subcategorías.
-    - [ ] Anidar tipos de transacción como subcategorías de otro tipo, con al menos un nivel de profundidad.
-    - [ ] Solo los tipos sin subcategorías (hojas) pueden tener un presupuesto propio. El presupuesto de un tipo padre es siempre la suma de los presupuestos de sus subcategorías.
-    - [ ] Solo los tipos de naturaleza Gasto participan en los cálculos de presupuesto. Los de naturaleza Ingreso y Traspaso quedan excluidos.
-    - [ ] Un presupuesto constante aplica a todos los meses sin un valor específico definido; un valor específico de un mes sobrescribe al constante para ese mes.
-    - [ ] Editar el presupuesto constante afecta únicamente al mes en curso y a los futuros. Los meses ya pasados conservan el presupuesto que tenían vigente en su momento.
-    - [ ] Modificar el presupuesto de un mes ya pasado solo es posible editándolo directamente para ese mes.
-    - [ ] Consultar el historial de valores que ha tenido el presupuesto constante de un tipo, con la fecha desde la que rige cada uno.
+    - [x] Antes de purgar, advertir cuántas transacciones, deudas y recurrencias se van a reasignar y a qué tipo comodín, exigiendo confirmación explícita. La operación no se puede deshacer.
+    - [x] Los tipos comodín son Otros (Gasto), Otros ingresos (Ingreso) y Traspaso (Traspaso). Son tipos de sistema: no se pueden eliminar, ni purgar, ni anidar como subcategoría, ni recibir subcategorías.
+    - [x] Anidar tipos de transacción como subcategorías de otro tipo, con al menos un nivel de profundidad.
+    - [x] Solo los tipos sin subcategorías (hojas) pueden tener un presupuesto propio. El presupuesto de un tipo padre es siempre la suma de los presupuestos de sus subcategorías.
+    - [x] Solo los tipos de naturaleza Gasto participan en los cálculos de presupuesto. Los de naturaleza Ingreso y Traspaso quedan excluidos.
+    - [x] Un presupuesto constante aplica a todos los meses sin un valor específico definido; un valor específico de un mes sobrescribe al constante para ese mes.
+    - [x] Editar el presupuesto constante afecta únicamente al mes en curso y a los futuros. Los meses ya pasados conservan el presupuesto que tenían vigente en su momento.
+    - [x] Modificar el presupuesto de un mes ya pasado solo es posible editándolo directamente para ese mes.
+    - [x] Consultar el historial de valores que ha tenido el presupuesto constante de un tipo, con la fecha desde la que rige cada uno.
+
+- Verificación:
+
+    - [x] **Suite automatizada** (2026-09-28): 102 pruebas nuevas de Vitest (360 en total), sobre los ids derivados (contra el vector del RFC 9562), el catálogo predeterminado con sus subcategorías, el presupuesto vigente de un mes, el esquema del formulario, la migración de la réplica de la versión 2 a la 3, los dos repositorios con `fake-indexeddb`, el store y las dos pantallas. Se comprobó que las reglas clave hacen fallar su prueba si se rompen: no volver a crear los predeterminados si ya hay tipos, colgar las subcategorías predeterminadas de su padre, traspasar el presupuesto a la primera hija, promover las hijas al eliminar el padre, cambiar la naturaleza de las hijas junto con la del padre, restaurar como raíz si el padre ganó presupuesto propio, no anidar bajo un comodín, presupuesto solo en hojas, no dejar de ser gasto con presupuesto, el mes actual según la zona horaria del usuario, la naturaleza heredada en el formulario y la suma del padre en la lista.
+    - [x] **Camino local en navegador** (2026-09-28): 5 casos de Playwright en `e2e/rf3-local.spec.ts`. El catálogo predeterminado agrupado por naturaleza, con las subcategorías de Mercadería bajo ella, Giro y Ahorro como traspasos, Intereses y reajustes como ingreso y Otros como único tipo de sistema, y su persistencia tras recargar; el presupuesto de Mascotas que pasa a Veterinario al crearla como subcategoría, con Mascotas mostrando la suma; un mes propio en 0 que le gana al constante y vuelve a él al quitarlo; el cambio de naturaleza de Giro con el aviso de reclasificación; y eliminar Movilización, que deja a sus subcategorías como raíz, y purgarla tras el aviso que nombra a Otros. Consola sin errores ni advertencias. Los 12 casos de RF1 y RF2 siguen pasando.
+    - [x] **Políticas RLS** (2026-09-28): `supabase/tests/rls_transaction_types.test.sql` (pgTAP) pasa 23 de 23 contra el stack local, con `0004_transaction_types.sql` aplicada. Comprueba que nadie pueda crear tipos a nombre de otro, colgar un tipo de uno ajeno, poner presupuesto a un tipo ajeno ni mover uno propio a él, ver, editar o purgar lo de otro; que haya un solo comodín por naturaleza y no se pueda eliminar; y que purgar un padre deje a su hija como raíz con su presupuesto, y purgar un tipo se lleve el suyo. Se comprobó que una clave de padre no compuesta hace fallar 2 pruebas.
+    - [x] **Políticas RLS contra el proyecto real** (2026-09-28): con `0004_transaction_types.sql` aplicada, `supabase test db --linked` pasa 23 de 23 en `rls_transaction_types`, 16 de 16 en `rls_accounts` y 12 de 12 en `rls_users`.
+    - [ ] **Reasignación al purgar:** hoy no hay transacciones, deudas ni recurrencias que reasignar. El aviso ya nombra el comodín real, pero sus conteos son 0 hasta RF4, RF9 y RF7, que agregan cada uno su tabla a `purgePreview` y a `purgeType`.
+    - [ ] **Historial y meses cerrados al eliminar:** el tipo eliminado conserva su fila y su padre, pero no hay transacciones donde ver su clasificación hasta RF4, ni cifras de meses cerrados hasta RF6.
+    - [ ] **Aviso de reclasificación con conteo:** hoy el aviso es genérico. Decir cuántas transacciones cambian de naturaleza llega con RF4.
+    - [ ] **Solo gastos en los cálculos:** hoy solo los tipos de gasto pueden tener presupuesto. Que ingresos y traspasos queden fuera de las cifras del mes se prueba con RF6.
+    - [ ] **Sincronización:** tipos y presupuestos viven solo en el dispositivo hasta RF12. La tabla y su RLS ya existen en Supabase, pero nada las sube todavía. Para entonces queda pendiente guardar a qué comodín se reasignó cada tipo purgado, para aplicarlo a lo que llegue tarde y para que un predeterminado purgado no reaparezca desde otro dispositivo.
 
 ## RF4: Gestionar Transacciones
 
