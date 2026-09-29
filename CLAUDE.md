@@ -112,7 +112,7 @@ Estos dos archivos son la **fuente de verdad**. Léelos antes de implementar cua
 
 ## Estado del código
 
-Implementados RF1 (cuenta e identidad) y la parte de RF2 (cuentas bancarias) que no depende de transacciones. Qué falta de cada uno está en su bloque `- Verificación:` de `FEATURES.md`. Lo siguiente, por orden de desarrollo, es RF3 (tipos de transacción).
+Implementados RF1 (cuenta e identidad), y de RF2 (cuentas bancarias) y RF3 (tipos de transacción y presupuestos) la parte que no depende de transacciones. Qué falta de cada uno está en su bloque `- Verificación:` de `FEATURES.md`. Lo siguiente, por orden de desarrollo, es RF4 (transacciones).
 
 Hasta RF12 las pruebas manuales se hacen en modo local, sin cuenta: fuera de `User`, nada se sube todavía a la nube.
 
@@ -126,9 +126,11 @@ Cómo está organizado, en el orden en que fluye una escritura:
 | Repositorios | `src/repositories/` | Lectura y escritura sobre la réplica, con las reglas de borrado y purgado |
 | Stores | `src/stores/` | Zustand. `session` para el usuario y la autenticación; uno por entidad para lo demás |
 | Nube | `src/services/sync.ts`, `supabase/migrations/` | Hoy solo sincroniza `User`. Las demás tablas ya tienen esquema y RLS en Supabase, pero se suben recién con la cola de RF12 |
-| Pantallas | `src/routes/`, `src/components/form.tsx` | Rutas en español (`/cuentas`, `/ajustes`) protegidas por los guards de `App.tsx` |
+| Pantallas | `src/routes/`, `src/components/` | Rutas en español (`/cuentas`, `/categorias`, `/ajustes`) protegidas por los guards de `App.tsx`. En la interfaz los tipos de transacción se llaman "categorías" |
 
 Los montos se escriben al estilo chileno (punto de miles, coma decimal) y se leen solo con `parseAmount` de `src/lib/money.ts`, que rechaza lo ambiguo en vez de adivinar.
+
+Las filas que más de un dispositivo puede crear por su cuenta (los tipos predeterminados, el presupuesto de un tipo en un mes) llevan un id de `derivedId` en `src/lib/id.ts`, no de `newId` (decisión 25). El hash es asíncrono y no es una petición de IndexedDB: dentro de una transacción de Dexie se envuelve en `Dexie.waitFor`, o se calcula antes de abrirla, porque si no la transacción se cierra antes de tiempo.
 
 Cada tabla nueva en Supabase lleva en su migración las políticas RLS contra `current_user_id()` y los `revoke`/`grant` explícitos (decisión 19), y su propio `supabase/tests/rls_<tabla>.test.sql`.
 
