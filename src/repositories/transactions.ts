@@ -1,0 +1,362 @@
+import { db } from "../lib/db";
+import { newId, now } from "../lib/id";
+import type { Transaction, TransactionItem } from "../types";
+
+/**
+ * One line of the breakdown as the user decides it. `id` is set when editing
+ * an item that already exists, so it keeps its identity across edits.
+ */
+export type ItemInput = Pick<
+    TransactionItem,
+    "name" | "typeId" | "currency" | "quantity" | "amount" | "exchangeRate"
+> & { id?: string };
+
+/**
+ * Everything about a manual transaction the user decides. The origin is not
+ * here: a transaction created by hand is manual, and the other origins are
+ * set by the flows that create them (RF5, RF7, RF9, RF10).
+ */
+export interface TransactionInput {
+    accountId: string | null;
+    name: string;
+    timestamp: string;
+    items: ItemInput[];
+}
+
+/** A transaction with its live items, which is how it is read and resolved (RF12). */
+export interface TransactionWithItems extends Transaction {
+    items: TransactionItem[];
+}
+
+/**
+ * The user's transactions that have not been deleted, each with its items,
+ * newest first. Within the same instant the last one registered goes first.
+ */
+export async function listTransactions(userId: string): Promise<TransactionWithItems[]> {
+    const transactions = await db.transactions.where("userId").equals(userId).toArray();
+    const items = await db.transactionItems.where("userId").equals(userId).toArray();
+
+    // Items grouped under their transaction, tombstones left out.
+    const itemsOf = new Map<string, TransactionItem[]>();
+    for (const item of items) {
+        if (item.deletedAt) continue;
+        itemsOf.set(item.transactionId, [...(itemsOf.get(item.transactionId) ?? []), item]);
+    }
+
+    return transactions
+        .filter((transaction) => !transaction.deletedAt)
+        .map((transaction) => ({ ...transaction, items: itemsOf.get(transaction.id) ?? [] }))
+        .sort(
+            (a, b) =>
+                b.timestamp.localeCompare(a.timestamp) || b.createdAt.localeCompare(a.createdAt),
+        );
+}
+
+/**
+ * Registers a manual transaction with its breakdown, as one write: the
+ * transaction and its items are a single unit (MODEL.md § Sincronización).
+ */
+export async function createTransaction(
+    userId: string,
+    input: TransactionInput,
+): Promise<TransactionWithItems> {
+    return db.transaction(
+        "rw",
+        [db.transactions, db.transactionItems, db.accounts, db.transactionTypes, db.users],
+        async () => {
+            await checkInput(userId, input, null);
+
+            const timestamp = now();
+            const transaction: Transaction = {
+                id: newId(),
+                userId,
+                accountId: input.accountId,
+                name: input.name.trim(),
+                timestamp: input.timestamp,
+                statementId: null,
+                paidDebtId: null,
+                scheduledOccurrenceId: null,
+                transferId: null,
+                createdAt: timestamp,
+                updatedAt: timestamp,
+                deletedAt: null,
+            };
+            const items = input.items.map((item) =>
+                toItem(transaction, item, timestamp, undefined),
+            );
+
+            await db.transactions.add(transaction);
+            await db.transactionItems.bulkAdd(items);
+            return { ...transaction, items };
+        },
+    );
+}
+
+/**
+ * Checks a transaction before writing it. `previous` is the stored version when
+ * editing: a deleted account or type it already used stays valid, so editing
+ * anything else does not fail because of it.
+ */
+async function checkInput(
+    userId: string,
+    input: TransactionInput,
+    previous: Pick<TransactionWithItems, "accountId" | "items"> | null,
+): Promise<void> {
+    if (input.name.trim() === "") throw new Error("Ponle un nombre a la transacción");
+    if (Number.isNaN(Date.parse(input.timestamp))) throw new Error("La fecha no es válida");
+
+    // At least one item (decision 2), all in the same currency (RF4).
+    if (input.items.length === 0) throw new Error("Una transacción tiene al menos un ítem");
+    if (new Set(input.items.map((item) => item.currency)).size > 1) {
+        throw new Error("Todos los ítems de una transacción van en la misma moneda");
+    }
+
+    // Each line on its own. The base currency converts at exactly 1.
+    const user = await db.users.get(userId);
+    if (!user) throw new Error("No existe el usuario");
+    for (const item of input.items) {
+        if (item.name.trim() === "") throw new Error("Ponle un nombre a cada ítem");
+        if (!Number.isInteger(item.quantity) || item.quantity < 1) {
+            throw new Error("La cantidad es un número entero mayor que cero");
+        }
+        if (!Number.isFinite(item.amount) || item.amount === 0) {
+            throw new Error("El monto de cada ítem tiene que ser distinto de cero");
+        }
+        if (!Number.isFinite(item.exchangeRate) || item.exchangeRate <= 0) {
+            throw new Error("El tipo de cambio tiene que ser mayor que cero");
+        }
+        if (item.currency === user.baseCurrency && item.exchangeRate !== 1) {
+            throw new Error(`En ${user.baseCurrency} el tipo de cambio es 1`);
+        }
+        if (item.id !== undefined && !previous?.items.some((old) => old.id === item.id)) {
+            throw new Error("El ítem no pertenece a esta transacción");
+        }
+    }
+
+    await checkAccount(userId, input.accountId, previous);
+    await checkTypes(userId, input.items, previous);
+}
+
+/**
+ * The account: an active one of the same user. No account is only valid on a
+ * transaction whose account was purged, and a deleted one only if the
+ * transaction already had it.
+ */
+async function checkAccount(
+    userId: string,
+    accountId: string | null,
+    previous: Pick<TransactionWithItems, "accountId" | "items"> | null,
+): Promise<void> {
+    if (accountId === null) {
+        if (previous?.accountId === null) return;
+        throw new Error("Elige una cuenta");
+    }
+
+    const account = await db.accounts.get(accountId);
+    if (account?.userId !== userId) throw new Error("La cuenta no existe");
+    if (account.deletedAt && accountId !== previous?.accountId) {
+        throw new Error("La cuenta está eliminada");
+    }
+}
+
+/**
+ * The types: active leaves of the same user. Items land on leaves only, since
+ * the month's totals add up leaves (MODEL.md § Reglas de cálculo) and an item
+ * on a parent would count nowhere. A type the transaction already used stays
+ * valid even if it was deleted since.
+ */
+async function checkTypes(
+    userId: string,
+    items: ItemInput[],
+    previous: Pick<TransactionWithItems, "accountId" | "items"> | null,
+): Promise<void> {
+    const kept = new Set(previous?.items.map((item) => item.typeId));
+    for (const typeId of new Set(items.map((item) => item.typeId))) {
+        const type = await db.transactionTypes.get(typeId);
+        if (type?.userId !== userId) throw new Error("La categoría no existe");
+        if (kept.has(typeId)) continue;
+
+        if (type.deletedAt) throw new Error(`${type.name} está eliminada`);
+        const children = await db.transactionTypes.where("parentId").equals(typeId).toArray();
+        if (children.some((child) => !child.deletedAt)) {
+            throw new Error(`Elige una subcategoría de ${type.name}`);
+        }
+    }
+}
+
+/**
+ * The stored item for a line of the input. `baseAmount` is frozen here, at the
+ * rate the user entered, so later rates never change a closed month.
+ */
+function toItem(
+    transaction: Transaction,
+    input: ItemInput,
+    timestamp: string,
+    existing: TransactionItem | undefined,
+): TransactionItem {
+    return {
+        id: existing?.id ?? newId(),
+        userId: transaction.userId,
+        transactionId: transaction.id,
+        typeId: input.typeId,
+        name: input.name.trim(),
+        currency: input.currency,
+        quantity: input.quantity,
+        amount: input.amount,
+        exchangeRate: input.exchangeRate,
+        baseAmount: input.amount * input.exchangeRate,
+        createdAt: existing?.createdAt ?? timestamp,
+        updatedAt: timestamp,
+        deletedAt: null,
+    };
+}
+
+/**
+ * Replaces what the user decides about a transaction, breakdown included.
+ * Items still present keep their id, dropped ones stay as tombstones for other
+ * devices (RF12), and the whole unit gets the same `updatedAt`.
+ */
+export async function updateTransaction(
+    id: string,
+    input: TransactionInput,
+): Promise<TransactionWithItems> {
+    return db.transaction(
+        "rw",
+        [db.transactions, db.transactionItems, db.accounts, db.transactionTypes, db.users],
+        async () => {
+            const { transaction: current, items: currentItems } = await requireTransaction(id);
+            await checkInput(current.userId, input, { ...current, items: currentItems });
+
+            const timestamp = now();
+            const updated: Transaction = {
+                ...current,
+                accountId: input.accountId,
+                name: input.name.trim(),
+                timestamp: input.timestamp,
+                updatedAt: timestamp,
+            };
+            const items = input.items.map((item) =>
+                toItem(
+                    updated,
+                    item,
+                    timestamp,
+                    currentItems.find((old) => old.id === item.id),
+                ),
+            );
+            const dropped = currentItems
+                .filter((old) => !items.some((item) => item.id === old.id))
+                .map((old) => ({ ...old, deletedAt: timestamp, updatedAt: timestamp }));
+
+            await db.transactions.put(updated);
+            await db.transactionItems.bulkPut([...items, ...dropped]);
+            return { ...updated, items };
+        },
+    );
+}
+
+/**
+ * Looks a live transaction up with its live items, failing when it does not
+ * exist or was deleted.
+ */
+async function requireTransaction(
+    id: string,
+): Promise<{ transaction: Transaction; items: TransactionItem[] }> {
+    const transaction = await db.transactions.get(id);
+    if (!transaction || transaction.deletedAt) throw new Error(`No existe la transacción ${id}`);
+
+    const items = await db.transactionItems.where("transactionId").equals(id).toArray();
+    return { transaction, items: items.filter((item) => !item.deletedAt) };
+}
+
+/**
+ * Deletes a transaction with its breakdown (RF4). Transactions have no logical
+ * deletion to undo: `deletedAt` is only the tombstone that carries the
+ * deletion to other devices (RF12). Debts born from its items join with RF9.
+ */
+export async function deleteTransaction(id: string): Promise<void> {
+    await db.transaction("rw", db.transactions, db.transactionItems, async () => {
+        const { transaction: current, items } = await requireTransaction(id);
+        const timestamp = now();
+
+        await db.transactions.put({
+            ...current,
+            deletedAt: timestamp,
+            updatedAt: timestamp,
+        });
+        await db.transactionItems.bulkPut(
+            items.map((item) => ({ ...item, deletedAt: timestamp, updatedAt: timestamp })),
+        );
+    });
+}
+
+/**
+ * How many live transactions have an item of any of these types. It is what
+ * purging a type reassigns, and what changing its kind reclassifies.
+ */
+export async function countTransactionsOfTypes(typeIds: string[]): Promise<number> {
+    const items = await db.transactionItems.where("typeId").anyOf(typeIds).toArray();
+    const transactionIds = new Set(
+        items.filter((item) => !item.deletedAt).map((item) => item.transactionId),
+    );
+    const transactions = await db.transactions.bulkGet([...transactionIds]);
+    return transactions.filter((transaction) => transaction && !transaction.deletedAt).length;
+}
+
+/**
+ * Whether a type has live items of its own.
+ */
+export async function hasOwnItems(typeId: string): Promise<boolean> {
+    const items = await db.transactionItems.where("typeId").equals(typeId).toArray();
+    return items.some((item) => !item.deletedAt);
+}
+
+/**
+ * Moves every item of a type to another one: to the wildcard when the type is
+ * purged, or to a leaf's first child when it gets one (decisions 13 and 31).
+ * Tombstones move too, so nothing is left pointing at a purged type. Runs
+ * inside the caller's transaction.
+ *
+ * Each transaction touched is stamped as edited, since the transaction and its
+ * items are resolved as one unit (RF12).
+ */
+export async function retypeItems(
+    fromTypeId: string,
+    toTypeId: string,
+    timestamp: string,
+): Promise<void> {
+    const items = await db.transactionItems.where("typeId").equals(fromTypeId).toArray();
+    await db.transactionItems.bulkPut(
+        items.map((item) => ({ ...item, typeId: toTypeId, updatedAt: timestamp })),
+    );
+    await touchTransactions(new Set(items.map((item) => item.transactionId)), timestamp);
+}
+
+/**
+ * Stamps transactions as edited, so the unit they form with their items wins
+ * over an older version on another device. Runs inside the caller's
+ * transaction.
+ */
+async function touchTransactions(ids: Set<string>, timestamp: string): Promise<void> {
+    const transactions = await db.transactions.bulkGet([...ids]);
+    await db.transactions.bulkPut(
+        transactions
+            .filter((transaction) => transaction !== undefined)
+            .map((transaction) => ({ ...transaction, updatedAt: timestamp })),
+    );
+}
+
+/**
+ * Leaves the transactions of a purged account without one, keeping them and
+ * their place in every budget (MODEL.md § Borrado lógico y purgado). Runs
+ * inside the caller's transaction.
+ */
+export async function detachAccount(accountId: string, timestamp: string): Promise<void> {
+    const transactions = await db.transactions.where("accountId").equals(accountId).toArray();
+    await db.transactions.bulkPut(
+        transactions.map((transaction) => ({
+            ...transaction,
+            accountId: null,
+            updatedAt: timestamp,
+        })),
+    );
+}

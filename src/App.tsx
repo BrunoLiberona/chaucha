@@ -10,7 +10,9 @@ import Onboarding from "./routes/Onboarding";
 import ResetPassword from "./routes/ResetPassword";
 import Settings from "./routes/Settings";
 import SignIn from "./routes/SignIn";
+import TransactionEditor from "./routes/TransactionEditor";
 import TransactionTypeEditor from "./routes/TransactionTypeEditor";
+import Transactions from "./routes/Transactions";
 import TransactionTypes from "./routes/TransactionTypes";
 import { useSession } from "./stores/session";
 
@@ -163,6 +165,30 @@ function App(): JSX.Element {
                     element={
                         <RequireUser>
                             <TransactionTypeEditor />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/movimientos"
+                    element={
+                        <RequireUser>
+                            <Transactions />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/movimientos/nueva"
+                    element={
+                        <RequireUser>
+                            <TransactionEditor />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/movimientos/:id"
+                    element={
+                        <RequireUser>
+                            <TransactionEditor />
                         </RequireUser>
                     }
                 />

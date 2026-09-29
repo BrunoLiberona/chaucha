@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import {
+    dayToTimestamp,
+    timestampToDay,
+    transactionOrigin,
+    transactionTotal,
+} from "./transactions";
+
+/**
+ * The derived parts of a transaction: its origin, the day it falls on where
+ * the user lives, and its amount.
+ */
+
+describe("transactionOrigin", () => {
+    const none = { paidDebtId: null, scheduledOccurrenceId: null, transferId: null };
+
+    it("reads a transaction with no references as manual", () => {
+        expect(transactionOrigin(none)).toBe("MANUAL");
+    });
+
+    it("reads the origin from whichever reference is set", () => {
+        expect(transactionOrigin({ ...none, paidDebtId: "debt-1" })).toBe("DEBT_PAYMENT");
+        expect(transactionOrigin({ ...none, scheduledOccurrenceId: "occ-1" })).toBe("SCHEDULED");
+        expect(transactionOrigin({ ...none, transferId: "transfer-1" })).toBe("TRANSFER");
+    });
+
+    it("refuses a transaction with two origins, since RF4 allows at most one", () => {
+        expect(() =>
+            transactionOrigin({ ...none, paidDebtId: "debt-1", transferId: "transfer-1" }),
+        ).toThrow(/máximo un origen/);
+    });
+});
+
+describe("dayToTimestamp", () => {
+    it("stores noon of the day in the user's zone", () => {
+        // Santiago is UTC-3 in summer time.
+        expect(dayToTimestamp("2026-12-24", "America/Santiago")).toBe("2026-12-24T15:00:00.000Z");
+    });
+
+    it("stays on the same day in zones far from UTC, where midnight would not", () => {
+        expect(
+            timestampToDay(
+                dayToTimestamp("2026-03-01", "Pacific/Kiritimati"),
+                "Pacific/Kiritimati",
+            ),
+        ).toBe("2026-03-01");
+        expect(
+            timestampToDay(dayToTimestamp("2026-03-01", "Pacific/Pago_Pago"), "Pacific/Pago_Pago"),
+        ).toBe("2026-03-01");
+    });
+
+    it("keeps the day on the day the clocks change", () => {
+        // Chile moves to summer time on the first Saturday night of September.
+        const timestamp = dayToTimestamp("2026-09-06", "America/Santiago");
+
+        expect(timestampToDay(timestamp, "America/Santiago")).toBe("2026-09-06");
+    });
+});
+
+describe("timestampToDay", () => {
+    it("reads the day in the user's zone, not in UTC", () => {
+        // 01:30 UTC on the 1st is still the evening of the 30th in Santiago,
+        // which decides which month the transaction counts in.
+        expect(timestampToDay("2026-10-01T01:30:00.000Z", "America/Santiago")).toBe("2026-09-30");
+    });
+});
+
+describe("transactionTotal", () => {
+    it("adds the signed items, so a refund line lowers what was spent", () => {
+        expect(transactionTotal([{ amount: -15000 }, { amount: -4990 }, { amount: 2000 }])).toBe(
+            -17990,
+        );
+    });
+});

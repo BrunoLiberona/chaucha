@@ -1,0 +1,414 @@
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import TransactionEditor from "./TransactionEditor";
+import type { TransactionWithItems } from "../repositories/transactions";
+import { useAccounts } from "../stores/accounts";
+import { useSession } from "../stores/session";
+import { useTransactions } from "../stores/transactions";
+import { useTransactionTypes } from "../stores/transactionTypes";
+import type { Account, TransactionType, User } from "../types";
+
+/**
+ * RF4 in the form: a simple transaction hides its single item, a breakdown
+ * shows every line, amounts reach the store signed by the direction, and the
+ * pickers offer only what an item can take.
+ */
+
+const initialTransactions = useTransactions.getState();
+const initialAccounts = useAccounts.getState();
+const initialTypes = useTransactionTypes.getState();
+const initialSession = useSession.getState();
+
+const stamps = {
+    createdAt: "2026-09-27T12:00:00.000Z",
+    updatedAt: "2026-09-27T12:00:00.000Z",
+    deletedAt: null,
+};
+
+const user: User = {
+    ...stamps,
+    id: "user-1",
+    name: "Bruno",
+    baseCurrency: "CLP",
+    timezone: "America/Santiago",
+    uid: null,
+    email: null,
+};
+
+/**
+ * An account with every entity field filled in.
+ */
+function anAccount(id: string, name: string, overrides: Partial<Account> = {}): Account {
+    return {
+        ...stamps,
+        id,
+        name,
+        userId: "user-1",
+        institution: "BancoEstado",
+        type: "SIGHT",
+        currency: "CLP",
+        initialBalance: 0,
+        creditLimit: null,
+        statementClosingDay: null,
+        paymentDueDay: null,
+        paymentAccountId: null,
+        ...overrides,
+    };
+}
+
+/**
+ * A type with every entity field filled in.
+ */
+function aType(
+    id: string,
+    name: string,
+    overrides: Partial<TransactionType> = {},
+): TransactionType {
+    return {
+        ...stamps,
+        id,
+        name,
+        userId: "user-1",
+        parentId: null,
+        icon: "🧾",
+        color: "#64748b",
+        kind: "EXPENSE",
+        isSystem: false,
+        ...overrides,
+    };
+}
+
+const rut = anAccount("rut", "Cuenta RUT");
+const dollars = anAccount("dollars", "Dólares", { currency: "USD" });
+const closed = anAccount("closed", "Cerrada", { deletedAt: "2026-09-28T12:00:00.000Z" });
+
+const mercaderia = aType("mercaderia", "Mercadería");
+const supermercado = aType("super", "Supermercado", { parentId: "mercaderia" });
+const feria = aType("feria", "Feria", { parentId: "mercaderia" });
+const casa = aType("casa", "Casa");
+const casaOtros = aType("casa-otros", "Otros", { parentId: "casa" });
+const sueldo = aType("sueldo", "Sueldo", { kind: "INCOME" });
+const kiosco = aType("kiosco", "Kiosco", { deletedAt: "2026-09-28T12:00:00.000Z" });
+
+/**
+ * A stored transaction on the Cuenta RUT, with the given lines.
+ */
+function aTransaction(
+    id: string,
+    name: string,
+    lines: [string, string, number, number][],
+    overrides: Partial<TransactionWithItems> = {},
+): TransactionWithItems {
+    return {
+        ...stamps,
+        id,
+        name,
+        userId: "user-1",
+        accountId: "rut",
+        timestamp: "2026-09-20T15:00:00.000Z",
+        statementId: null,
+        paidDebtId: null,
+        scheduledOccurrenceId: null,
+        transferId: null,
+        items: lines.map(([itemName, typeId, quantity, amount], index) => ({
+            ...stamps,
+            id: `${id}-${String(index)}`,
+            userId: "user-1",
+            transactionId: id,
+            typeId,
+            name: itemName,
+            currency: "CLP",
+            quantity,
+            amount,
+            exchangeRate: 1,
+            baseAmount: amount,
+        })),
+        ...overrides,
+    };
+}
+
+const lider = aTransaction("lider", "Líder", [["Líder", "super", 1, -25990]]);
+const compra = aTransaction("compra", "Compra grande", [
+    ["Abarrotes", "super", 3, -18000],
+    ["Fruta", "feria", 1, -6000],
+]);
+const cafe = aTransaction("cafe", "Café", [["Café", "kiosco", 1, -2500]], { accountId: "closed" });
+
+let actions: Record<string, Mock>;
+
+beforeEach(() => {
+    // 23:00 of the 28th in Santiago, already the 29th in UTC.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-09-29T02:00:00.000Z"));
+
+    actions = {
+        create: vi.fn().mockResolvedValue(undefined),
+        update: vi.fn().mockResolvedValue(undefined),
+        remove: vi.fn().mockResolvedValue(undefined),
+    };
+
+    useSession.setState(initialSession, true);
+    useSession.setState({ status: "ready", user });
+    useTransactions.setState(initialTransactions, true);
+    useTransactions.setState({
+        status: "ready",
+        transactions: [lider, compra, cafe],
+        load: vi.fn().mockResolvedValue(undefined),
+        ...actions,
+    });
+    useAccounts.setState(initialAccounts, true);
+    useAccounts.setState({
+        status: "ready",
+        accounts: [rut, dollars, closed],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+    useTransactionTypes.setState(initialTypes, true);
+    useTransactionTypes.setState({
+        status: "ready",
+        types: [mercaderia, supermercado, feria, casa, casaOtros, sueldo, kiosco],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+});
+
+afterEach(() => {
+    vi.useRealTimers();
+});
+
+/**
+ * Renders the editor at a path, with the list as the place it returns to.
+ */
+function renderAt(path: string): void {
+    render(
+        <MemoryRouter initialEntries={[path]}>
+            <Routes>
+                <Route path="/movimientos" element={<p>Lista de movimientos</p>} />
+                <Route path="/movimientos/nueva" element={<TransactionEditor />} />
+                <Route path="/movimientos/:id" element={<TransactionEditor />} />
+            </Routes>
+        </MemoryRouter>,
+    );
+}
+
+describe("a new transaction", () => {
+    it("starts today where the user lives, on the first active account, as money going out", () => {
+        renderAt("/movimientos/nueva");
+
+        expect(screen.getByLabelText("Fecha")).toHaveValue("2026-09-28");
+        expect(screen.getByLabelText("Cuenta")).toHaveValue("rut");
+        expect(screen.getByRole("radio", { name: "Sale de la cuenta" })).toBeChecked();
+        expect(screen.queryByLabelText("Nombre del ítem")).not.toBeInTheDocument();
+    });
+
+    it("offers active leaves only, subcategories named with their parent", () => {
+        renderAt("/movimientos/nueva");
+
+        const options = within(screen.getByLabelText("Categoría"))
+            .getAllByRole("option")
+            .map((option) => option.textContent);
+        expect(options).toContain("🧾 Casa › Otros");
+        expect(options).toContain("🧾 Mercadería › Supermercado");
+        expect(options).not.toContain("🧾 Mercadería");
+        expect(options.some((text) => text.includes("Kiosco"))).toBe(false);
+    });
+
+    it("offers active accounts only", () => {
+        renderAt("/movimientos/nueva");
+
+        const options = within(screen.getByLabelText("Cuenta"))
+            .getAllByRole("option")
+            .map((option) => option.textContent);
+        expect(options).toEqual(["Cuenta RUT", "Dólares"]);
+    });
+
+    it("hands the store a single item named after it, signed as money going out", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        await events.type(screen.getByLabelText("Nombre"), "Líder");
+        await events.selectOptions(screen.getByLabelText("Categoría"), "super");
+        await events.type(screen.getByLabelText("Monto (CLP)"), "25990");
+        await events.click(screen.getByRole("button", { name: "Registrar transacción" }));
+
+        expect(actions.create).toHaveBeenCalledWith({
+            name: "Líder",
+            day: "2026-09-28",
+            accountId: "rut",
+            // Noon of the 28th in Santiago.
+            timestamp: "2026-09-28T15:00:00.000Z",
+            items: [
+                {
+                    id: undefined,
+                    name: "Líder",
+                    typeId: "super",
+                    currency: "CLP",
+                    quantity: 1,
+                    amount: -25990,
+                    exchangeRate: 1,
+                },
+            ],
+        });
+        expect(await screen.findByText("Lista de movimientos")).toBeInTheDocument();
+    });
+
+    it("turns to money coming in when an income category is chosen", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        await events.selectOptions(screen.getByLabelText("Categoría"), "sueldo");
+
+        expect(screen.getByRole("radio", { name: "Entra a la cuenta" })).toBeChecked();
+    });
+
+    it("splits into items on request, adding up their total", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        await events.type(screen.getByLabelText("Nombre"), "Compra grande");
+        await events.selectOptions(screen.getByLabelText("Categoría"), "super");
+        await events.type(screen.getByLabelText("Monto (CLP)"), "18000");
+        await events.click(screen.getByRole("button", { name: "Dividir en ítems" }));
+
+        // The single line becomes the first item, named after the transaction.
+        const first = screen.getByRole("group", { name: "Ítem 1" });
+        expect(within(first).getByLabelText("Nombre del ítem")).toHaveValue("Compra grande");
+
+        await events.click(screen.getByRole("button", { name: "Agregar ítem" }));
+        const second = screen.getByRole("group", { name: "Ítem 2" });
+        await events.type(within(second).getByLabelText("Nombre del ítem"), "Fruta");
+        await events.selectOptions(within(second).getByLabelText("Categoría"), "feria");
+        await events.clear(within(second).getByLabelText("Cantidad"));
+        await events.type(within(second).getByLabelText("Cantidad"), "2");
+        await events.type(within(second).getByLabelText("Monto (CLP)"), "6000");
+
+        expect(screen.getByText(/Total/)).toHaveTextContent("$24.000");
+
+        await events.click(screen.getByRole("button", { name: "Registrar transacción" }));
+        const [input] = actions.create.mock.calls[0] as [{ items: unknown[] }];
+        expect(input.items).toEqual([
+            expect.objectContaining({ name: "Compra grande", typeId: "super", amount: -18000 }),
+            expect.objectContaining({ name: "Fruta", typeId: "feria", quantity: 2, amount: -6000 }),
+        ]);
+    });
+
+    it("asks for the rate on an account in another currency", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        expect(screen.queryByLabelText(/Tipo de cambio/)).not.toBeInTheDocument();
+        await events.type(screen.getByLabelText("Nombre"), "Amazon");
+        await events.selectOptions(screen.getByLabelText("Cuenta"), "dollars");
+        await events.selectOptions(screen.getByLabelText("Categoría"), "casa-otros");
+        await events.type(screen.getByLabelText("Monto (USD)"), "12,50");
+        await events.type(screen.getByLabelText(/Tipo de cambio/), "950");
+        await events.click(screen.getByRole("button", { name: "Registrar transacción" }));
+
+        expect(actions.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                accountId: "dollars",
+                items: [
+                    expect.objectContaining({ currency: "USD", amount: -12.5, exchangeRate: 950 }),
+                ],
+            }),
+        );
+    });
+
+    it("shows what is wrong on the field instead of saving", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        await events.click(screen.getByRole("button", { name: "Registrar transacción" }));
+
+        expect(screen.getByText("Ponle un nombre a la transacción")).toBeInTheDocument();
+        expect(screen.getByText("Elige una categoría")).toBeInTheDocument();
+        expect(actions.create).not.toHaveBeenCalled();
+    });
+
+    it("shows what the store refuses and stays on the form", async () => {
+        actions.create.mockRejectedValue(new Error("La cuenta está eliminada"));
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        await events.type(screen.getByLabelText("Nombre"), "Líder");
+        await events.selectOptions(screen.getByLabelText("Categoría"), "super");
+        await events.type(screen.getByLabelText("Monto (CLP)"), "1000");
+        await events.click(screen.getByRole("button", { name: "Registrar transacción" }));
+
+        expect(await screen.findByText("La cuenta está eliminada")).toBeInTheDocument();
+    });
+
+    it("sends whoever has no account to create one first", () => {
+        useAccounts.setState({ accounts: [closed] });
+        renderAt("/movimientos/nueva");
+
+        expect(screen.getByRole("link", { name: "Crear una cuenta" })).toBeInTheDocument();
+        expect(screen.queryByLabelText("Nombre")).not.toBeInTheDocument();
+    });
+});
+
+describe("an existing transaction", () => {
+    it("starts from what is stored, the amount shown without its sign", () => {
+        renderAt("/movimientos/lider");
+
+        expect(screen.getByLabelText("Nombre")).toHaveValue("Líder");
+        expect(screen.getByLabelText("Fecha")).toHaveValue("2026-09-20");
+        expect(screen.getByLabelText("Categoría")).toHaveValue("super");
+        expect(screen.getByLabelText("Monto (CLP)")).toHaveValue("25.990");
+        expect(screen.getByRole("radio", { name: "Sale de la cuenta" })).toBeChecked();
+    });
+
+    it("shows a breakdown as such", () => {
+        renderAt("/movimientos/compra");
+
+        expect(screen.getByRole("group", { name: "Ítem 1" })).toBeInTheDocument();
+        expect(screen.getByRole("group", { name: "Ítem 2" })).toBeInTheDocument();
+        expect(screen.getByText(/Total/)).toHaveTextContent("$24.000");
+    });
+
+    it("keeps the stored instant when the day does not change", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/lider");
+
+        await events.clear(screen.getByLabelText("Nombre"));
+        await events.type(screen.getByLabelText("Nombre"), "Líder Express");
+        await events.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+        expect(actions.update).toHaveBeenCalledWith(
+            "lider",
+            expect.objectContaining({
+                name: "Líder Express",
+                timestamp: "2026-09-20T15:00:00.000Z",
+                items: [expect.objectContaining({ id: "lider-0", name: "Líder Express" })],
+            }),
+        );
+    });
+
+    it("keeps offering a deleted account and category the transaction already had", () => {
+        renderAt("/movimientos/cafe");
+
+        expect(screen.getByLabelText("Cuenta")).toHaveValue("closed");
+        expect(screen.getByRole("option", { name: "Cerrada (eliminada)" })).toBeInTheDocument();
+        expect(screen.getByLabelText("Categoría")).toHaveValue("kiosco");
+        expect(screen.getByRole("option", { name: "🧾 Kiosco (eliminada)" })).toBeInTheDocument();
+    });
+
+    it("asks before deleting, since it cannot be undone", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/lider");
+
+        await events.click(screen.getByRole("button", { name: "Eliminar transacción" }));
+        expect(actions.remove).not.toHaveBeenCalled();
+        expect(screen.getByText(/No se puede deshacer/)).toBeInTheDocument();
+
+        await events.click(screen.getByRole("button", { name: "Eliminar" }));
+        expect(actions.remove).toHaveBeenCalledWith("lider");
+        expect(await screen.findByText("Lista de movimientos")).toBeInTheDocument();
+    });
+
+    it("tells when it does not exist or was deleted", () => {
+        renderAt("/movimientos/nada");
+
+        expect(screen.getByText(/no existe o fue eliminada/)).toBeInTheDocument();
+    });
+});

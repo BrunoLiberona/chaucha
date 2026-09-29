@@ -137,6 +137,20 @@ function TypeForm({
     // Changing the kind reclassifies every transaction of the type, past ones too.
     const reclassifies = type !== undefined && kind !== type.kind;
 
+    // How many that is, counted once: nothing else on this screen adds any.
+    const countReclassified = useTransactionTypes((s) => s.countReclassified);
+    const [reclassified, setReclassified] = useState<number | null>(null);
+    useEffect(() => {
+        if (!type) return;
+        let current = true;
+        void countReclassified(type.id).then((count) => {
+            if (current) setReclassified(count);
+        });
+        return () => {
+            current = false;
+        };
+    }, [type, countReclassified]);
+
     /**
      * Stores the type and goes back to the list.
      */
@@ -258,8 +272,13 @@ function TypeForm({
 
                 {reclassifies && (
                     <Alert tone="info">
-                        Cambiar la naturaleza reclasifica todas las transacciones de{" "}
-                        <strong>{type.name}</strong>
+                        Cambiar la naturaleza reclasifica{" "}
+                        {reclassified === null
+                            ? "todas las transacciones"
+                            : reclassified === 1
+                              ? "1 transacción"
+                              : `${String(reclassified)} transacciones`}{" "}
+                        de <strong>{type.name}</strong>
                         {subtypes.length > 0 && " y de sus subcategorías"}, también las de meses
                         pasados: las cifras de esos meses van a cambiar.
                     </Alert>

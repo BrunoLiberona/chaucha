@@ -1,0 +1,224 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import Transactions from "./Transactions";
+import type { TransactionWithItems } from "../repositories/transactions";
+import { useAccounts } from "../stores/accounts";
+import { useSession } from "../stores/session";
+import { useTransactions } from "../stores/transactions";
+import { useTransactionTypes } from "../stores/transactionTypes";
+import type { Account, TransactionType, User } from "../types";
+
+/**
+ * RF4 in the list: transactions grouped by the user's day, each naming its
+ * account and category even after they were deleted (RF2, RF3).
+ */
+
+const initialTransactions = useTransactions.getState();
+const initialAccounts = useAccounts.getState();
+const initialTypes = useTransactionTypes.getState();
+const initialSession = useSession.getState();
+
+const stamps = {
+    createdAt: "2026-09-27T12:00:00.000Z",
+    updatedAt: "2026-09-27T12:00:00.000Z",
+    deletedAt: null,
+};
+
+const user: User = {
+    ...stamps,
+    id: "user-1",
+    name: "Bruno",
+    baseCurrency: "CLP",
+    timezone: "America/Santiago",
+    uid: null,
+    email: null,
+};
+
+/**
+ * An account with every entity field filled in.
+ */
+function anAccount(id: string, name: string, deletedAt: string | null = null): Account {
+    return {
+        ...stamps,
+        id,
+        name,
+        deletedAt,
+        userId: "user-1",
+        institution: "BancoEstado",
+        type: "SIGHT",
+        currency: "CLP",
+        initialBalance: 0,
+        creditLimit: null,
+        statementClosingDay: null,
+        paymentDueDay: null,
+        paymentAccountId: null,
+    };
+}
+
+/**
+ * A type with every entity field filled in.
+ */
+function aType(
+    id: string,
+    name: string,
+    overrides: Partial<TransactionType> = {},
+): TransactionType {
+    return {
+        ...stamps,
+        id,
+        name,
+        userId: "user-1",
+        parentId: null,
+        icon: "🧾",
+        color: "#64748b",
+        kind: "EXPENSE",
+        isSystem: false,
+        ...overrides,
+    };
+}
+
+/**
+ * A stored transaction with one CLP line per type given.
+ */
+function aTransaction(
+    id: string,
+    name: string,
+    accountId: string | null,
+    timestamp: string,
+    lines: [string, number][],
+): TransactionWithItems {
+    return {
+        ...stamps,
+        id,
+        name,
+        userId: "user-1",
+        accountId,
+        timestamp,
+        statementId: null,
+        paidDebtId: null,
+        scheduledOccurrenceId: null,
+        transferId: null,
+        items: lines.map(([typeId, amount], index) => ({
+            ...stamps,
+            id: `${id}-${String(index)}`,
+            userId: "user-1",
+            transactionId: id,
+            typeId,
+            name,
+            currency: "CLP",
+            quantity: 1,
+            amount,
+            exchangeRate: 1,
+            baseAmount: amount,
+        })),
+    };
+}
+
+beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-09-29T15:00:00.000Z"));
+
+    useSession.setState(initialSession, true);
+    useSession.setState({ status: "ready", user });
+    useAccounts.setState(initialAccounts, true);
+    useAccounts.setState({
+        status: "ready",
+        accounts: [
+            anAccount("rut", "Cuenta RUT"),
+            anAccount("old", "Antigua", "2026-09-28T12:00:00.000Z"),
+        ],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+    useTransactionTypes.setState(initialTypes, true);
+    useTransactionTypes.setState({
+        status: "ready",
+        types: [
+            aType("casa", "Casa", { icon: "🏠" }),
+            aType("casa-otros", "Otros", { parentId: "casa", icon: "📦" }),
+            aType("sueldo", "Sueldo", { kind: "INCOME", icon: "💼" }),
+            aType("kiosco", "Kiosco", { deletedAt: "2026-09-28T12:00:00.000Z" }),
+        ],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+    useTransactions.setState(initialTransactions, true);
+    useTransactions.setState({
+        status: "ready",
+        transactions: [
+            aTransaction("sueldo", "Sueldo", "rut", "2026-09-29T15:00:00.000Z", [
+                ["sueldo", 1500000],
+            ]),
+            // 01:30 UTC of the 29th is still the 28th in Santiago.
+            aTransaction("gas", "Gas", "old", "2026-09-29T01:30:00.000Z", [["casa-otros", -32000]]),
+            aTransaction("cafe", "Café", null, "2026-09-28T15:00:00.000Z", [["kiosco", -2500]]),
+            aTransaction("mix", "Ferretería", "rut", "2026-09-28T14:00:00.000Z", [
+                ["casa-otros", -5000],
+                ["kiosco", -1000],
+            ]),
+        ],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+});
+
+afterEach(() => {
+    vi.useRealTimers();
+});
+
+/**
+ * Renders the list inside a router, which its links need.
+ */
+function renderList(): void {
+    render(
+        <MemoryRouter>
+            <Transactions />
+        </MemoryRouter>,
+    );
+}
+
+describe("the list", () => {
+    it("groups transactions by the day they fall on where the user lives", () => {
+        renderList();
+
+        const today = screen.getByRole("region", { name: "martes 29 de septiembre" });
+        const yesterday = screen.getByRole("region", { name: "lunes 28 de septiembre" });
+        expect(
+            within(today)
+                .getAllByRole("link")
+                .map((link) => link.getAttribute("href")),
+        ).toEqual(["/movimientos/sueldo"]);
+        expect(within(yesterday).getAllByRole("link")).toHaveLength(3);
+    });
+
+    it("names a subcategory with its parent, and a deleted account as such", () => {
+        renderList();
+
+        const gas = screen.getByRole("link", { name: /Gas/ });
+        expect(gas).toHaveTextContent("Antigua (eliminada) · Casa › Otros");
+        expect(gas).toHaveTextContent("-$32.000");
+    });
+
+    it("keeps showing a deleted category, and no account once it was purged", () => {
+        renderList();
+
+        expect(screen.getByRole("link", { name: /Café/ })).toHaveTextContent(
+            "Sin cuenta · Kiosco (eliminada)",
+        );
+    });
+
+    it("marks money coming in, and counts the categories of a breakdown", () => {
+        renderList();
+
+        expect(screen.getByRole("link", { name: /Sueldo/ })).toHaveTextContent("+$1.500.000");
+        expect(screen.getByRole("link", { name: /Ferretería/ })).toHaveTextContent(
+            "Cuenta RUT · 2 categorías",
+        );
+        expect(screen.getByRole("link", { name: /Ferretería/ })).toHaveTextContent("-$6.000");
+    });
+
+    it("says so when there are none yet", () => {
+        useTransactions.setState({ transactions: [] });
+        renderList();
+
+        expect(screen.getByText("Todavía no registras transacciones.")).toBeInTheDocument();
+    });
+});

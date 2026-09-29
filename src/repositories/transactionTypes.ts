@@ -3,6 +3,7 @@ import { derivedId, newId, now } from "../lib/id";
 import { DEFAULT_TYPES } from "../lib/transactionTypes";
 import type { TransactionType } from "../types";
 import { hasOwnBudget, moveBudgets, purgeBudgets } from "./budgets";
+import { countTransactionsOfTypes, hasOwnItems, retypeItems } from "./transactions";
 
 /**
  * Everything about a type the user decides; the rest is bookkeeping.
@@ -101,17 +102,22 @@ export async function createType(
         deletedAt: null,
     };
 
-    await db.transaction("rw", db.transactionTypes, db.budgetRules, db.budgets, async () => {
-        const handover = await checkParent(type, null);
-        await db.transactionTypes.add(type);
-        if (handover) await moveBudgets(handover, type.id);
-    });
+    await db.transaction(
+        "rw",
+        [db.transactionTypes, db.budgetRules, db.budgets, db.transactions, db.transactionItems],
+        async () => {
+            const handover = await checkParent(type, null);
+            await db.transactionTypes.add(type);
+            if (handover) await handOver(handover, type.id, timestamp);
+        },
+    );
     return type;
 }
 
 /**
  * Checks where a type is going to hang, and tells whether its new parent is a
- * leaf whose budget has to be handed over to it (returning the parent's id).
+ * leaf getting its first child, whose budget and items have to be handed over
+ * to it (returning the parent's id).
  *
  * The tree is one level deep, a child has its parent's kind, and wildcards
  * stay out of it: a wildcard with children would stop being a leaf, and the
@@ -143,19 +149,31 @@ async function checkParent(
         throw new Error("Un tipo con subcategorías no puede ser subcategoría de otro");
     }
 
-    // Staying under the same parent changes nothing about budgets.
+    // Staying under the same parent changes nothing about budgets or items.
     if (type.parentId === previousParentId) return null;
 
-    // A leaf that gets its first child hands its own budget over to it, so no
-    // month changes its total. If both have one, choosing is the user's call.
+    // A leaf that gets its first child hands its own budget and items over to
+    // it, so no month changes its total. If both have a budget, choosing is the
+    // user's call.
     const siblings = await activeChildren(parent.id);
-    if (siblings.length > 0 || !(await hasOwnBudget(parent.id))) return null;
-    if (await hasOwnBudget(type.id)) {
+    if (siblings.length > 0) return null;
+    if ((await hasOwnBudget(parent.id)) && (await hasOwnBudget(type.id))) {
         throw new Error(
             `${parent.name} y ${type.name} tienen presupuesto propio. Quita uno de los dos antes de anidarlos.`,
         );
     }
     return parent.id;
+}
+
+/**
+ * Hands a leaf's budget and items over to its first child (decisions 27 and
+ * 31): the leaf becomes a parent, whose figures are the sum of its children's,
+ * and anything left on it would count in no leaf. Runs inside the caller's
+ * transaction.
+ */
+async function handOver(parentId: string, childId: string, timestamp: string): Promise<void> {
+    await moveBudgets(parentId, childId);
+    await retypeItems(parentId, childId, timestamp);
 }
 
 /**
@@ -178,7 +196,14 @@ export async function updateType(
     id: string,
     input: TransactionTypeInput,
 ): Promise<TransactionType> {
-    return db.transaction("rw", db.transactionTypes, db.budgetRules, db.budgets, async () => {
+    const tables = [
+        db.transactionTypes,
+        db.budgetRules,
+        db.budgets,
+        db.transactions,
+        db.transactionItems,
+    ];
+    return db.transaction("rw", tables, async () => {
         const current = await requireType(id);
         if (current.deletedAt) throw new Error("El tipo está eliminado: restáuralo para editarlo");
         if (current.isSystem && input.kind !== current.kind) {
@@ -211,9 +236,19 @@ export async function updateType(
         }
 
         await db.transactionTypes.put(updated);
-        if (handover) await moveBudgets(handover, id);
+        if (handover) await handOver(handover, id, timestamp);
         return updated;
     });
+}
+
+/**
+ * How many transactions changing a type's kind reclassifies: those of the type
+ * and of its children, deleted ones included, since the kind cascades to all
+ * of them (decision 24).
+ */
+export async function countReclassified(id: string): Promise<number> {
+    const children = await db.transactionTypes.where("parentId").equals(id).toArray();
+    return countTransactionsOfTypes([id, ...children.map((child) => child.id)]);
 }
 
 /**
@@ -261,17 +296,19 @@ async function promoteChildren(parentId: string, timestamp: string): Promise<voi
 
 /**
  * Undoes a logical deletion. A child goes back under its parent, unless the
- * parent got a budget of its own meanwhile: it would stop being a leaf with a
- * budget, which only leaves can have, so the child comes back as a root.
+ * parent got a budget or items of its own meanwhile: only a leaf can have
+ * them, so the child comes back as a root.
  */
 export async function restoreType(id: string): Promise<TransactionType> {
-    return db.transaction("rw", db.transactionTypes, db.budgetRules, db.budgets, async () => {
+    const tables = [db.transactionTypes, db.budgetRules, db.budgets, db.transactionItems];
+    return db.transaction("rw", tables, async () => {
         const current = await requireType(id);
 
         let parentId = current.parentId;
         if (parentId !== null) {
             const siblings = await activeChildren(parentId);
-            if (siblings.length === 0 && (await hasOwnBudget(parentId))) parentId = null;
+            const ownData = (await hasOwnBudget(parentId)) || (await hasOwnItems(parentId));
+            if (siblings.length === 0 && ownData) parentId = null;
         }
 
         const restored: TransactionType = {
@@ -286,13 +323,17 @@ export async function restoreType(id: string): Promise<TransactionType> {
 }
 
 /**
- * What purging a deleted type will reassign, and where to. Transactions, debts
- * and recurrences arrive with RF4, RF9 and RF7; until then there is nothing to
- * count, but the wildcard is already the real one.
+ * What purging a deleted type will reassign, and where to. Debts and
+ * recurrences arrive with RF9 and RF7; until then there are none to count.
  */
 export async function purgePreview(id: string): Promise<PurgePreview> {
     const type = await requireType(id);
-    return { wildcard: await wildcardFor(type), transactions: 0, debts: 0, recurring: 0 };
+    return {
+        wildcard: await wildcardFor(type),
+        transactions: await countTransactionsOfTypes([id]),
+        debts: 0,
+        recurring: 0,
+    };
 }
 
 /**
@@ -308,22 +349,30 @@ async function wildcardFor(type: TransactionType): Promise<TransactionType> {
 
 /**
  * Physical deletion of a type already deleted logically. Its budgets are
- * deleted with it, and its references go to the wildcard of its kind: today
- * there are none, since items, debts and recurrences arrive with RF4, RF9 and
- * RF7.
+ * deleted with it, and its items go to the wildcard of its kind (decision 13).
+ * Debts and recurrences join with RF9 and RF7.
  *
  * Requiring the logical deletion first is what makes it a two-step decision,
  * since this one cannot be undone.
  */
 export async function purgeType(id: string): Promise<void> {
-    await db.transaction("rw", db.transactionTypes, db.budgetRules, db.budgets, async () => {
+    const tables = [
+        db.transactionTypes,
+        db.budgetRules,
+        db.budgets,
+        db.transactions,
+        db.transactionItems,
+    ];
+    await db.transaction("rw", tables, async () => {
         const current = await requireType(id);
         if (current.isSystem) throw new Error("Un tipo de sistema no se puede purgar");
         if (!current.deletedAt) throw new Error("Solo se puede purgar un tipo ya eliminado");
 
         // Deleting already promoted the children; this only covers rows that
         // arrived since from another device.
-        await promoteChildren(id, now());
+        const timestamp = now();
+        await promoteChildren(id, timestamp);
+        await retypeItems(id, (await wildcardFor(current)).id, timestamp);
         await purgeBudgets(id);
         await db.transactionTypes.delete(id);
     });

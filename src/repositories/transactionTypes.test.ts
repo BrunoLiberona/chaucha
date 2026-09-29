@@ -6,6 +6,7 @@ import {
     listTypes,
     purgePreview,
     purgeType,
+    countReclassified,
     restoreType,
     updateType,
     type TransactionTypeInput,
@@ -14,6 +15,43 @@ import { listBudgetRules, listMonthBudgets, setConstantBudget, setMonthBudget } 
 import { db } from "../lib/db";
 import { derivedId } from "../lib/id";
 import type { TransactionType } from "../types";
+
+/**
+ * Writes a one-item purchase of a type straight into the replica, stamped at
+ * 2026-09-28 noon. What types do with items is under test here, not how
+ * transactions are validated.
+ */
+async function spend(id: string, typeId: string, deletedAt: string | null = null): Promise<void> {
+    const fields = {
+        createdAt: "2026-09-28T12:00:00.000Z",
+        updatedAt: "2026-09-28T12:00:00.000Z",
+        deletedAt,
+        userId: "user-1",
+    };
+    await db.transactions.add({
+        ...fields,
+        id,
+        accountId: null,
+        name: "Compra",
+        timestamp: "2026-09-28T15:00:00.000Z",
+        statementId: null,
+        paidDebtId: null,
+        scheduledOccurrenceId: null,
+        transferId: null,
+    });
+    await db.transactionItems.add({
+        ...fields,
+        id: `${id}-item`,
+        transactionId: id,
+        typeId,
+        name: "Compra",
+        currency: "CLP",
+        quantity: 1,
+        amount: -10000,
+        exchangeRate: 1,
+        baseAmount: -10000,
+    });
+}
 
 /**
  * RF3 against a real IndexedDB. The tree and the wildcards are where types
@@ -182,6 +220,31 @@ describe("createType", () => {
         expect(await listMonthBudgets(delivery.id)).toMatchObject([
             { year: 2026, month: 9, amount: 250000 },
         ]);
+    });
+
+    it("moves a leaf's items to its first child too, or they would count in no leaf", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        await spend("lunch", comida.id);
+        freezeClock("2026-09-29T12:00:00.000Z");
+
+        const delivery = await createType("user-1", expense("Delivery", comida.id));
+
+        expect(await db.transactionItems.get("lunch-item")).toMatchObject({
+            typeId: delivery.id,
+            updatedAt: "2026-09-29T12:00:00.000Z",
+        });
+        // The transaction and its items resolve as one unit, so it is stamped too.
+        expect((await db.transactions.get("lunch"))?.updatedAt).toBe("2026-09-29T12:00:00.000Z");
+    });
+
+    it("moves a leaf's items to an existing type nested under it as well", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        const delivery = await createType("user-1", expense("Delivery"));
+        await spend("lunch", comida.id);
+
+        await updateType(delivery.id, expense("Delivery", comida.id));
+
+        expect((await db.transactionItems.get("lunch-item"))?.typeId).toBe(delivery.id);
     });
 
     it("moves nothing when the parent already has children, whose budgets are the parent's", async () => {
@@ -394,6 +457,32 @@ describe("restoreType", () => {
         expect(restored.parentId).toBeNull();
         expect(await listBudgetRules(comida.id)).toHaveLength(1);
     });
+
+    it("restores as a root when the parent got items of its own meanwhile", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        const delivery = await createType("user-1", expense("Delivery", comida.id));
+        await deleteType(delivery.id);
+        await spend("lunch", comida.id);
+
+        const restored = await restoreType(delivery.id);
+
+        expect(restored.parentId).toBeNull();
+        expect((await db.transactionItems.get("lunch-item"))?.typeId).toBe(comida.id);
+    });
+});
+
+describe("countReclassified", () => {
+    it("counts the transactions of the type and of its children, deleted ones included", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        const delivery = await createType("user-1", expense("Delivery", comida.id));
+        const almuerzo = await createType("user-1", expense("Almuerzo", comida.id));
+        await spend("pizza", delivery.id);
+        await spend("menu", almuerzo.id);
+        await deleteType(almuerzo.id);
+        await spend("gone", delivery.id, "2026-09-28T13:00:00.000Z");
+
+        expect(await countReclassified(comida.id)).toBe(2);
+    });
 });
 
 describe("purgePreview", () => {
@@ -407,10 +496,22 @@ describe("purgePreview", () => {
         expect(preview.wildcard.name).toBe("Otros ingresos");
         expect(preview).toMatchObject({ transactions: 0, debts: 0, recurring: 0 });
     });
+
+    it("counts the live transactions that will be reassigned", async () => {
+        await ensureDefaultTypes("user-1");
+        const sueldo = await byName("Sueldo");
+        await spend("september", sueldo.id);
+        await spend("october", sueldo.id);
+        await spend("gone", sueldo.id, "2026-09-28T13:00:00.000Z");
+        await deleteType(sueldo.id);
+
+        expect((await purgePreview(sueldo.id)).transactions).toBe(2);
+    });
 });
 
 describe("purgeType", () => {
     it("removes the row and its budgets, which mean nothing without it", async () => {
+        await ensureDefaultTypes("user-1");
         const comida = await createType("user-1", expense("Comida"));
         await setConstantBudget(comida.id, "2026-08", 300000);
         await setMonthBudget(comida.id, "2026-09", 250000);
@@ -421,6 +522,28 @@ describe("purgeType", () => {
         expect(await db.transactionTypes.get(comida.id)).toBeUndefined();
         expect(await db.budgetRules.where("typeId").equals(comida.id).count()).toBe(0);
         expect(await db.budgets.where("typeId").equals(comida.id).count()).toBe(0);
+    });
+
+    it("reassigns its items to the wildcard of the same kind, keeping the month's totals", async () => {
+        await ensureDefaultTypes("user-1");
+        const sueldo = await byName("Sueldo");
+        await spend("september", sueldo.id);
+        await spend("gone", sueldo.id, "2026-09-28T13:00:00.000Z");
+        await deleteType(sueldo.id);
+        freezeClock("2026-09-29T12:00:00.000Z");
+
+        await purgeType(sueldo.id);
+
+        // Income goes to the income wildcard: Otros, an expense, would move
+        // the figures of closed months. Tombstones move too, so nothing is
+        // left pointing at a type that no longer exists.
+        const wildcard = await byName("Otros ingresos");
+        expect(await db.transactionItems.where("typeId").equals(sueldo.id).count()).toBe(0);
+        expect((await db.transactionItems.get("september-item"))?.typeId).toBe(wildcard.id);
+        expect((await db.transactionItems.get("gone-item"))?.typeId).toBe(wildcard.id);
+        expect((await db.transactions.get("september"))?.updatedAt).toBe(
+            "2026-09-29T12:00:00.000Z",
+        );
     });
 
     it("only purges a type already deleted, making it a two-step decision", async () => {

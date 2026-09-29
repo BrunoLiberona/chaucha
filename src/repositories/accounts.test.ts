@@ -281,4 +281,34 @@ describe("purgeAccount", () => {
             updatedAt: "2026-09-27T15:00:00.000Z",
         });
     });
+
+    it("keeps its transactions without an account, so they still count in their month", async () => {
+        freezeClock("2026-09-27T12:00:00.000Z");
+        const account = await createAccount("user-1", debit);
+        await db.transactions.add({
+            id: "lunch",
+            userId: "user-1",
+            accountId: account.id,
+            name: "Almuerzo",
+            timestamp: "2026-09-27T16:00:00.000Z",
+            statementId: null,
+            paidDebtId: null,
+            scheduledOccurrenceId: null,
+            transferId: null,
+            createdAt: "2026-09-27T12:00:00.000Z",
+            updatedAt: "2026-09-27T12:00:00.000Z",
+            deletedAt: null,
+        });
+        await deleteAccount(account.id);
+        vi.setSystemTime(new Date("2026-09-27T15:00:00.000Z"));
+
+        await purgeAccount(account.id);
+
+        expect(await db.transactions.get("lunch")).toMatchObject({
+            name: "Almuerzo",
+            deletedAt: null,
+            accountId: null,
+            updatedAt: "2026-09-27T15:00:00.000Z",
+        });
+    });
 });

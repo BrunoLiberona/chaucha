@@ -45,12 +45,12 @@ function anAccount(overrides: Partial<Account> = {}): Account {
 }
 
 describe("schema", () => {
-    it("declares version 3 with the indexes the queries need", () => {
+    it("declares version 4 with the indexes the queries need", () => {
         // A failure here means someone edited an existing `.version()` instead
         // of adding a new one. Doing that leaves devices that already ran the
         // old version with a schema nobody upgrades. Every new table or index
         // goes in as an additional version, with its own migration test below.
-        expect(db.verno).toBe(3);
+        expect(db.verno).toBe(4);
         expect(db.users.schema.primKey.keyPath).toBe("id");
         expect(db.users.schema.indexes.map((index) => index.name).sort()).toEqual([
             "uid",
@@ -59,6 +59,17 @@ describe("schema", () => {
         expect(db.accounts.schema.primKey.keyPath).toBe("id");
         expect(db.accounts.schema.indexes.map((index) => index.name).sort()).toEqual([
             "paymentAccountId",
+            "updatedAt",
+            "userId",
+        ]);
+        expect(db.transactions.schema.indexes.map((index) => index.name).sort()).toEqual([
+            "accountId",
+            "updatedAt",
+            "userId",
+        ]);
+        expect(db.transactionItems.schema.indexes.map((index) => index.name).sort()).toEqual([
+            "transactionId",
+            "typeId",
             "updatedAt",
             "userId",
         ]);
@@ -106,6 +117,35 @@ describe("upgrade from version 2", () => {
         expect(await db.users.get("user-1")).toEqual(aUser());
         expect(await db.accounts.get("account-1")).toEqual(anAccount());
         expect(await db.transactionTypes.count()).toBe(0);
+    });
+});
+
+describe("upgrade from version 3", () => {
+    it("keeps the types and budgets of a device that ran RF3 before transactions existed", async () => {
+        // Rebuild the device as RF3 left it: version 3, with a type and its budget.
+        db.close();
+        await Dexie.delete("payments-app");
+        const old = new Dexie("payments-app");
+        old.version(1).stores({ users: "id, uid, updatedAt" });
+        old.version(2).stores({ accounts: "id, userId, paymentAccountId, updatedAt" });
+        old.version(3).stores({
+            transactionTypes: "id, userId, parentId, updatedAt",
+            budgetRules: "id, typeId, updatedAt",
+            budgets: "id, typeId, updatedAt",
+        });
+        const type = { id: "type-1", userId: "user-1", parentId: null, name: "Café" };
+        const rule = { id: "rule-1", typeId: "type-1", validFrom: "2026-09", amount: 20000 };
+        await old.table("users").add(aUser());
+        await old.table("transactionTypes").add(type);
+        await old.table("budgetRules").add(rule);
+        old.close();
+
+        await db.open();
+
+        expect(await db.transactionTypes.get("type-1")).toEqual(type);
+        expect(await db.budgetRules.get("rule-1")).toEqual(rule);
+        expect(await db.transactions.count()).toBe(0);
+        expect(await db.transactionItems.count()).toBe(0);
     });
 });
 

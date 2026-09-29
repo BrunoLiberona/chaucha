@@ -4,8 +4,10 @@ import {
     credentialsSchema,
     onboardingSchema,
     profileSchema,
+    transactionSchema,
     transactionTypeSchema,
     type AccountFormValues,
+    type TransactionFormValues,
 } from "./schemas";
 
 describe("profileSchema", () => {
@@ -314,5 +316,115 @@ describe("transactionTypeSchema", () => {
 
     it("refuses a color outside the hex form the database accepts", () => {
         expect(transactionTypeSchema.safeParse({ ...valid, color: "red" }).success).toBe(false);
+    });
+});
+
+describe("transactionSchema", () => {
+    const simple: TransactionFormValues = {
+        name: " Líder ",
+        day: "2026-09-29",
+        accountId: "rut",
+        currency: "CLP",
+        baseCurrency: "CLP",
+        exchangeRate: "",
+        direction: "OUT",
+        split: false,
+        items: [{ id: "", name: "", typeId: "super", quantity: "1", amount: "25.990" }],
+    };
+
+    it("turns the simple form into a single item named after the transaction", () => {
+        expect(transactionSchema.parse(simple)).toEqual({
+            name: "Líder",
+            day: "2026-09-29",
+            accountId: "rut",
+            items: [
+                {
+                    id: undefined,
+                    name: "Líder",
+                    typeId: "super",
+                    currency: "CLP",
+                    quantity: 1,
+                    amount: -25990,
+                    exchangeRate: 1,
+                },
+            ],
+        });
+    });
+
+    it("signs the amount by the direction, never by what was typed", () => {
+        const parsed = transactionSchema.parse({ ...simple, direction: "IN" });
+
+        expect(parsed.items[0].amount).toBe(25990);
+    });
+
+    it("ignores rows the simple form hides, left over from a breakdown", () => {
+        const parsed = transactionSchema.parse({
+            ...simple,
+            items: [...simple.items, { id: "", name: "", typeId: "", quantity: "x", amount: "" }],
+        });
+
+        expect(parsed.items).toHaveLength(1);
+    });
+
+    it("keeps each line of a breakdown with its own name, quantity and id", () => {
+        const parsed = transactionSchema.parse({
+            ...simple,
+            split: true,
+            items: [
+                { id: "a", name: " Abarrotes ", typeId: "super", quantity: "3", amount: "18.000" },
+                { id: "", name: "Fruta", typeId: "feria", quantity: "1", amount: "6.000" },
+            ],
+        });
+
+        expect(
+            parsed.items.map((item) => [item.id, item.name, item.quantity, item.amount]),
+        ).toEqual([
+            ["a", "Abarrotes", 3, -18000],
+            [undefined, "Fruta", 1, -6000],
+        ]);
+    });
+
+    it("reports each broken line on its own fields", () => {
+        const result = transactionSchema.safeParse({
+            ...simple,
+            split: true,
+            items: [
+                { id: "", name: "Bien", typeId: "super", quantity: "1", amount: "1.000" },
+                { id: "", name: " ", typeId: "", quantity: "1,5", amount: "0" },
+            ],
+        });
+
+        expect(result.error?.issues.map((issue) => issue.path.join(".")).sort()).toEqual([
+            "items.1.amount",
+            "items.1.name",
+            "items.1.quantity",
+            "items.1.typeId",
+        ]);
+    });
+
+    it("asks for a rate only when the account is not in the base currency", () => {
+        const dollars = {
+            ...simple,
+            currency: "USD",
+            items: [{ ...simple.items[0], amount: "12,50" }],
+        };
+
+        expect(transactionSchema.safeParse(dollars).error?.issues[0].path).toEqual([
+            "exchangeRate",
+        ]);
+        expect(
+            transactionSchema.parse({ ...dollars, exchangeRate: "950,25" }).items[0],
+        ).toMatchObject({
+            currency: "USD",
+            amount: -12.5,
+            exchangeRate: 950.25,
+        });
+        expect(
+            transactionSchema.parse({ ...simple, exchangeRate: "999" }).items[0].exchangeRate,
+        ).toBe(1);
+    });
+
+    it("turns an empty account into none, which only a purged account's transaction has", () => {
+        expect(transactionSchema.parse({ ...simple, accountId: "" }).accountId).toBeNull();
     });
 });

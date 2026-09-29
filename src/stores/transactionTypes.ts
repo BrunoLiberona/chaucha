@@ -29,6 +29,8 @@ interface TransactionTypesState {
     remove: (id: string) => Promise<void>;
     restore: (id: string) => Promise<void>;
     purgePreview: (id: string) => Promise<PurgePreview>;
+    /** Transactions that changing the type's kind would reclassify. */
+    countReclassified: (id: string) => Promise<number>;
     purge: (id: string) => Promise<void>;
     setConstantBudget: (typeId: string, amount: number) => Promise<void>;
     setMonthBudget: (typeId: string, yearMonth: YearMonth, amount: number) => Promise<void>;
@@ -100,6 +102,10 @@ export const useTransactionTypes = create<TransactionTypesState>((set) => {
 
         purgePreview(id) {
             return repository.purgePreview(id);
+        },
+
+        countReclassified(id) {
+            return repository.countReclassified(id);
         },
 
         async purge(id) {

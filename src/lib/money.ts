@@ -15,6 +15,32 @@ export type ParsedAmount = { value: number } | { error: string };
  * it the wrong way stores an amount off by a factor of a thousand.
  */
 export function parseAmount(text: string, currency: Currency): ParsedAmount {
+    const allowed = currencyDecimals(currency);
+    return parseDecimal(
+        text,
+        allowed,
+        allowed === 0
+            ? `${currency} no usa decimales`
+            : `${currency} admite hasta ${String(allowed)} decimales`,
+    );
+}
+
+/**
+ * Reads an exchange rate, written like an amount. Rates carry more decimals
+ * than any currency, so up to six are accepted, and only positive ones.
+ */
+export function parseRate(text: string): ParsedAmount {
+    const parsed = parseDecimal(text, 6, "El tipo de cambio admite hasta 6 decimales");
+    if ("value" in parsed && parsed.value <= 0) {
+        return { error: "El tipo de cambio tiene que ser mayor que cero" };
+    }
+    return parsed;
+}
+
+/**
+ * The reading shared by amounts and rates, with at most `allowed` decimals.
+ */
+function parseDecimal(text: string, allowed: number, tooManyDecimals: string): ParsedAmount {
     // Spaces and the currency sign carry no information.
     const compact = text.replace(/[\s$]/g, "");
     if (compact === "") return { error: "Ingresa un monto" };
@@ -37,17 +63,9 @@ export function parseAmount(text: string, currency: Currency): ParsedAmount {
         return { error: "Monto inválido. Usa coma para los decimales, como 1.500,50" };
     }
 
-    // More decimals than the currency has would be silently rounded later.
+    // More decimals than allowed would be silently rounded later.
     const decimals = parts.length === 2 ? parts[1].length : 0;
-    const allowed = currencyDecimals(currency);
-    if (decimals > allowed) {
-        return {
-            error:
-                allowed === 0
-                    ? `${currency} no usa decimales`
-                    : `${currency} admite hasta ${String(allowed)} decimales`,
-        };
-    }
+    if (decimals > allowed) return { error: tooManyDecimals };
 
     return { value: Number(compact.replace(/\./g, "").replace(",", ".")) };
 }

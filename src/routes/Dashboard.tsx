@@ -26,6 +26,12 @@ export default function Dashboard(): JSX.Element | null {
                     </div>
                     <nav className="flex gap-1">
                         <Link
+                            to="/movimientos"
+                            className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                        >
+                            Movimientos
+                        </Link>
+                        <Link
                             to="/cuentas"
                             className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                         >
@@ -53,6 +59,13 @@ export default function Dashboard(): JSX.Element | null {
                     </p>
                     <p className="mt-4 text-sm text-slate-500">
                         El resumen del mes llega con RF6. Por ahora puedes registrar tus{" "}
+                        <Link
+                            to="/movimientos"
+                            className="font-medium underline underline-offset-2"
+                        >
+                            movimientos
+                        </Link>
+                        , tus{" "}
                         <Link to="/cuentas" className="font-medium underline underline-offset-2">
                             cuentas bancarias
                         </Link>{" "}

@@ -267,14 +267,17 @@ function PurgeWarning({
     onCancel: () => void;
 }): JSX.Element {
     const wildcard = preview.wildcard.name;
+    const count = (n: number, one: string, many: string): string =>
+        `${String(n)} ${n === 1 ? one : many}`;
 
     return (
         <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
             <p>
                 Purgar <strong>{type.name}</strong> la borra definitivamente.{" "}
-                {String(preview.transactions)} transacciones, {String(preview.debts)} deudas y{" "}
-                {String(preview.recurring)} transacciones recurrentes pasan a{" "}
-                <strong>{wildcard}</strong>, y quedan mezcladas con las suyas sin forma de
+                {count(preview.transactions, "transacción", "transacciones")},{" "}
+                {count(preview.debts, "deuda", "deudas")} y{" "}
+                {count(preview.recurring, "transacción recurrente", "transacciones recurrentes")}{" "}
+                pasan a <strong>{wildcard}</strong>, y quedan mezcladas con las suyas sin forma de
                 separarlas después. Su presupuesto se elimina. No se puede deshacer.
             </p>
             <div className="mt-3 flex gap-2">

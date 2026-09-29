@@ -1,0 +1,186 @@
+import type { JSX } from "react";
+import { useEffect } from "react";
+import { Link } from "react-router-dom";
+import { format } from "date-fns";
+import { es } from "date-fns/locale";
+import { formatMoney } from "../lib/money";
+import { timestampToDay, transactionTotal } from "../lib/transactions";
+import { typeLabel } from "../lib/transactionTypes";
+import type { TransactionWithItems } from "../repositories/transactions";
+import { useAccounts } from "../stores/accounts";
+import { useSession } from "../stores/session";
+import { useTransactions } from "../stores/transactions";
+import { useTransactionTypes } from "../stores/transactionTypes";
+import type { Account, TransactionType } from "../types";
+
+/**
+ * RF4: the user's transactions, newest first and grouped by the day they fall
+ * on where the user lives.
+ */
+export default function Transactions(): JSX.Element | null {
+    const user = useSession((s) => s.user);
+    const status = useTransactions((s) => s.status);
+    const transactions = useTransactions((s) => s.transactions);
+    const load = useTransactions((s) => s.load);
+    const accountsStatus = useAccounts((s) => s.status);
+    const accounts = useAccounts((s) => s.accounts);
+    const loadAccounts = useAccounts((s) => s.load);
+    const typesStatus = useTransactionTypes((s) => s.status);
+    const types = useTransactionTypes((s) => s.types);
+    const loadTypes = useTransactionTypes((s) => s.load);
+
+    // Rows name their account and category, so all three are read first.
+    useEffect(() => {
+        void load();
+        void loadAccounts();
+        void loadTypes();
+    }, [load, loadAccounts, loadTypes]);
+
+    if (!user) return null;
+
+    const ready = [status, accountsStatus, typesStatus].every((s) => s === "ready");
+
+    // Consecutive transactions of the same day share a heading; the list is
+    // already sorted newest first.
+    const days: { day: string; transactions: TransactionWithItems[] }[] = [];
+    for (const transaction of transactions) {
+        const day = timestampToDay(transaction.timestamp, user.timezone);
+        const last = days.at(-1);
+        if (last?.day === day) last.transactions.push(transaction);
+        else days.push({ day, transactions: [transaction] });
+    }
+
+    return (
+        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+            <div className="mx-auto w-full max-w-lg space-y-4">
+                <header className="flex items-center justify-between">
+                    <h1 className="text-xl font-semibold text-slate-900">Movimientos</h1>
+                    <Link
+                        to="/dashboard"
+                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                    >
+                        Volver
+                    </Link>
+                </header>
+
+                <Link
+                    to="/movimientos/nueva"
+                    className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
+                >
+                    Nueva transacción
+                </Link>
+
+                {!ready ? (
+                    <p className="text-sm text-slate-500">Cargando…</p>
+                ) : days.length === 0 ? (
+                    <section className="rounded-2xl bg-white p-6 shadow-sm">
+                        <p className="text-sm text-slate-600">
+                            Todavía no registras transacciones.
+                        </p>
+                    </section>
+                ) : (
+                    days.map(({ day, transactions: ofDay }) => (
+                        <section
+                            key={day}
+                            aria-labelledby={`day-${day}`}
+                            className="rounded-2xl bg-white shadow-sm"
+                        >
+                            <h2
+                                id={`day-${day}`}
+                                className="px-4 pt-4 text-sm font-medium text-slate-500 first-letter:uppercase"
+                            >
+                                {formatDay(day)}
+                            </h2>
+                            <ul className="divide-y divide-slate-100">
+                                {ofDay.map((transaction) => (
+                                    <TransactionRow
+                                        key={transaction.id}
+                                        transaction={transaction}
+                                        accounts={accounts}
+                                        types={types}
+                                    />
+                                ))}
+                            </ul>
+                        </section>
+                    ))
+                )}
+            </div>
+        </div>
+    );
+}
+
+/**
+ * A day as a heading, such as "martes 29 de septiembre". The year shows only
+ * when it is not the current one.
+ */
+function formatDay(day: string): string {
+    const [year, month, date] = day.split("-").map(Number);
+    const sameYear = year === new Date().getFullYear();
+    return format(
+        new Date(year, month - 1, date),
+        sameYear ? "EEEE d 'de' MMMM" : "EEEE d 'de' MMMM 'de' yyyy",
+        { locale: es },
+    );
+}
+
+/**
+ * One transaction: its name, where it happened and in what category, and its
+ * signed total. Deleted accounts and categories keep showing their names (RF2,
+ * RF3); a purged account leaves the transaction without one.
+ */
+function TransactionRow({
+    transaction,
+    accounts,
+    types,
+}: {
+    transaction: TransactionWithItems;
+    accounts: Account[];
+    types: TransactionType[];
+}): JSX.Element {
+    const account = accounts.find((candidate) => candidate.id === transaction.accountId);
+    const accountName = account
+        ? `${account.name}${account.deletedAt ? " (eliminada)" : ""}`
+        : "Sin cuenta";
+
+    // One category by name; a breakdown across several, by how many.
+    const typeIds = [...new Set(transaction.items.map((item) => item.typeId))];
+    const type = types.find((candidate) => candidate.id === typeIds[0]);
+    const category =
+        typeIds.length > 1
+            ? `${String(typeIds.length)} categorías`
+            : type
+              ? `${typeLabel(type, types)}${type.deletedAt ? " (eliminada)" : ""}`
+              : "Sin categoría";
+
+    const total = transactionTotal(transaction.items);
+    const currency = transaction.items[0]?.currency ?? "";
+
+    return (
+        <li>
+            <Link
+                to={`/movimientos/${transaction.id}`}
+                className="flex items-center justify-between gap-4 p-4 transition hover:bg-slate-50"
+            >
+                <div className="flex min-w-0 items-center gap-3">
+                    <span aria-hidden="true" className="text-xl">
+                        {typeIds.length === 1 && type ? type.icon : "🧾"}
+                    </span>
+                    <div className="min-w-0">
+                        <p className="truncate font-medium text-slate-900">{transaction.name}</p>
+                        <p className="truncate text-sm text-slate-600">
+                            {accountName} · {category}
+                        </p>
+                    </div>
+                </div>
+                <p
+                    className={`shrink-0 font-medium tabular-nums ${
+                        total > 0 ? "text-emerald-700" : "text-slate-900"
+                    }`}
+                >
+                    {total > 0 ? "+" : total < 0 ? "-" : ""}
+                    {formatMoney(Math.abs(total), currency)}
+                </p>
+            </Link>
+        </li>
+    );
+}
