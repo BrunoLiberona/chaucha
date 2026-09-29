@@ -3,7 +3,17 @@ import { useEffect, useState } from "react";
 import { useFieldArray, useForm, useWatch, type UseFormSetValue } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Alert, AmountInput, Button, Card, Field, Input, Select } from "../components/form";
+import {
+    Alert,
+    AmountInput,
+    Button,
+    Card,
+    DateInput,
+    Field,
+    Input,
+    Select,
+} from "../components/form";
+import { dayToText } from "../lib/dates";
 import { amountToText, formatAmountInput, formatMoney, parseAmount } from "../lib/money";
 import {
     transactionSchema,
@@ -183,7 +193,7 @@ function TransactionForm({
     async function onSubmit(values: TransactionValues): Promise<void> {
         setFailure(null);
         const timestamp =
-            transaction && values.day === initial.day
+            transaction && values.day === timestampToDay(transaction.timestamp, user.timezone)
                 ? transaction.timestamp
                 : dayToTimestamp(values.day, user.timezone);
         const input = { ...values, timestamp };
@@ -215,7 +225,12 @@ function TransactionForm({
 
                 <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="Fecha" error={errors.day?.message}>
-                        <Input {...register("day")} type="date" />
+                        <DateInput
+                            {...register("day")}
+                            onPick={(text) => {
+                                setValue("day", text, { shouldValidate: true });
+                            }}
+                        />
                     </Field>
 
                     <Field label="Cuenta" error={errors.accountId?.message}>
@@ -514,7 +529,7 @@ function toFormValues(
         const currency = account?.currency ?? user.baseCurrency;
         return {
             name: "",
-            day: timestampToDay(new Date().toISOString(), user.timezone),
+            day: dayToText(timestampToDay(new Date().toISOString(), user.timezone)),
             accountId: account?.id ?? "",
             currency,
             baseCurrency: user.baseCurrency,
@@ -529,7 +544,7 @@ function toFormValues(
     const total = transaction.items.reduce((sum, item) => sum + item.amount, 0);
     return {
         name: transaction.name,
-        day: timestampToDay(transaction.timestamp, user.timezone),
+        day: dayToText(timestampToDay(transaction.timestamp, user.timezone)),
         accountId: transaction.accountId ?? "",
         currency: first.currency,
         baseCurrency: user.baseCurrency,

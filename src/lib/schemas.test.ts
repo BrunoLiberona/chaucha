@@ -322,7 +322,7 @@ describe("transactionTypeSchema", () => {
 describe("transactionSchema", () => {
     const simple: TransactionFormValues = {
         name: " Líder ",
-        day: "2026-09-29",
+        day: "29/09/2026",
         accountId: "rut",
         currency: "CLP",
         baseCurrency: "CLP",
@@ -422,6 +422,13 @@ describe("transactionSchema", () => {
         expect(
             transactionSchema.parse({ ...simple, exchangeRate: "999" }).items[0].exchangeRate,
         ).toBe(1);
+    });
+
+    it("reads the day as DD/MM/AAAA, reporting a day that does not exist on the field", () => {
+        expect(transactionSchema.parse({ ...simple, day: "05/10/2026" }).day).toBe("2026-10-05");
+        expect(transactionSchema.safeParse({ ...simple, day: "31/09/2026" }).error?.issues).toEqual(
+            [expect.objectContaining({ path: ["day"], message: "Esa fecha no existe" })],
+        );
     });
 
     it("turns an empty account into none, which only a purged account's transaction has", () => {

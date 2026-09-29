@@ -45,7 +45,13 @@ export async function listTransactions(userId: string): Promise<TransactionWithI
 
     return transactions
         .filter((transaction) => !transaction.deletedAt)
-        .map((transaction) => ({ ...transaction, items: itemsOf.get(transaction.id) ?? [] }))
+        .map((transaction) => ({
+            ...transaction,
+            // In the order they were written (decision 33); their ids are random.
+            items: (itemsOf.get(transaction.id) ?? []).sort(
+                (a, b) => a.position - b.position || a.createdAt.localeCompare(b.createdAt),
+            ),
+        }))
         .sort(
             (a, b) =>
                 b.timestamp.localeCompare(a.timestamp) || b.createdAt.localeCompare(a.createdAt),
@@ -81,8 +87,8 @@ export async function createTransaction(
                 updatedAt: timestamp,
                 deletedAt: null,
             };
-            const items = input.items.map((item) =>
-                toItem(transaction, item, timestamp, undefined),
+            const items = input.items.map((item, position) =>
+                toItem(transaction, item, position, timestamp, undefined),
             );
 
             await db.transactions.add(transaction);
@@ -185,12 +191,14 @@ async function checkTypes(
 }
 
 /**
- * The stored item for a line of the input. `baseAmount` is frozen here, at the
- * rate the user entered, so later rates never change a closed month.
+ * The stored item for a line of the input, at its place in the breakdown.
+ * `baseAmount` is frozen here, at the rate the user entered, so later rates
+ * never change a closed month.
  */
 function toItem(
     transaction: Transaction,
     input: ItemInput,
+    position: number,
     timestamp: string,
     existing: TransactionItem | undefined,
 ): TransactionItem {
@@ -205,6 +213,7 @@ function toItem(
         amount: input.amount,
         exchangeRate: input.exchangeRate,
         baseAmount: input.amount * input.exchangeRate,
+        position,
         createdAt: existing?.createdAt ?? timestamp,
         updatedAt: timestamp,
         deletedAt: null,
@@ -235,10 +244,11 @@ export async function updateTransaction(
                 timestamp: input.timestamp,
                 updatedAt: timestamp,
             };
-            const items = input.items.map((item) =>
+            const items = input.items.map((item, position) =>
                 toItem(
                     updated,
                     item,
+                    position,
                     timestamp,
                     currentItems.find((old) => old.id === item.id),
                 ),

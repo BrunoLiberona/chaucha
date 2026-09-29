@@ -111,6 +111,7 @@ function aTransaction(
             amount,
             exchangeRate: 1,
             baseAmount: amount,
+            position: index,
         })),
     };
 }

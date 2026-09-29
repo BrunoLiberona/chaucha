@@ -115,6 +115,7 @@ function aTransaction(id: string, accountId: string, amount: number): Transactio
                 amount,
                 exchangeRate: 1,
                 baseAmount: amount,
+                position: 0,
             },
         ],
     };

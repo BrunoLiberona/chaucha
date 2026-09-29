@@ -55,6 +55,20 @@ class AppDatabase extends Dexie {
             transactions: "id, userId, accountId, updatedAt",
             transactionItems: "id, userId, transactionId, typeId, updatedAt",
         });
+
+        // RF4. Items gain `position` (decision 33), which is not indexed. Items
+        // written before it had no order to recover, so they all start at 0 and
+        // fall back to their creation time.
+        this.version(5)
+            .stores({})
+            .upgrade(async (transaction) => {
+                await transaction
+                    .table<TransactionItem>("transactionItems")
+                    .toCollection()
+                    .modify((item) => {
+                        item.position = 0;
+                    });
+            });
     }
 }
 

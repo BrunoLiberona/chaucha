@@ -45,12 +45,12 @@ function anAccount(overrides: Partial<Account> = {}): Account {
 }
 
 describe("schema", () => {
-    it("declares version 4 with the indexes the queries need", () => {
+    it("declares version 5 with the indexes the queries need", () => {
         // A failure here means someone edited an existing `.version()` instead
         // of adding a new one. Doing that leaves devices that already ran the
         // old version with a schema nobody upgrades. Every new table or index
         // goes in as an additional version, with its own migration test below.
-        expect(db.verno).toBe(4);
+        expect(db.verno).toBe(5);
         expect(db.users.schema.primKey.keyPath).toBe("id");
         expect(db.users.schema.indexes.map((index) => index.name).sort()).toEqual([
             "uid",
@@ -146,6 +146,37 @@ describe("upgrade from version 3", () => {
         expect(await db.budgetRules.get("rule-1")).toEqual(rule);
         expect(await db.transactions.count()).toBe(0);
         expect(await db.transactionItems.count()).toBe(0);
+    });
+});
+
+describe("upgrade from version 4", () => {
+    it("gives the items of a device that ran RF4 before positions existed a position", async () => {
+        // Rebuild the device as the first RF4 schema left it: an item with no position.
+        db.close();
+        await Dexie.delete("payments-app");
+        const old = new Dexie("payments-app");
+        old.version(1).stores({ users: "id, uid, updatedAt" });
+        old.version(2).stores({ accounts: "id, userId, paymentAccountId, updatedAt" });
+        old.version(3).stores({
+            transactionTypes: "id, userId, parentId, updatedAt",
+            budgetRules: "id, typeId, updatedAt",
+            budgets: "id, typeId, updatedAt",
+        });
+        old.version(4).stores({
+            transactions: "id, userId, accountId, updatedAt",
+            transactionItems: "id, userId, transactionId, typeId, updatedAt",
+        });
+        await old.table("transactionItems").add({ id: "item-1", transactionId: "t", amount: -1 });
+        old.close();
+
+        await db.open();
+
+        expect(await db.transactionItems.get("item-1")).toEqual({
+            id: "item-1",
+            transactionId: "t",
+            amount: -1,
+            position: 0,
+        });
     });
 });
 

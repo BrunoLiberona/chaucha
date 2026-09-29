@@ -371,6 +371,29 @@ describe("listTransactions", () => {
         expect(listed[0].items).toHaveLength(1);
     });
 
+    it("reads the breakdown back in the order it was written, not by its random ids", async () => {
+        const names = ["Pan", "Leche", "Huevos", "Queso", "Fruta", "Arroz", "Café", "Té"];
+        const created = await createTransaction(
+            user.id,
+            purchase({ items: names.map((name) => item(supermercado.id, -1000, name)) }),
+        );
+
+        const [listed] = await listTransactions(user.id);
+        expect(listed.items.map((line) => line.name)).toEqual(names);
+
+        // Reordering in an edit is kept too.
+        const reversed = [...created.items].reverse();
+        await updateTransaction(created.id, {
+            ...purchase(),
+            items: reversed.map((line) => ({
+                ...item(supermercado.id, -1000, line.name),
+                id: line.id,
+            })),
+        });
+        const [edited] = await listTransactions(user.id);
+        expect(edited.items.map((line) => line.name)).toEqual([...names].reverse());
+    });
+
     it("puts the last one registered first among those of the same day", async () => {
         freezeClock("2026-09-29T16:00:00.000Z");
         const first = await createTransaction(user.id, purchase());

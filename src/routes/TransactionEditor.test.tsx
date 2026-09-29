@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import TransactionEditor from "./TransactionEditor";
@@ -124,6 +124,7 @@ function aTransaction(
             amount,
             exchangeRate: 1,
             baseAmount: amount,
+            position: index,
         })),
         ...overrides,
     };
@@ -195,7 +196,7 @@ describe("a new transaction", () => {
     it("starts today where the user lives, on the first active account, as money going out", () => {
         renderAt("/movimientos/nueva");
 
-        expect(screen.getByLabelText("Fecha")).toHaveValue("2026-09-28");
+        expect(screen.getByLabelText("Fecha")).toHaveValue("28/09/2026");
         expect(screen.getByLabelText("Cuenta")).toHaveValue("rut");
         expect(screen.getByRole("radio", { name: "Sale de la cuenta" })).toBeChecked();
         expect(screen.queryByLabelText("Nombre del ítem")).not.toBeInTheDocument();
@@ -314,6 +315,47 @@ describe("a new transaction", () => {
         );
     });
 
+    it("takes the day as DD/MM/AAAA whatever the browser's language, slashes typed for you", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        const day = screen.getByLabelText("Fecha");
+        await events.clear(day);
+        await events.type(day, "05102026");
+
+        expect(day).toHaveValue("05/10/2026");
+        expect(day).not.toHaveAttribute("type", "date");
+    });
+
+    it("fills the day picked in the browser's calendar", () => {
+        const { container } = render(
+            <MemoryRouter initialEntries={["/movimientos/nueva"]}>
+                <Routes>
+                    <Route path="/movimientos/nueva" element={<TransactionEditor />} />
+                </Routes>
+            </MemoryRouter>,
+        );
+
+        const picker = container.querySelector('input[type="date"]');
+        if (!(picker instanceof HTMLInputElement)) throw new Error("No calendar field");
+        fireEvent.change(picker, { target: { value: "2026-09-01" } });
+
+        expect(screen.getByLabelText("Fecha")).toHaveValue("01/09/2026");
+    });
+
+    it("refuses a day that does not exist", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        await events.type(screen.getByLabelText("Nombre"), "Líder");
+        await events.clear(screen.getByLabelText("Fecha"));
+        await events.type(screen.getByLabelText("Fecha"), "31022026");
+        await events.click(screen.getByRole("button", { name: "Registrar transacción" }));
+
+        expect(screen.getByText("Esa fecha no existe")).toBeInTheDocument();
+        expect(actions.create).not.toHaveBeenCalled();
+    });
+
     it("shows what is wrong on the field instead of saving", async () => {
         const events = userEvent.setup();
         renderAt("/movimientos/nueva");
@@ -352,7 +394,7 @@ describe("an existing transaction", () => {
         renderAt("/movimientos/lider");
 
         expect(screen.getByLabelText("Nombre")).toHaveValue("Líder");
-        expect(screen.getByLabelText("Fecha")).toHaveValue("2026-09-20");
+        expect(screen.getByLabelText("Fecha")).toHaveValue("20/09/2026");
         expect(screen.getByLabelText("Categoría")).toHaveValue("super");
         expect(screen.getByLabelText("Monto (CLP)")).toHaveValue("25.990");
         expect(screen.getByRole("radio", { name: "Sale de la cuenta" })).toBeChecked();

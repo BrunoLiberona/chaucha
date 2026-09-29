@@ -1,5 +1,7 @@
 import type { JSX } from "react";
+import { useRef } from "react";
 import type { ReactNode, SelectHTMLAttributes, InputHTMLAttributes } from "react";
+import { dayToText, formatDayInput, parseDay } from "../lib/dates";
 import { formatAmountInput } from "../lib/money";
 import type { Currency } from "../types";
 
@@ -65,23 +67,114 @@ export function AmountInput({
             inputMode="decimal"
             autoComplete="off"
             onChange={(event) => {
-                // Count the meaningful characters before the caret, then format.
-                const input = event.target;
-                const meaningful = /[\d,-]/;
-                const caret = input.selectionStart ?? input.value.length;
-                const before = input.value.slice(0, caret).replace(/[^\d,-]/g, "").length;
-                input.value = formatAmountInput(input.value, currency, allowNegative);
-
-                // Put the caret back after as many meaningful characters.
-                let position = 0;
-                for (let seen = 0; position < input.value.length && seen < before; position++) {
-                    if (meaningful.test(input.value[position])) seen++;
-                }
-                input.setSelectionRange(position, position);
-
+                reformatKeepingCaret(
+                    event.target,
+                    (text) => formatAmountInput(text, currency, allowNegative),
+                    /[\d,-]/,
+                );
                 onChange?.(event);
             }}
         />
+    );
+}
+
+/**
+ * Rewrites a field's text with `format` and puts the caret back after the
+ * same number of meaningful characters, or regrouping would throw it to the
+ * end on every keystroke.
+ */
+function reformatKeepingCaret(
+    input: HTMLInputElement,
+    format: (text: string) => string,
+    meaningful: RegExp,
+): void {
+    // Count the meaningful characters before the caret, then format.
+    const caret = input.selectionStart ?? input.value.length;
+    let before = 0;
+    for (const character of input.value.slice(0, caret)) {
+        if (meaningful.test(character)) before++;
+    }
+    input.value = format(input.value);
+
+    // Put the caret back after as many meaningful characters.
+    let position = 0;
+    for (let seen = 0; position < input.value.length && seen < before; position++) {
+        if (meaningful.test(input.value[position])) seen++;
+    }
+    input.setSelectionRange(position, position);
+}
+
+/**
+ * Day field, always typed and shown as DD/MM/AAAA: the browser's own date
+ * field follows the browser's language and shows American month-first dates.
+ * The slashes go in while typing, and the button still opens the browser's
+ * calendar, through a hidden date field whose pick comes back via `onPick`.
+ */
+export function DateInput({
+    onChange,
+    onPick,
+    ...props
+}: InputHTMLAttributes<HTMLInputElement> & {
+    onPick: (text: string) => void;
+}): JSX.Element {
+    const picker = useRef<HTMLInputElement>(null);
+
+    return (
+        <div className="relative">
+            <input
+                {...props}
+                className={`${control} pr-11`}
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="DD/MM/AAAA"
+                maxLength={10}
+                onChange={(event) => {
+                    reformatKeepingCaret(event.target, formatDayInput, /\d/);
+                    onChange?.(event);
+                }}
+            />
+            <input
+                ref={picker}
+                type="date"
+                tabIndex={-1}
+                aria-hidden="true"
+                className="pointer-events-none absolute right-0 bottom-0 h-full w-10 opacity-0"
+                onChange={(event) => {
+                    if (event.target.value !== "") onPick(dayToText(event.target.value));
+                }}
+            />
+            <button
+                type="button"
+                aria-label="Elegir en el calendario"
+                className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-slate-500 transition hover:text-slate-900"
+                onClick={(event) => {
+                    // The calendar opens on the day already typed, if it is one.
+                    const shown = event.currentTarget.parentElement?.querySelector("input");
+                    const parsed = parseDay(shown?.value ?? "");
+                    if (!picker.current) return;
+                    picker.current.value = "value" in parsed ? parsed.value : "";
+
+                    // A browser without showPicker still has the text field.
+                    try {
+                        picker.current.showPicker();
+                    } catch {
+                        shown?.focus();
+                    }
+                }}
+            >
+                <svg
+                    aria-hidden="true"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    className="size-5"
+                >
+                    <rect x="3" y="4.5" width="14" height="12" rx="2" />
+                    <path d="M3 8.5h14M7 2.5v4M13 2.5v4" strokeLinecap="round" />
+                </svg>
+            </button>
+        </div>
     );
 }
 

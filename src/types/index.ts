@@ -197,6 +197,8 @@ export interface TransactionItem extends Entity {
     amount: number;
     exchangeRate: number;
     baseAmount: number;
+    /** Where the line goes in the breakdown, from 0, as the user wrote it (decision 33). */
+    position: number;
 }
 
 /** Where a transaction came from (RF4); derived from its references, never stored. */

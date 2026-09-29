@@ -100,6 +100,13 @@ test("splits a purchase into items, and edits the breakdown later", async ({ pag
 
     await page.goto("/movimientos/nueva");
     await page.getByLabel("Nombre").fill("Compra de la semana");
+
+    // Day first even in an English-speaking browser, which this one is.
+    const day = page.getByLabel("Fecha");
+    await expect(day).toHaveValue(/^\d{2}\/\d{2}\/\d{4}$/);
+    await day.fill("01092026");
+    await expect(day).toHaveValue("01/09/2026");
+
     await choose(page.getByLabel("Categoría"), "Mercadería › Supermercado");
     await page.getByLabel("Monto (CLP)").fill("18000");
     await page.getByRole("button", { name: "Dividir en ítems" }).click();
@@ -117,7 +124,9 @@ test("splits a purchase into items, and edits the breakdown later", async ({ pag
     await expect(page.getByText(/^Total/)).toContainText("$24.000");
     await page.getByRole("button", { name: "Registrar transacción" }).click();
 
-    const row = page.getByRole("link", { name: /Compra de la semana/ });
+    const row = page
+        .getByRole("region", { name: /martes 1 de septiembre/ })
+        .getByRole("link", { name: /Compra de la semana/ });
     await expect(row).toContainText("2 categorías");
     await expect(row).toContainText("-$24.000");
 

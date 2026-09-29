@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isCreditType } from "./accounts";
+import { parseDay } from "./dates";
 import { parseAmount, parseRate } from "./money";
 
 /** RF1: a name is required to use the application. */
@@ -177,7 +178,8 @@ export type TransactionTypeValues = z.output<typeof transactionTypeSchema>;
  * sign (decision 30). `currency` and `baseCurrency` are not typed: the
  * form sets them from the account and the user, and a rate is asked only when
  * they differ. `accountId` is "" only for a transaction whose account was
- * purged, and comes out as null.
+ * purged, and comes out as null. `day` is typed as DD/MM/AAAA and comes out
+ * as `YYYY-MM-DD`.
  */
 export const transactionSchema = z
     .object({
@@ -186,7 +188,7 @@ export const transactionSchema = z
             .trim()
             .min(1, "Ponle un nombre a la transacción")
             .max(80, "Máximo 80 caracteres"),
-        day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Elige una fecha"),
+        day: z.string(),
         accountId: z.string(),
         currency: z.string(),
         baseCurrency: z.string(),
@@ -206,6 +208,12 @@ export const transactionSchema = z
             .min(1, "Agrega al menos un ítem"),
     })
     .transform((values, ctx) => {
+        // The day, read the Chilean way.
+        const parsedDay = parseDay(values.day);
+        if ("error" in parsedDay) {
+            ctx.addIssue({ code: "custom", path: ["day"], message: parsedDay.error });
+        }
+
         // The rate, only for a currency other than the base one.
         let exchangeRate = 1;
         if (values.currency !== values.baseCurrency) {
@@ -259,7 +267,7 @@ export const transactionSchema = z
 
         return {
             name: values.name,
-            day: values.day,
+            day: "value" in parsedDay ? parsedDay.value : "",
             accountId: values.accountId === "" ? null : values.accountId,
             items,
         };

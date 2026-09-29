@@ -50,6 +50,7 @@ async function spend(id: string, typeId: string, deletedAt: string | null = null
         amount: -10000,
         exchangeRate: 1,
         baseAmount: -10000,
+        position: 0,
     });
 }
 
