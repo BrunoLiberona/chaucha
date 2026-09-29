@@ -1,6 +1,6 @@
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
-import type { Budget, BudgetRule, TypeKind, YearMonth } from "../types";
+import type { Budget, BudgetRule, TransactionType, TypeKind, YearMonth } from "../types";
 
 /** How each kind is named in the interface (RF3's "naturaleza"). */
 export const TYPE_KIND_LABELS: Record<TypeKind, string> = {
@@ -236,4 +236,26 @@ export function plannedBudget(
         .filter((rule) => rule.typeId === typeId && !rule.deletedAt && rule.validFrom <= yearMonth)
         .sort((a, b) => b.validFrom.localeCompare(a.validFrom));
     return inForce[0]?.amount ?? null;
+}
+
+/**
+ * How a type is named outside the tree of /categorias: a subcategory carries
+ * its parent's name, since several share theirs ("Casa › Otros" and
+ * "Movilización › Otros").
+ */
+export function typeLabel(type: TransactionType, types: TransactionType[]): string {
+    const parent = types.find((candidate) => candidate.id === type.parentId);
+    return parent ? `${parent.name} › ${type.name}` : type.name;
+}
+
+/**
+ * The types a transaction item can take: active leaves, since the month's
+ * totals add up leaves only and an item on a parent would count nowhere. In
+ * the order a picker shows them, by their full label.
+ */
+export function selectableTypes(types: TransactionType[]): TransactionType[] {
+    const parents = new Set(types.filter((type) => !type.deletedAt).map((type) => type.parentId));
+    return types
+        .filter((type) => !type.deletedAt && !parents.has(type.id))
+        .sort((a, b) => typeLabel(a, types).localeCompare(typeLabel(b, types), "es"));
 }

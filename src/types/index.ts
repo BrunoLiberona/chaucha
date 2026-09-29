@@ -2,8 +2,9 @@
  * Data model types. The source of truth is MODEL.md.
  *
  * Entities are added as their RF is implemented; today `User` (RF1), `Account`
- * (RF2) and `TransactionType` with its budgets (RF3) exist. The enumerations are
- * complete because they are the shared vocabulary of the whole model.
+ * (RF2), `TransactionType` with its budgets (RF3) and `Transaction` with its
+ * items (RF4) exist. The enumerations are complete because they are the shared
+ * vocabulary of the whole model.
  */
 
 // Conventions (MODEL.md § Convenciones)
@@ -147,6 +148,61 @@ export interface Budget extends Entity {
     month: number;
     amount: number;
 }
+
+/**
+ * RF4. What was paid, received or moved, when, and from which account. The
+ * amount, currency and type are not here: they come from the items, and there
+ * is always at least one (decision 2).
+ *
+ * `accountId` is null only after the account was purged. `timestamp` is an
+ * instant; the day and month it falls in are read in `User.timezone`.
+ *
+ * The last three references are the origin, and at most one is set (see
+ * `transactionOrigin`). `statementId` is not an origin: a card purchase that
+ * came from a recurrence has both. None of them has an entity behind it yet;
+ * they arrive with RF2's statements, RF5, RF7, RF9 and RF10.
+ */
+export interface Transaction extends Entity {
+    userId: string;
+    accountId: string | null;
+    name: string;
+    timestamp: string;
+    statementId: string | null;
+    paidDebtId: string | null;
+    scheduledOccurrenceId: string | null;
+    transferId: string | null;
+}
+
+/**
+ * RF4. One line of a transaction's breakdown.
+ *
+ * `amount` is signed from the account's point of view (decision 30): negative
+ * leaves it, positive comes in. The type's kind only says where the money is
+ * counted, so changing it never moves a balance, and a refund on an expense
+ * type simply lowers the spending. `amount` is the whole line; `quantity` is
+ * informative.
+ *
+ * `baseAmount` is `amount * exchangeRate` in `User.baseCurrency`, frozen when
+ * written so a closed month keeps its figures (MODEL.md § TransactionItem).
+ * `userId` repeats the transaction's, so the database can tie the item to a
+ * type of the same user (decision 32).
+ */
+export interface TransactionItem extends Entity {
+    userId: string;
+    transactionId: string;
+    typeId: string;
+    name: string;
+    currency: Currency;
+    quantity: number;
+    amount: number;
+    exchangeRate: number;
+    baseAmount: number;
+    /** Where the line goes in the breakdown, from 0, as the user wrote it (decision 33). */
+    position: number;
+}
+
+/** Where a transaction came from (RF4); derived from its references, never stored. */
+export type TransactionOrigin = "MANUAL" | "DEBT_PAYMENT" | "SCHEDULED" | "TRANSFER";
 
 /** The user is local-only until there is a cloud account behind it. */
 export function isLocalOnly(user: User): boolean {

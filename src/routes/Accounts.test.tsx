@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import Accounts from "./Accounts";
 import { useAccounts } from "../stores/accounts";
+import { useTransactions } from "../stores/transactions";
+import type { TransactionWithItems } from "../repositories/transactions";
 import type { Account } from "../types";
 
 /**
@@ -12,6 +14,7 @@ import type { Account } from "../types";
  */
 
 const initialAccounts = useAccounts.getState();
+const initialTransactions = useTransactions.getState();
 
 /**
  * An account with every entity field filled in, overridable per test.
@@ -71,7 +74,52 @@ beforeEach(() => {
         restore,
         purge,
     });
+
+    useTransactions.setState(initialTransactions, true);
+    useTransactions.setState({
+        status: "ready",
+        transactions: [],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
 });
+
+/**
+ * A single-item CLP transaction on an account, signed as the model stores it.
+ */
+function aTransaction(id: string, accountId: string, amount: number): TransactionWithItems {
+    const fields = {
+        createdAt: "2026-09-29T12:00:00.000Z",
+        updatedAt: "2026-09-29T12:00:00.000Z",
+        deletedAt: null,
+        userId: "user-1",
+    };
+    return {
+        ...fields,
+        id,
+        accountId,
+        name: "Compra",
+        timestamp: "2026-09-29T15:00:00.000Z",
+        statementId: null,
+        paidDebtId: null,
+        scheduledOccurrenceId: null,
+        transferId: null,
+        items: [
+            {
+                ...fields,
+                id: `${id}-item`,
+                transactionId: id,
+                typeId: "type-1",
+                name: "Compra",
+                currency: "CLP",
+                quantity: 1,
+                amount,
+                exchangeRate: 1,
+                baseAmount: amount,
+                position: 0,
+            },
+        ],
+    };
+}
 
 /**
  * Renders the list inside a router, which its links need.
@@ -98,6 +146,23 @@ describe("active accounts", () => {
         const row = within(activeList()).getByRole("link", { name: /Cuenta RUT/ });
         expect(row).toHaveTextContent("BancoEstado · Cuenta Vista");
         expect(row).toHaveTextContent(/\$250\.000/);
+    });
+
+    it("adds each account's own transactions to its initial balance", () => {
+        useTransactions.setState({
+            transactions: [
+                aTransaction("lunch", "rut", -12500),
+                aTransaction("salary", "rut", 900000),
+                aTransaction("shoes", "visa", -45000),
+            ],
+        });
+
+        renderAccounts();
+
+        const debit = within(activeList()).getByRole("link", { name: /Cuenta RUT/ });
+        expect(debit).toHaveTextContent(/\$1\.137\.500/);
+        const card = within(activeList()).getByRole("link", { name: /Visa/ });
+        expect(card).toHaveTextContent(/\$1\.155\.000/);
     });
 
     it("shows a card's available credit, its limit minus the debt it started with", () => {

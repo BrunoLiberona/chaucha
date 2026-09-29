@@ -5,11 +5,13 @@ import {
     formatYearMonth,
     joinYearMonth,
     plannedBudget,
+    selectableTypes,
+    typeLabel,
     splitYearMonth,
     TYPE_COLORS,
     TYPE_ICONS,
 } from "./transactionTypes";
-import type { Budget, BudgetRule } from "../types";
+import type { Budget, BudgetRule, TransactionType } from "../types";
 
 afterEach(() => {
     vi.useRealTimers();
@@ -166,5 +168,58 @@ describe("plannedBudget", () => {
 
     it("gives none before the first constant", () => {
         expect(plannedBudget("t", "2025-12", rules, months)).toBeNull();
+    });
+});
+
+describe("type pickers", () => {
+    /**
+     * A type with every entity field filled in.
+     */
+    function aType(
+        id: string,
+        name: string,
+        overrides: Partial<TransactionType> = {},
+    ): TransactionType {
+        return {
+            id,
+            name,
+            createdAt: "2026-09-29T12:00:00.000Z",
+            updatedAt: "2026-09-29T12:00:00.000Z",
+            deletedAt: null,
+            userId: "user-1",
+            parentId: null,
+            icon: "🧾",
+            color: "#64748b",
+            kind: "EXPENSE",
+            isSystem: false,
+            ...overrides,
+        };
+    }
+
+    const casa = aType("casa", "Casa");
+    const casaOtros = aType("casa-otros", "Otros", { parentId: "casa" });
+    const otros = aType("otros", "Otros", { isSystem: true });
+    const salud = aType("salud", "Salud");
+    const viejo = aType("viejo", "Viejo", { deletedAt: "2026-09-29T13:00:00.000Z" });
+    const mascotas = aType("mascotas", "Mascotas");
+    const gato = aType("gato", "Gato", {
+        parentId: "mascotas",
+        deletedAt: "2026-09-29T13:00:00.000Z",
+    });
+    const types = [casa, casaOtros, otros, salud, viejo, mascotas, gato];
+
+    it("names a subcategory with its parent, since several share a name", () => {
+        expect(typeLabel(casaOtros, types)).toBe("Casa › Otros");
+        expect(typeLabel(otros, types)).toBe("Otros");
+    });
+
+    it("offers only active leaves, whose items the month's totals add up", () => {
+        // Casa has a child; Mascotas is a leaf again, its only child deleted.
+        expect(selectableTypes(types).map((type) => type.id)).toEqual([
+            "casa-otros",
+            "mascotas",
+            "otros",
+            "salud",
+        ]);
     });
 });

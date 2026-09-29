@@ -124,7 +124,7 @@ test("reclassifies a kind after warning about past months", async ({ page }) => 
 
     await open(page, "Giro");
     await page.getByLabel(/^Naturaleza/).selectOption("EXPENSE");
-    await expect(page.getByText(/reclasifica todas las transacciones/)).toBeVisible();
+    await expect(page.getByText(/reclasifica 0 transacciones de Giro/)).toBeVisible();
     await page.getByRole("button", { name: "Guardar y reclasificar" }).click();
 
     await expect(page).toHaveURL(/\/categorias$/);

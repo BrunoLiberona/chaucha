@@ -112,7 +112,7 @@ Estos dos archivos son la **fuente de verdad**. Léelos antes de implementar cua
 
 ## Estado del código
 
-Implementados RF1 (cuenta e identidad), y de RF2 (cuentas bancarias) y RF3 (tipos de transacción y presupuestos) la parte que no depende de transacciones. Qué falta de cada uno está en su bloque `- Verificación:` de `FEATURES.md`. Lo siguiente, por orden de desarrollo, es RF4 (transacciones).
+Implementados RF1 (cuenta e identidad), y de RF2 (cuentas bancarias), RF3 (tipos de transacción y presupuestos) y RF4 (transacciones) la parte que no depende de entidades posteriores: traspasos, deudas, recurrencias. Qué falta de cada uno está en su bloque `- Verificación:` de `FEATURES.md`. Lo siguiente, por orden de desarrollo, es RF5 (traspasos entre cuentas).
 
 Hasta RF12 las pruebas manuales se hacen en modo local, sin cuenta: fuera de `User`, nada se sube todavía a la nube.
 
@@ -128,7 +128,7 @@ Cómo está organizado, en el orden en que fluye una escritura:
 | Nube | `src/services/sync.ts`, `supabase/migrations/` | Hoy solo sincroniza `User`. Las demás tablas ya tienen esquema y RLS en Supabase, pero se suben recién con la cola de RF12 |
 | Pantallas | `src/routes/`, `src/components/` | Rutas en español (`/cuentas`, `/categorias`, `/ajustes`) protegidas por los guards de `App.tsx`. En la interfaz los tipos de transacción se llaman "categorías" |
 
-Los montos se escriben al estilo chileno (punto de miles, coma decimal) y se leen solo con `parseAmount` de `src/lib/money.ts`, que rechaza lo ambiguo en vez de adivinar.
+Los montos se escriben al estilo chileno (punto de miles, coma decimal) y se leen solo con `parseAmount` de `src/lib/money.ts`, que rechaza lo ambiguo en vez de adivinar. Las fechas se escriben y muestran como DD/MM/AAAA con `DateInput` y `parseDay` (`src/lib/dates.ts`), nunca con `<input type="date">`, que sigue el idioma del navegador y en inglés muestra el mes primero.
 
 Las filas que más de un dispositivo puede crear por su cuenta (los tipos predeterminados, el presupuesto de un tipo en un mes) llevan un id de `derivedId` en `src/lib/id.ts`, no de `newId` (decisión 25). El hash es asíncrono y no es una petición de IndexedDB: dentro de una transacción de Dexie se envuelve en `Dexie.waitFor`, o se calcula antes de abrirla, porque si no la transacción se cierra antes de tiempo.
 
@@ -139,6 +139,8 @@ Cada tabla nueva en Supabase lleva en su migración las políticas RLS contra `c
 Los detalles y el porqué están en `MODEL.md`; esto es el resumen de lo que más fácil se rompe al implementar:
 
 - Toda `Transaction` tiene **al menos un** `TransactionItem`. El monto, la moneda y el tipo se derivan de los ítems y **no** se almacenan en la transacción.
+- `TransactionItem.amount` lleva **signo desde la cuenta**: negativo sale, positivo entra (decisión 30). La naturaleza del tipo no decide el signo; `gastado` es `−Σ baseAmount`.
+- Un ítem solo toma tipos **hoja**. Cuando una hoja recibe su primera subcategoría, sus ítems pasan a ella junto con su presupuesto (decisión 31).
 - Solo los tipos **hoja** con naturaleza `EXPENSE` tienen presupuesto. El de un padre es siempre la suma de sus hijas, y los totales del mes se calculan sobre hojas únicamente para no duplicar.
 - La agregación de presupuesto siempre usa `TransactionItem.baseAmount` (moneda base, congelada al registrar), nunca `amount`.
 - Editar el presupuesto constante **no** cambia meses pasados: inserta una `BudgetRule` nueva con `validFrom` en el mes actual.

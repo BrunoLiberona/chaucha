@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { isCreditType } from "./accounts";
-import { parseAmount } from "./money";
+import { parseDay } from "./dates";
+import { parseAmount, parseRate } from "./money";
 
 /** RF1: a name is required to use the application. */
 export const profileSchema = z.object({
@@ -167,6 +168,113 @@ export const transactionTypeSchema = z
 
 export type TransactionTypeFormValues = z.input<typeof transactionTypeSchema>;
 export type TransactionTypeValues = z.output<typeof transactionTypeSchema>;
+
+/**
+ * RF4. The form always holds a list of items: the simple form shows only the
+ * first one's category and amount, and the schema names that item after the
+ * transaction with a quantity of 1, so the breakdown never shows (RF4).
+ *
+ * Amounts are typed as positive numbers and `direction` gives them their
+ * sign (decision 30). `currency` and `baseCurrency` are not typed: the
+ * form sets them from the account and the user, and a rate is asked only when
+ * they differ. `accountId` is "" only for a transaction whose account was
+ * purged, and comes out as null. `day` is typed as DD/MM/AAAA and comes out
+ * as `YYYY-MM-DD`.
+ */
+export const transactionSchema = z
+    .object({
+        name: z
+            .string()
+            .trim()
+            .min(1, "Ponle un nombre a la transacción")
+            .max(80, "Máximo 80 caracteres"),
+        day: z.string(),
+        accountId: z.string(),
+        currency: z.string(),
+        baseCurrency: z.string(),
+        exchangeRate: z.string(),
+        direction: z.enum(["OUT", "IN"]),
+        split: z.boolean(),
+        items: z
+            .array(
+                z.object({
+                    id: z.string(),
+                    name: z.string(),
+                    typeId: z.string(),
+                    quantity: z.string(),
+                    amount: z.string(),
+                }),
+            )
+            .min(1, "Agrega al menos un ítem"),
+    })
+    .transform((values, ctx) => {
+        // The day, read the Chilean way.
+        const parsedDay = parseDay(values.day);
+        if ("error" in parsedDay) {
+            ctx.addIssue({ code: "custom", path: ["day"], message: parsedDay.error });
+        }
+
+        // The rate, only for a currency other than the base one.
+        let exchangeRate = 1;
+        if (values.currency !== values.baseCurrency) {
+            const parsed = parseRate(values.exchangeRate);
+            if ("error" in parsed) {
+                ctx.addIssue({ code: "custom", path: ["exchangeRate"], message: parsed.error });
+            } else {
+                exchangeRate = parsed.value;
+            }
+        }
+
+        // Each line, reporting problems on its own fields. The simple form has
+        // a single line, whatever the hidden rows still hold.
+        const sign = values.direction === "OUT" ? -1 : 1;
+        const lines = values.split ? values.items : values.items.slice(0, 1);
+        const items = lines.map((item, index) => {
+            /**
+             * Reports a problem on one field of this line.
+             */
+            function issue(field: string, message: string): void {
+                ctx.addIssue({ code: "custom", path: ["items", index, field], message });
+            }
+
+            const name = values.split ? item.name.trim() : values.name;
+            if (name === "") issue("name", "Ponle un nombre al ítem");
+            if (name.length > 80) issue("name", "Máximo 80 caracteres");
+            if (item.typeId === "") issue("typeId", "Elige una categoría");
+
+            const quantity = values.split ? Number(item.quantity.trim()) : 1;
+            if (!Number.isInteger(quantity) || quantity < 1) {
+                issue("quantity", "Un número entero mayor que cero");
+            }
+
+            // Positive as typed: the direction is what signs it.
+            const parsed = parseAmount(item.amount, values.currency);
+            let amount = 0;
+            if ("error" in parsed) issue("amount", parsed.error);
+            else if (parsed.value <= 0) issue("amount", "Ingresa un monto mayor que cero");
+            else amount = sign * parsed.value;
+
+            return {
+                id: item.id === "" ? undefined : item.id,
+                name,
+                typeId: item.typeId,
+                currency: values.currency,
+                quantity,
+                amount,
+                exchangeRate,
+            };
+        });
+
+        return {
+            name: values.name,
+            day: "value" in parsedDay ? parsedDay.value : "",
+            accountId: values.accountId === "" ? null : values.accountId,
+            items,
+        };
+    });
+
+export type TransactionFormValues = z.input<typeof transactionSchema>;
+export type TransactionValues = z.output<typeof transactionSchema>;
 
 const onboardingShape = z.object({
     ...profileSchema.shape,

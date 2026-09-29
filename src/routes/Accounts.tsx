@@ -5,6 +5,7 @@ import { Alert, Button, Card } from "../components/form";
 import { ACCOUNT_TYPE_LABELS, availableCredit, currentBalance } from "../lib/accounts";
 import { formatMoney } from "../lib/money";
 import { useAccounts } from "../stores/accounts";
+import { useTransactions } from "../stores/transactions";
 import type { Account } from "../types";
 
 /**
@@ -15,10 +16,15 @@ export default function Accounts(): JSX.Element {
     const status = useAccounts((s) => s.status);
     const accounts = useAccounts((s) => s.accounts);
     const load = useAccounts((s) => s.load);
+    const transactionsStatus = useTransactions((s) => s.status);
+    const transactions = useTransactions((s) => s.transactions);
+    const loadTransactions = useTransactions((s) => s.load);
 
+    // Balances need the transactions, so both are read before showing any.
     useEffect(() => {
         void load();
-    }, [load]);
+        void loadTransactions();
+    }, [load, loadTransactions]);
 
     const active = accounts.filter((account) => !account.deletedAt);
     const deleted = accounts.filter((account) => account.deletedAt);
@@ -36,7 +42,7 @@ export default function Accounts(): JSX.Element {
                     </Link>
                 </header>
 
-                {status !== "ready" ? (
+                {status !== "ready" || transactionsStatus !== "ready" ? (
                     <p className="text-sm text-slate-500">Cargando…</p>
                 ) : (
                     <>
@@ -52,6 +58,7 @@ export default function Accounts(): JSX.Element {
                                             key={account.id}
                                             account={account}
                                             accounts={accounts}
+                                            balance={currentBalance(account, transactions)}
                                         />
                                     ))}
                                 </ul>
@@ -77,8 +84,16 @@ export default function Accounts(): JSX.Element {
 /**
  * One active account: what it is, and its balance or available credit.
  */
-function AccountRow({ account, accounts }: { account: Account; accounts: Account[] }): JSX.Element {
-    const available = availableCredit(account);
+function AccountRow({
+    account,
+    accounts,
+    balance,
+}: {
+    account: Account;
+    accounts: Account[];
+    balance: number;
+}): JSX.Element {
+    const available = availableCredit(account, balance);
     const payer = accounts.find((other) => other.id === account.paymentAccountId);
 
     // The statement line only says what the user actually filled in.
@@ -118,7 +133,7 @@ function AccountRow({ account, accounts }: { account: Account; accounts: Account
                     ) : (
                         <>
                             <p className="font-medium text-slate-900 tabular-nums">
-                                {formatMoney(currentBalance(account), account.currency)}
+                                {formatMoney(balance, account.currency)}
                             </p>
                             <p className="text-xs text-slate-500">saldo</p>
                         </>

@@ -5,6 +5,7 @@ import {
     formatAmountInput,
     formatMoney,
     parseAmount,
+    parseRate,
 } from "./money";
 
 /**
@@ -131,5 +132,22 @@ describe("formatAmountInput", () => {
         const typed = formatAmountInput("98765432,1", "USD", true);
 
         expect(parseAmount(typed, "USD")).toEqual({ value: 98765432.1 });
+    });
+});
+
+describe("parseRate", () => {
+    it("reads a rate like an amount, with up to six decimals", () => {
+        expect(parseRate("950,25")).toEqual({ value: 950.25 });
+        expect(parseRate("1.050,123456")).toEqual({ value: 1050.123456 });
+    });
+
+    it("refuses more decimals, a zero or a negative rate", () => {
+        expect(parseRate("1,1234567")).toHaveProperty("error");
+        expect(parseRate("0")).toHaveProperty("error");
+        expect(parseRate("-950")).toHaveProperty("error");
+    });
+
+    it("rejects the same ambiguous dots amounts do", () => {
+        expect(parseRate("950.25")).toHaveProperty("error");
     });
 });

@@ -88,12 +88,13 @@ describe("writes", () => {
     });
 
     it("purges a deleted type from the list", async () => {
+        await useTransactionTypes.getState().load();
         const type = await useTransactionTypes.getState().create(cafe);
         await useTransactionTypes.getState().remove(type.id);
 
         await useTransactionTypes.getState().purge(type.id);
 
-        expect(useTransactionTypes.getState().types).toEqual([]);
+        expect(useTransactionTypes.getState().types.map((t) => t.id)).not.toContain(type.id);
         expect(await db.transactionTypes.get(type.id)).toBeUndefined();
     });
 });

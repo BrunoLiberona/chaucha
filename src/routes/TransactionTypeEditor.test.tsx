@@ -78,6 +78,7 @@ beforeEach(() => {
         setMonthBudget: vi.fn().mockResolvedValue(undefined),
         clearMonthBudget: vi.fn().mockResolvedValue(undefined),
         removeBudget: vi.fn().mockResolvedValue(undefined),
+        countReclassified: vi.fn().mockResolvedValue(3),
     };
 
     useSession.setState(initialSession, true);
@@ -196,14 +197,15 @@ describe("an existing type", () => {
         expect(screen.getByRole("button", { name: "🏧" })).toHaveAttribute("aria-pressed", "true");
     });
 
-    it("warns that changing the kind reclassifies past months before saving", async () => {
+    it("warns how many transactions changing the kind reclassifies before saving", async () => {
         const events = userEvent.setup();
         renderAt("/categorias/giro");
 
         expect(screen.queryByText(/reclasifica/)).not.toBeInTheDocument();
         await events.selectOptions(screen.getByLabelText(/^Naturaleza/), "EXPENSE");
 
-        expect(screen.getByText(/reclasifica todas las transacciones/)).toBeInTheDocument();
+        expect(await screen.findByText(/reclasifica 3 transacciones de/)).toBeInTheDocument();
+        expect(actions.countReclassified).toHaveBeenCalledWith("giro");
         await events.click(screen.getByRole("button", { name: "Guardar y reclasificar" }));
         expect(actions.update).toHaveBeenCalledWith(
             "giro",
