@@ -112,7 +112,7 @@ Estos dos archivos son la **fuente de verdad**. Léelos antes de implementar cua
 
 ## Estado del código
 
-Implementados RF1 (cuenta e identidad), y de RF2 (cuentas bancarias), RF3 (tipos de transacción y presupuestos) y RF4 (transacciones) la parte que no depende de entidades posteriores: traspasos, deudas, recurrencias. Qué falta de cada uno está en su bloque `- Verificación:` de `FEATURES.md`. Lo siguiente, por orden de desarrollo, es RF5 (traspasos entre cuentas).
+Implementados RF1 (cuenta e identidad), y de RF2 (cuentas bancarias), RF3 (tipos de transacción y presupuestos), RF4 (transacciones) y RF5 (traspasos entre cuentas) la parte que no depende de entidades posteriores: facturaciones, deudas, recurrencias, ahorros. Qué falta de cada uno está en su bloque `- Verificación:` de `FEATURES.md`. Lo siguiente, por orden de desarrollo, es RF6 (movimientos contra presupuesto).
 
 Hasta RF12 las pruebas manuales se hacen en modo local, sin cuenta: fuera de `User`, nada se sube todavía a la nube.
 
