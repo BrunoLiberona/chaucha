@@ -7,6 +7,7 @@ import { es } from "date-fns/locale";
 import { formatMoney } from "../lib/money";
 import { hasBreakdown, timestampToDay, transactionTotal } from "../lib/transactions";
 import { typeLabel } from "../lib/transactionTypes";
+import { transferLegs } from "../lib/transfers";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useSession } from "../stores/session";
@@ -16,7 +17,7 @@ import type { Account, TransactionType } from "../types";
 
 /**
  * RF4: the user's transactions, newest first and grouped by the day they fall
- * on where the user lives.
+ * on where the user lives. A transfer shows as a single movement (RF5).
  */
 export default function Transactions(): JSX.Element | null {
     const user = useSession((s) => s.user);
@@ -44,10 +45,24 @@ export default function Transactions(): JSX.Element | null {
 
     const ready = [status, accountsStatus, typesStatus].every((s) => s === "ready");
 
+    // The legs of each transfer, which show together as one row.
+    const legsOf = new Map<string, TransactionWithItems[]>();
+    for (const transaction of transactions) {
+        if (transaction.transferId === null) continue;
+        legsOf.set(transaction.transferId, [
+            ...(legsOf.get(transaction.transferId) ?? []),
+            transaction,
+        ]);
+    }
+
     // Consecutive transactions of the same day share a heading; the list is
-    // already sorted newest first.
+    // already sorted newest first. A transfer takes the place of its first
+    // leg, and both legs share the instant, so they fall on the same day.
     const days: { day: string; transactions: TransactionWithItems[] }[] = [];
     for (const transaction of transactions) {
+        if (transaction.transferId && legsOf.get(transaction.transferId)?.[0] !== transaction) {
+            continue;
+        }
         const day = timestampToDay(transaction.timestamp, user.timezone);
         const last = days.at(-1);
         if (last?.day === day) last.transactions.push(transaction);
@@ -68,12 +83,20 @@ export default function Transactions(): JSX.Element | null {
                 </header>
 
                 <div className="flex items-center justify-between gap-2">
-                    <Link
-                        to="/movimientos/nueva"
-                        className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
-                    >
-                        Nueva transacción
-                    </Link>
+                    <div className="flex flex-wrap gap-2">
+                        <Link
+                            to="/movimientos/nueva"
+                            className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
+                        >
+                            Nueva transacción
+                        </Link>
+                        <Link
+                            to="/movimientos/traspasos/nuevo"
+                            className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                        >
+                            Nuevo traspaso
+                        </Link>
+                    </div>
                     {ready && transactions.some(hasBreakdown) && (
                         <Button
                             type="button"
@@ -109,15 +132,28 @@ export default function Transactions(): JSX.Element | null {
                                 {formatDay(day)}
                             </h2>
                             <ul className="divide-y divide-slate-100">
-                                {ofDay.map((transaction) => (
-                                    <TransactionRow
-                                        key={transaction.id}
-                                        transaction={transaction}
-                                        accounts={accounts}
-                                        types={types}
-                                        showItems={showItems}
-                                    />
-                                ))}
+                                {ofDay.map((transaction) => {
+                                    const legs = transaction.transferId
+                                        ? transferLegs(legsOf.get(transaction.transferId) ?? [])
+                                        : null;
+                                    return legs && transaction.transferId ? (
+                                        <TransferRow
+                                            key={transaction.transferId}
+                                            transferId={transaction.transferId}
+                                            {...legs}
+                                            accounts={accounts}
+                                            types={types}
+                                        />
+                                    ) : (
+                                        <TransactionRow
+                                            key={transaction.id}
+                                            transaction={transaction}
+                                            accounts={accounts}
+                                            types={types}
+                                            showItems={showItems}
+                                        />
+                                    );
+                                })}
                             </ul>
                         </section>
                     ))
@@ -157,10 +193,7 @@ function TransactionRow({
     types: TransactionType[];
     showItems: boolean;
 }): JSX.Element {
-    const account = accounts.find((candidate) => candidate.id === transaction.accountId);
-    const accountName = account
-        ? `${account.name}${account.deletedAt ? " (eliminada)" : ""}`
-        : "Sin cuenta";
+    const accountName = accountLabel(transaction.accountId, accounts);
 
     // One category by name; a breakdown across several, by how many.
     const typeIds = [...new Set(transaction.items.map((item) => item.typeId))];
@@ -255,6 +288,65 @@ function TransactionRow({
                     )}
                 </ul>
             )}
+        </li>
+    );
+}
+
+/**
+ * An account by name, marked when it was deleted (RF2); a purged one is gone.
+ */
+function accountLabel(accountId: string | null, accounts: Account[]): string {
+    const account = accounts.find((candidate) => candidate.id === accountId);
+    return account ? `${account.name}${account.deletedAt ? " (eliminada)" : ""}` : "Sin cuenta";
+}
+
+/**
+ * A transfer as one movement (RF5): from which account to which, and how much
+ * moved. It is neither spending nor income, so the amount carries no sign;
+ * across currencies it shows what left and what arrived.
+ */
+function TransferRow({
+    transferId,
+    from,
+    to,
+    accounts,
+    types,
+}: {
+    transferId: string;
+    from: TransactionWithItems;
+    to: TransactionWithItems;
+    accounts: Account[];
+    types: TransactionType[];
+}): JSX.Element {
+    const [sent] = from.items;
+    const [arrived] = to.items;
+    const type = types.find((candidate) => candidate.id === sent.typeId);
+    const leaving = formatMoney(-sent.amount, sent.currency);
+    const amount =
+        sent.currency === arrived.currency
+            ? leaving
+            : `${leaving} → ${formatMoney(arrived.amount, arrived.currency)}`;
+
+    return (
+        <li className="p-4 transition hover:bg-slate-50">
+            <Link
+                to={`/movimientos/traspasos/${transferId}`}
+                className="flex items-center justify-between gap-4"
+            >
+                <div className="flex min-w-0 items-center gap-3">
+                    <span aria-hidden="true" className="text-xl">
+                        {type?.icon ?? "🔁"}
+                    </span>
+                    <div className="min-w-0">
+                        <p className="truncate font-medium text-slate-900">{from.name}</p>
+                        <p className="truncate text-sm text-slate-600">
+                            {accountLabel(from.accountId, accounts)} →{" "}
+                            {accountLabel(to.accountId, accounts)}
+                        </p>
+                    </div>
+                </div>
+                <p className="shrink-0 font-medium text-slate-600 tabular-nums">{amount}</p>
+            </Link>
         </li>
     );
 }

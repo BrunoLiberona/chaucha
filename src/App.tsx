@@ -14,6 +14,7 @@ import TransactionEditor from "./routes/TransactionEditor";
 import TransactionTypeEditor from "./routes/TransactionTypeEditor";
 import Transactions from "./routes/Transactions";
 import TransactionTypes from "./routes/TransactionTypes";
+import TransferEditor from "./routes/TransferEditor";
 import { useSession } from "./stores/session";
 
 /**
@@ -181,6 +182,22 @@ function App(): JSX.Element {
                     element={
                         <RequireUser>
                             <TransactionEditor />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/movimientos/traspasos/nuevo"
+                    element={
+                        <RequireUser>
+                            <TransferEditor />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/movimientos/traspasos/:id"
+                    element={
+                        <RequireUser>
+                            <TransferEditor />
                         </RequireUser>
                     }
                 />

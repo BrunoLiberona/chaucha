@@ -6,8 +6,10 @@ import {
     profileSchema,
     transactionSchema,
     transactionTypeSchema,
+    transferSchema,
     type AccountFormValues,
     type TransactionFormValues,
+    type TransferFormValues,
 } from "./schemas";
 
 describe("profileSchema", () => {
@@ -433,5 +435,85 @@ describe("transactionSchema", () => {
 
     it("turns an empty account into none, which only a purged account's transaction has", () => {
         expect(transactionSchema.parse({ ...simple, accountId: "" }).accountId).toBeNull();
+    });
+});
+
+describe("transferSchema", () => {
+    const transfer: TransferFormValues = {
+        name: " Traspaso ",
+        day: "02/10/2026",
+        fromAccountId: "rut",
+        toAccountId: "ahorro",
+        fromCurrency: "CLP",
+        toCurrency: "CLP",
+        baseCurrency: "CLP",
+        typeId: "traspaso",
+        amount: "100.000",
+        received: "",
+        baseRate: "",
+    };
+
+    /**
+     * The messages the schema reports, by field.
+     */
+    function errors(values: TransferFormValues): Record<string, string> {
+        const result = transferSchema.safeParse(values);
+        if (result.success) return {};
+        return Object.fromEntries(
+            result.error.issues.map((issue) => [issue.path.join("."), issue.message]),
+        );
+    }
+
+    it("reads a transfer within one currency, where the same amount arrives as leaves", () => {
+        expect(transferSchema.parse(transfer)).toEqual({
+            name: "Traspaso",
+            day: "2026-10-02",
+            fromAccountId: "rut",
+            toAccountId: "ahorro",
+            typeId: "traspaso",
+            amount: 100000,
+            received: 100000,
+            baseRate: 1,
+        });
+    });
+
+    it("asks what arrives when the currencies differ, read in the destination's currency", () => {
+        const values = { ...transfer, fromCurrency: "USD", amount: "100,50", received: "95.000" };
+
+        expect(transferSchema.parse(values)).toMatchObject({ amount: 100.5, received: 95000 });
+        expect(errors({ ...values, received: "" })).toHaveProperty("received");
+    });
+
+    it("asks the rate to the base currency only when neither account is in it", () => {
+        const values = {
+            ...transfer,
+            fromCurrency: "USD",
+            toCurrency: "EUR",
+            amount: "100",
+            received: "90",
+        };
+
+        expect(errors(values)).toHaveProperty("baseRate");
+        expect(transferSchema.parse({ ...values, baseRate: "950" }).baseRate).toBe(950);
+        expect(
+            transferSchema.parse({ ...values, toCurrency: "CLP", received: "95.000" }).baseRate,
+        ).toBe(1);
+    });
+
+    it("refuses the same account on both sides", () => {
+        expect(errors({ ...transfer, toAccountId: "rut" })).toEqual({
+            toAccountId: "Elige una cuenta distinta a la de origen",
+        });
+    });
+
+    it("refuses a zero amount and a missing category", () => {
+        expect(errors({ ...transfer, amount: "0", typeId: "" })).toEqual({
+            amount: "Ingresa un monto mayor que cero",
+            typeId: "Elige una categoría",
+        });
+    });
+
+    it("turns a purged side into no account", () => {
+        expect(transferSchema.parse({ ...transfer, fromAccountId: "" }).fromAccountId).toBeNull();
     });
 });

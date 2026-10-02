@@ -45,12 +45,12 @@ function anAccount(overrides: Partial<Account> = {}): Account {
 }
 
 describe("schema", () => {
-    it("declares version 5 with the indexes the queries need", () => {
+    it("declares version 6 with the indexes the queries need", () => {
         // A failure here means someone edited an existing `.version()` instead
         // of adding a new one. Doing that leaves devices that already ran the
         // old version with a schema nobody upgrades. Every new table or index
         // goes in as an additional version, with its own migration test below.
-        expect(db.verno).toBe(5);
+        expect(db.verno).toBe(6);
         expect(db.users.schema.primKey.keyPath).toBe("id");
         expect(db.users.schema.indexes.map((index) => index.name).sort()).toEqual([
             "uid",
@@ -64,6 +64,13 @@ describe("schema", () => {
         ]);
         expect(db.transactions.schema.indexes.map((index) => index.name).sort()).toEqual([
             "accountId",
+            "transferId",
+            "updatedAt",
+            "userId",
+        ]);
+        expect(db.transfers.schema.indexes.map((index) => index.name).sort()).toEqual([
+            "fromAccountId",
+            "toAccountId",
             "updatedAt",
             "userId",
         ]);
@@ -177,6 +184,45 @@ describe("upgrade from version 4", () => {
             amount: -1,
             position: 0,
         });
+    });
+});
+
+describe("upgrade from version 5", () => {
+    it("keeps the transactions of a device that ran RF4 and finds legs by their transfer", async () => {
+        // Rebuild the device as RF4 left it: version 5, with a manual transaction.
+        db.close();
+        await Dexie.delete("payments-app");
+        const old = new Dexie("payments-app");
+        old.version(1).stores({ users: "id, uid, updatedAt" });
+        old.version(2).stores({ accounts: "id, userId, paymentAccountId, updatedAt" });
+        old.version(3).stores({
+            transactionTypes: "id, userId, parentId, updatedAt",
+            budgetRules: "id, typeId, updatedAt",
+            budgets: "id, typeId, updatedAt",
+        });
+        old.version(4).stores({
+            transactions: "id, userId, accountId, updatedAt",
+            transactionItems: "id, userId, transactionId, typeId, updatedAt",
+        });
+        old.version(5).stores({});
+        await old.table("transactions").add({ id: "t-1", userId: "user-1", transferId: null });
+        old.close();
+
+        await db.open();
+        await db.transactions.add({
+            id: "leg-1",
+            userId: "user-1",
+            transferId: "transfer-1",
+        } as never);
+
+        expect(await db.transactions.get("t-1")).toEqual({
+            id: "t-1",
+            userId: "user-1",
+            transferId: null,
+        });
+        const legs = await db.transactions.where("transferId").equals("transfer-1").toArray();
+        expect(legs.map((leg) => leg.id)).toEqual(["leg-1"]);
+        expect(await db.transfers.count()).toBe(0);
     });
 });
 

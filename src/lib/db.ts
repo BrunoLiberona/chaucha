@@ -6,6 +6,7 @@ import type {
     Transaction,
     TransactionItem,
     TransactionType,
+    Transfer,
     User,
 } from "../types";
 
@@ -25,6 +26,7 @@ class AppDatabase extends Dexie {
     budgets!: EntityTable<Budget, "id">;
     transactions!: EntityTable<Transaction, "id">;
     transactionItems!: EntityTable<TransactionItem, "id">;
+    transfers!: EntityTable<Transfer, "id">;
 
     constructor() {
         super("payments-app");
@@ -69,6 +71,14 @@ class AppDatabase extends Dexie {
                         item.position = 0;
                     });
             });
+
+        // RF5. A transfer's accounts are indexed for purging an account, which
+        // leaves the transfer without it, and a transaction's `transferId` to
+        // find the two legs of a transfer.
+        this.version(6).stores({
+            transfers: "id, userId, fromAccountId, toAccountId, updatedAt",
+            transactions: "id, userId, accountId, transferId, updatedAt",
+        });
     }
 }
 

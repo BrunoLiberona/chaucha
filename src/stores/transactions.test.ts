@@ -3,6 +3,7 @@ import { useTransactions } from "./transactions";
 import { useSession } from "./session";
 import { createAccount } from "../repositories/accounts";
 import type { TransactionInput } from "../repositories/transactions";
+import type { TransferInput } from "../repositories/transfers";
 import { ensureDefaultTypes, listTypes } from "../repositories/transactionTypes";
 import { createUser } from "../repositories/users";
 import { db } from "../lib/db";
@@ -18,6 +19,7 @@ const initialSession = useSession.getState();
 
 let user: User;
 let purchase: TransactionInput;
+let move: TransferInput;
 
 beforeEach(async () => {
     useTransactions.setState(initialTransactions, true);
@@ -26,8 +28,7 @@ beforeEach(async () => {
     user = await createUser({ name: "Bruno", baseCurrency: "CLP", timezone: "America/Santiago" });
     useSession.setState({ status: "ready", user });
 
-    const account = await createAccount(user.id, {
-        name: "Cuenta RUT",
+    const debit = {
         institution: "BancoEstado",
         type: "SIGHT",
         currency: "CLP",
@@ -36,10 +37,14 @@ beforeEach(async () => {
         statementClosingDay: null,
         paymentDueDay: null,
         paymentAccountId: null,
-    });
+    } as const;
+    const account = await createAccount(user.id, { ...debit, name: "Cuenta RUT" });
+    const savings = await createAccount(user.id, { ...debit, name: "Cuenta de ahorro" });
     await ensureDefaultTypes(user.id);
-    const supermercado = (await listTypes(user.id)).find((type) => type.name === "Supermercado");
-    if (!supermercado) throw new Error("No Supermercado");
+    const types = await listTypes(user.id);
+    const supermercado = types.find((type) => type.name === "Supermercado");
+    const traspaso = types.find((type) => type.name === "Traspaso");
+    if (!supermercado || !traspaso) throw new Error("No default types");
 
     purchase = {
         accountId: account.id,
@@ -55,6 +60,16 @@ beforeEach(async () => {
                 exchangeRate: 1,
             },
         ],
+    };
+    move = {
+        fromAccountId: account.id,
+        toAccountId: savings.id,
+        name: "Traspaso",
+        timestamp: "2026-10-02T15:00:00.000Z",
+        typeId: traspaso.id,
+        amount: 100000,
+        received: 100000,
+        baseRate: 1,
     };
 });
 
@@ -93,6 +108,32 @@ describe("writes", () => {
         const created = await useTransactions.getState().create(purchase);
 
         await useTransactions.getState().remove(created.id);
+
+        expect(useTransactions.getState().transactions).toEqual([]);
+    });
+
+    it("shows a new transfer as its two legs as soon as it is stored", async () => {
+        const transfer = await useTransactions.getState().createTransfer(move);
+
+        const { transactions } = useTransactions.getState();
+        expect(transactions.map((t) => t.transferId)).toEqual([transfer.id, transfer.id]);
+    });
+
+    it("shows an edited transfer in place", async () => {
+        const transfer = await useTransactions.getState().createTransfer(move);
+
+        await useTransactions.getState().updateTransfer(transfer.id, { ...move, name: "Ahorro" });
+
+        expect(useTransactions.getState().transactions.map((t) => t.name)).toEqual([
+            "Ahorro",
+            "Ahorro",
+        ]);
+    });
+
+    it("takes both legs of a deleted transfer off the list", async () => {
+        const transfer = await useTransactions.getState().createTransfer(move);
+
+        await useTransactions.getState().removeTransfer(transfer.id);
 
         expect(useTransactions.getState().transactions).toEqual([]);
     });

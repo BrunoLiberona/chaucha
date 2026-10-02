@@ -2,9 +2,9 @@
  * Data model types. The source of truth is MODEL.md.
  *
  * Entities are added as their RF is implemented; today `User` (RF1), `Account`
- * (RF2), `TransactionType` with its budgets (RF3) and `Transaction` with its
- * items (RF4) exist. The enumerations are complete because they are the shared
- * vocabulary of the whole model.
+ * (RF2), `TransactionType` with its budgets (RF3), `Transaction` with its
+ * items (RF4) and `Transfer` (RF5) exist. The enumerations are complete
+ * because they are the shared vocabulary of the whole model.
  */
 
 // Conventions (MODEL.md § Convenciones)
@@ -159,8 +159,8 @@ export interface Budget extends Entity {
  *
  * The last three references are the origin, and at most one is set (see
  * `transactionOrigin`). `statementId` is not an origin: a card purchase that
- * came from a recurrence has both. None of them has an entity behind it yet;
- * they arrive with RF2's statements, RF5, RF7, RF9 and RF10.
+ * came from a recurrence has both. Only `transferId` has an entity behind it
+ * yet (RF5); the rest arrive with RF2's statements, RF7, RF9 and RF10.
  */
 export interface Transaction extends Entity {
     userId: string;
@@ -199,6 +199,23 @@ export interface TransactionItem extends Entity {
     baseAmount: number;
     /** Where the line goes in the breakdown, from 0, as the user wrote it (decision 33). */
     position: number;
+}
+
+/**
+ * RF5. Money moved between two of the user's accounts, as two transactions
+ * pointing here through `transferId` (decision 3): one leaving the origin and
+ * one entering the destination, each with a single item of the same type.
+ *
+ * The accounts are null only once purged; the transfer survives with that leg
+ * orphaned. `exchangeRate` is how many units of the destination's currency one
+ * unit of the origin's bought, and is set only when the two differ.
+ */
+export interface Transfer extends Entity {
+    userId: string;
+    fromAccountId: string | null;
+    toAccountId: string | null;
+    timestamp: string;
+    exchangeRate: number | null;
 }
 
 /** Where a transaction came from (RF4); derived from its references, never stored. */

@@ -2,6 +2,7 @@ import { db } from "../lib/db";
 import { isCreditType } from "../lib/accounts";
 import { newId, now } from "../lib/id";
 import { detachAccount } from "./transactions";
+import { detachAccountFromTransfers } from "./transfers";
 import type { Account, Entity } from "../types";
 
 /**
@@ -132,8 +133,8 @@ export async function restoreAccount(id: string): Promise<Account> {
 /**
  * Physical deletion of an account already deleted logically. What pointed at
  * it is set to null rather than deleted (MODEL.md § Borrado lógico y purgado):
- * the cards paying from it and its transactions, which keep counting in their
- * month's budget. Transfers join with RF5.
+ * the cards paying from it, its transactions, which keep counting in their
+ * month's budget, and its transfers, which keep both legs (RF5).
  *
  * Requiring the logical deletion first is what makes it a two-step decision,
  * since this one cannot be undone.
@@ -142,7 +143,7 @@ export async function purgeAccount(id: string): Promise<void> {
     const current = await requireAccount(id);
     if (!current.deletedAt) throw new Error("Solo se puede purgar una cuenta ya eliminada");
 
-    await db.transaction("rw", db.accounts, db.transactions, async () => {
+    await db.transaction("rw", db.accounts, db.transactions, db.transfers, async () => {
         // Each card that loses its paying account is an edit of that card.
         const timestamp = now();
         const cards = await db.accounts.where("paymentAccountId").equals(id).toArray();
@@ -151,6 +152,7 @@ export async function purgeAccount(id: string): Promise<void> {
         );
 
         await detachAccount(id, timestamp);
+        await detachAccountFromTransfers(id, timestamp);
         await db.accounts.delete(id);
     });
 }

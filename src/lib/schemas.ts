@@ -276,6 +276,98 @@ export const transactionSchema = z
 export type TransactionFormValues = z.input<typeof transactionSchema>;
 export type TransactionValues = z.output<typeof transactionSchema>;
 
+/**
+ * RF5. Amounts are typed as positive numbers, each in its account's currency:
+ * what arrives is asked only when the two currencies differ, and the rate to
+ * the base currency only when neither account is in it (decision 36). The
+ * currencies are not typed: the form sets them from the accounts. An account
+ * is "" only on a side whose account was purged, and comes out as null.
+ */
+export const transferSchema = z
+    .object({
+        name: z
+            .string()
+            .trim()
+            .min(1, "Ponle un nombre al traspaso")
+            .max(80, "Máximo 80 caracteres"),
+        day: z.string(),
+        fromAccountId: z.string(),
+        toAccountId: z.string(),
+        fromCurrency: z.string(),
+        toCurrency: z.string(),
+        baseCurrency: z.string(),
+        typeId: z.string(),
+        amount: z.string(),
+        received: z.string(),
+        baseRate: z.string(),
+    })
+    .transform((values, ctx) => {
+        /**
+         * Reports a problem on one field.
+         */
+        function issue(field: string, message: string): void {
+            ctx.addIssue({ code: "custom", path: [field], message });
+        }
+
+        // The day, read the Chilean way.
+        const parsedDay = parseDay(values.day);
+        if ("error" in parsedDay) issue("day", parsedDay.error);
+
+        // Two different accounts, and a category.
+        if (values.fromAccountId !== "" && values.fromAccountId === values.toAccountId) {
+            issue("toAccountId", "Elige una cuenta distinta a la de origen");
+        }
+        if (values.typeId === "") issue("typeId", "Elige una categoría");
+
+        // What leaves, and what arrives: the same amount within one currency.
+        const amount = positiveAmount(values.amount, values.fromCurrency, (message) => {
+            issue("amount", message);
+        });
+        const received =
+            values.fromCurrency === values.toCurrency
+                ? amount
+                : positiveAmount(values.received, values.toCurrency, (message) => {
+                      issue("received", message);
+                  });
+
+        // The rate, only when neither side is in the base currency.
+        let baseRate = 1;
+        if (
+            values.fromCurrency !== values.baseCurrency &&
+            values.toCurrency !== values.baseCurrency
+        ) {
+            const parsed = parseRate(values.baseRate);
+            if ("error" in parsed) issue("baseRate", parsed.error);
+            else baseRate = parsed.value;
+        }
+
+        return {
+            name: values.name,
+            day: "value" in parsedDay ? parsedDay.value : "",
+            fromAccountId: values.fromAccountId === "" ? null : values.fromAccountId,
+            toAccountId: values.toAccountId === "" ? null : values.toAccountId,
+            typeId: values.typeId,
+            amount,
+            received,
+            baseRate,
+        };
+    });
+
+/**
+ * An amount typed in a currency, which has to be above zero. Problems go to
+ * `report`, and the result is then 0.
+ */
+function positiveAmount(text: string, currency: string, report: (message: string) => void): number {
+    const parsed = parseAmount(text, currency);
+    if ("error" in parsed) report(parsed.error);
+    else if (parsed.value <= 0) report("Ingresa un monto mayor que cero");
+    else return parsed.value;
+    return 0;
+}
+
+export type TransferFormValues = z.input<typeof transferSchema>;
+export type TransferValues = z.output<typeof transferSchema>;
+
 const onboardingShape = z.object({
     ...profileSchema.shape,
     email: z.string().optional(),
