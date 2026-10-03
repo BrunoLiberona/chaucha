@@ -1,21 +1,57 @@
 import type { JSX } from "react";
-import { Link } from "react-router-dom";
+import { useEffect } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { MonthPicker } from "../components/monthPicker";
+import { monthFigures, type CategoryFigures } from "../lib/budget";
+import { formatMoney } from "../lib/money";
+import { currentYearMonth } from "../lib/transactionTypes";
 import { useSession } from "../stores/session";
+import { useTransactions } from "../stores/transactions";
+import { useTransactionTypes } from "../stores/transactionTypes";
+import type { YearMonth } from "../types";
 
 /**
- * Main screen. Today it only confirms who you are and which mode you are in;
- * the monthly summary arrives with RF6.
+ * RF6: the month at a glance. Its budget against what was spent and is
+ * committed, the income it had, and each expense category with its own
+ * figures, the ones over budget marked. A category opens its movements of
+ * that month.
  */
 export default function Dashboard(): JSX.Element | null {
     const user = useSession((s) => s.user);
     const isSignedIn = useSession((s) => s.isSignedIn);
+    const transactionsStatus = useTransactions((s) => s.status);
+    const transactions = useTransactions((s) => s.transactions);
+    const loadTransactions = useTransactions((s) => s.load);
+    const typesStatus = useTransactionTypes((s) => s.status);
+    const types = useTransactionTypes((s) => s.types);
+    const rules = useTransactionTypes((s) => s.rules);
+    const monthBudgets = useTransactionTypes((s) => s.monthBudgets);
+    const loadTypes = useTransactionTypes((s) => s.load);
+    const [searchParams, setSearchParams] = useSearchParams();
+
+    useEffect(() => {
+        void loadTransactions();
+        void loadTypes();
+    }, [loadTransactions, loadTypes]);
 
     if (!user) return null;
+
+    const ready = transactionsStatus === "ready" && typesStatus === "ready";
+    const asked = searchParams.get("mes");
+    const month: YearMonth =
+        asked !== null && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked)
+            ? asked
+            : currentYearMonth(user.timezone);
+    const figures = monthFigures(month, types, rules, monthBudgets, transactions, user.timezone);
+    // A shortfall reads "-$27.000": the Chilean format would put the minus
+    // after the currency sign.
+    const money = (amount: number): string =>
+        (amount < 0 ? "-" : "") + formatMoney(Math.abs(amount), user.baseCurrency);
 
     return (
         <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
+                <header className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                         <h1 className="text-xl font-semibold text-slate-900">Hola, {user.name}</h1>
                         <p className="text-sm text-slate-600">
@@ -24,59 +60,231 @@ export default function Dashboard(): JSX.Element | null {
                                 : "Modo local — solo en este dispositivo"}
                         </p>
                     </div>
-                    <nav className="flex gap-1">
-                        <Link
-                            to="/movimientos"
-                            className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                        >
-                            Movimientos
-                        </Link>
-                        <Link
-                            to="/cuentas"
-                            className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                        >
-                            Cuentas
-                        </Link>
-                        <Link
-                            to="/categorias"
-                            className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                        >
-                            Categorías
-                        </Link>
-                        <Link
-                            to="/ajustes"
-                            className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                        >
-                            Ajustes
-                        </Link>
+                    <nav className="flex flex-wrap gap-1">
+                        {(
+                            [
+                                ["/movimientos", "Movimientos"],
+                                ["/cuentas", "Cuentas"],
+                                ["/categorias", "Categorías"],
+                                ["/ajustes", "Ajustes"],
+                            ] as const
+                        ).map(([to, label]) => (
+                            <Link
+                                key={to}
+                                to={to}
+                                className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                            >
+                                {label}
+                            </Link>
+                        ))}
                     </nav>
                 </header>
 
-                <section className="rounded-2xl bg-white p-6 shadow-sm">
-                    <p className="text-sm text-slate-600">
-                        Moneda base <strong className="text-slate-900">{user.baseCurrency}</strong>{" "}
-                        · Zona horaria <strong className="text-slate-900">{user.timezone}</strong>
-                    </p>
-                    <p className="mt-4 text-sm text-slate-500">
-                        El resumen del mes llega con RF6. Por ahora puedes registrar tus{" "}
-                        <Link
-                            to="/movimientos"
-                            className="font-medium underline underline-offset-2"
+                <MonthPicker
+                    month={month}
+                    onChange={(next) => {
+                        setSearchParams({ mes: next }, { replace: true });
+                    }}
+                />
+
+                {!ready ? (
+                    <p className="text-sm text-slate-500">Cargando…</p>
+                ) : (
+                    <>
+                        <section
+                            aria-labelledby="month-summary"
+                            className="space-y-4 rounded-2xl bg-white p-6 shadow-sm"
                         >
-                            movimientos
-                        </Link>
-                        , tus{" "}
-                        <Link to="/cuentas" className="font-medium underline underline-offset-2">
-                            cuentas bancarias
-                        </Link>{" "}
-                        y ordenar tus{" "}
-                        <Link to="/categorias" className="font-medium underline underline-offset-2">
-                            categorías y presupuestos
-                        </Link>
-                        .
-                    </p>
-                </section>
+                            <h2 id="month-summary" className="font-semibold text-slate-900">
+                                Presupuesto del mes
+                            </h2>
+                            <dl className="grid grid-cols-2 gap-4">
+                                <Figure label="Presupuestado" value={money(figures.planned)} />
+                                <Figure label="Gastado" value={money(figures.spent)} />
+                                <Figure
+                                    label="Comprometido"
+                                    value={money(figures.committed)}
+                                    hint="Deudas y recurrencias pendientes"
+                                />
+                                <Figure
+                                    label="Disponible"
+                                    value={money(figures.available)}
+                                    alert={figures.available < 0}
+                                />
+                            </dl>
+                            <Progress
+                                used={figures.spent + figures.committed}
+                                planned={figures.planned}
+                            />
+                            <dl className="grid grid-cols-2 gap-4 border-t border-slate-100 pt-4">
+                                <Figure label="Ingresos del mes" value={money(figures.income)} />
+                                <Figure
+                                    label="Queda del ingreso"
+                                    value={money(figures.incomeLeft)}
+                                    hint="Tras lo gastado y comprometido"
+                                    alert={figures.incomeLeft < 0}
+                                />
+                            </dl>
+                        </section>
+
+                        <section
+                            aria-labelledby="by-category"
+                            className="rounded-2xl bg-white shadow-sm"
+                        >
+                            <h2
+                                id="by-category"
+                                className="px-6 pt-6 pb-2 font-semibold text-slate-900"
+                            >
+                                Por categoría
+                            </h2>
+                            {figures.categories.length === 0 ? (
+                                <p className="px-6 pb-6 text-sm text-slate-600">
+                                    Este mes no tiene presupuesto ni gastos.{" "}
+                                    <Link
+                                        to="/categorias"
+                                        className="font-medium underline underline-offset-2"
+                                    >
+                                        Define tus presupuestos
+                                    </Link>
+                                    .
+                                </p>
+                            ) : (
+                                <ul className="divide-y divide-slate-100">
+                                    {figures.categories.map((category) => (
+                                        <CategoryRow
+                                            key={category.type.id}
+                                            category={category}
+                                            month={month}
+                                            money={money}
+                                        />
+                                    ))}
+                                </ul>
+                            )}
+                        </section>
+                    </>
+                )}
             </div>
         </div>
+    );
+}
+
+/**
+ * One figure of the month with its label, red when it went negative.
+ */
+function Figure({
+    label,
+    value,
+    hint,
+    alert = false,
+}: {
+    label: string;
+    value: string;
+    hint?: string;
+    alert?: boolean;
+}): JSX.Element {
+    return (
+        <div>
+            <dt className="text-sm text-slate-500">{label}</dt>
+            <dd
+                className={`text-lg font-semibold tabular-nums ${
+                    alert ? "text-red-700" : "text-slate-900"
+                }`}
+            >
+                {value}
+            </dd>
+            {hint && <dd className="text-xs text-slate-400">{hint}</dd>}
+        </div>
+    );
+}
+
+/**
+ * How much of a budget is used, full and red once it is exceeded. A missing
+ * budget with spending is exceeded too (decision 38).
+ */
+function Progress({ used, planned }: { used: number; planned: number }): JSX.Element {
+    const over = used > planned;
+    const share = planned > 0 ? Math.min(Math.max(used / planned, 0), 1) : used > 0 ? 1 : 0;
+
+    return (
+        <div className="h-2 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+            <div
+                className={`h-full rounded-full ${over ? "bg-red-500" : "bg-emerald-500"}`}
+                style={{ width: `${String(Math.round(share * 100))}%` }}
+            />
+        </div>
+    );
+}
+
+/**
+ * A category of the month, linking to its movements. A parent lists its
+ * subcategories under it with their own figures.
+ */
+function CategoryRow({
+    category,
+    month,
+    money,
+}: {
+    category: CategoryFigures;
+    month: YearMonth;
+    money: (amount: number) => string;
+}): JSX.Element {
+    const { type, planned, spent, committed, over } = category;
+    const excess = spent + committed - (planned ?? 0);
+
+    return (
+        <li className="px-6 py-4">
+            <Link
+                to={`/movimientos?mes=${month}&categoria=${type.id}`}
+                className="block space-y-2 rounded-lg transition hover:opacity-80"
+            >
+                <div className="flex items-center justify-between gap-3">
+                    <p className="flex min-w-0 items-center gap-2 font-medium text-slate-900">
+                        <span aria-hidden="true">{type.icon}</span>
+                        <span className="truncate">
+                            {type.name}
+                            {type.deletedAt ? " (eliminada)" : ""}
+                        </span>
+                    </p>
+                    <p className="shrink-0 text-sm text-slate-600 tabular-nums">
+                        {money(spent)}
+                        {planned === null ? " · sin presupuesto" : ` de ${money(planned)}`}
+                    </p>
+                </div>
+                <Progress used={spent + committed} planned={planned ?? 0} />
+                {over && (
+                    <p className="text-sm font-medium text-red-700">Excedida por {money(excess)}</p>
+                )}
+            </Link>
+            {category.children.length > 0 && (
+                <ul
+                    aria-label={`Subcategorías de ${type.name}`}
+                    className="mt-3 space-y-1 border-l border-slate-200 pl-3 text-sm"
+                >
+                    {category.children.map((child) => (
+                        <li key={child.type.id}>
+                            <Link
+                                to={`/movimientos?mes=${month}&categoria=${child.type.id}`}
+                                className="flex justify-between gap-3 text-slate-600 hover:text-slate-900"
+                            >
+                                <span className="truncate">
+                                    {child.type.name}
+                                    {child.type.deletedAt ? " (eliminada)" : ""}
+                                </span>
+                                <span
+                                    className={`shrink-0 tabular-nums ${
+                                        child.over ? "font-medium text-red-700" : ""
+                                    }`}
+                                >
+                                    {money(child.spent)}
+                                    {child.planned === null
+                                        ? " · sin presupuesto"
+                                        : ` de ${money(child.planned)}`}
+                                </span>
+                            </Link>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </li>
     );
 }

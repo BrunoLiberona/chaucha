@@ -201,6 +201,15 @@ export function joinYearMonth(year: number, month: number): YearMonth {
 }
 
 /**
+ * The month that many months after this one, or before it when negative.
+ */
+export function shiftYearMonth(yearMonth: YearMonth, months: number): YearMonth {
+    const { year, month } = splitYearMonth(yearMonth);
+    const index = year * 12 + month - 1 + months;
+    return joinYearMonth(Math.floor(index / 12), (index % 12) + 1);
+}
+
+/**
  * A month as the interface names it, such as "septiembre de 2026".
  */
 export function formatYearMonth(yearMonth: YearMonth): string {

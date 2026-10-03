@@ -48,7 +48,7 @@ async function register(page: Page, name: string, category: string, amount: stri
     await choose(page.getByLabel("Categoría"), category);
     await page.getByLabel("Monto (CLP)").fill(amount);
     await page.getByRole("button", { name: "Registrar transacción" }).click();
-    await expect(page).toHaveURL(/\/movimientos$/);
+    await expect(page).toHaveURL(/\/movimientos\?mes=\d{4}-\d{2}$/);
 }
 
 /**
@@ -80,7 +80,7 @@ test("registers an expense and an income, which move the balance and survive a r
     await expect(page.getByRole("radio", { name: "Entra a la cuenta" })).toBeChecked();
     await page.getByLabel("Monto (CLP)").fill("900000");
     await page.getByRole("button", { name: "Registrar transacción" }).click();
-    await expect(page).toHaveURL(/\/movimientos$/);
+    await expect(page).toHaveURL(/\/movimientos\?mes=\d{4}-\d{2}$/);
 
     const lider = page.getByRole("link", { name: /Líder/ });
     await expect(lider).toContainText("Cuenta RUT · Mercadería › Supermercado");
@@ -143,7 +143,7 @@ test("splits a purchase into items, and edits the breakdown later", async ({ pag
         .getByRole("button", { name: "Quitar ítem" })
         .click();
     await page.getByRole("button", { name: "Guardar cambios" }).click();
-    await expect(page).toHaveURL(/\/movimientos$/);
+    await expect(page).toHaveURL(/\/movimientos\?mes=\d{4}-\d{2}$/);
 
     await page.reload();
     await expect(page.getByRole("link", { name: /Compra de la semana/ })).toContainText(

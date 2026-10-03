@@ -196,7 +196,8 @@ function TransferForm({
         try {
             if (legs) await update(legs.id, input);
             else await create(input);
-            await navigate("/movimientos");
+            // Back to the month it landed in, which may not be the current one.
+            await navigate(`/movimientos?mes=${values.day.slice(0, 7)}`);
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo guardar");
         }

@@ -62,8 +62,6 @@ test("onboarding without an account, and the device remembers it", async ({ page
 
     await expect(page.getByRole("heading", { name: "Hola, Bruno" })).toBeVisible();
     await expect(page.getByText("Modo local — solo en este dispositivo")).toBeVisible();
-    await expect(page.getByText(/CLP/)).toBeVisible();
-    await expect(page.getByText(/America\/Santiago/)).toBeVisible();
 
     // The replica lives in IndexedDB, so a reload must not send anyone back to
     // onboarding.
@@ -71,6 +69,11 @@ test("onboarding without an account, and the device remembers it", async ({ page
 
     await expect(page).toHaveURL(/\/dashboard$/);
     await expect(page.getByRole("heading", { name: "Hola, Bruno" })).toBeVisible();
+
+    // The currency and zone chosen on the way in are kept.
+    await page.getByRole("link", { name: "Ajustes" }).click();
+    await expect(page.getByLabel(/Moneda base/)).toHaveValue("CLP");
+    await expect(page.getByLabel(/Zona horaria/)).toHaveValue("America/Santiago");
     expect(noise).toEqual([]);
 });
 

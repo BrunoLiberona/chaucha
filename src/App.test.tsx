@@ -1,7 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
 import App from "./App";
 import { useSession } from "./stores/session";
+import { useTransactions } from "./stores/transactions";
+import { useTransactionTypes } from "./stores/transactionTypes";
 import type { User } from "./types";
 
 /**
@@ -39,6 +41,15 @@ beforeEach(() => {
     // `bootstrap` runs on mount; it has its own tests, and leaving the real one
     // here would race every assertion.
     useSession.setState({ bootstrap: vi.fn(), handleAuthChange: vi.fn() });
+});
+
+afterEach(async () => {
+    // The dashboard reads the month from the replica as it opens (RF6); let
+    // that finish before the replica is wiped for the next test.
+    await waitFor(() => {
+        expect(useTransactions.getState().status).not.toBe("loading");
+        expect(useTransactionTypes.getState().status).not.toBe("loading");
+    });
 });
 
 /**
