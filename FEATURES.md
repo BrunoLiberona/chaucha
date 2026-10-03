@@ -78,8 +78,8 @@ Tres notas sobre el orden:
     - [x] **Nombre de la cuenta eliminada en el historial** (2026-09-29, con RF4): la lista de movimientos muestra la cuenta como "(eliminada)". Lo cubren `Transactions.test.tsx` y el último caso de `e2e/rf4-local.spec.ts`.
     - [x] **Saldo a partir de las transacciones** (2026-09-29, con RF4): el saldo es el inicial más los montos con signo de las transacciones vivas de la cuenta (decisión 30), y el cupo disponible de una tarjeta se calcula sobre él. En navegador, un gasto y un sueldo mueven el saldo, dividir y editar una compra lo ajusta, y eliminarla lo devuelve. Los traspasos (RF5) entran por el mismo camino, porque sus patas son transacciones.
     - [x] **Purgado de transacciones** (2026-09-29, con RF4): purgar pone en null `accountId` en sus transacciones, que se conservan con sus ítems, y en Postgres lo hace la clave compuesta con `on delete set null (account_id)`. Lo cubren `accounts.test.ts` y `rls_transactions.test.sql`.
-    - [ ] **Purgado de traspasos:** poner en null las cuentas de un `Transfer` llega con RF5.
-    - [ ] **Facturación:** los días de facturación y de pago se guardan, pero revisar montos por período requiere `CreditStatement` y transacciones (RF4), y pagarla requiere traspasos (RF5).
+    - [x] **Purgado de traspasos** (2026-10-02, con RF5): purgar una cuenta pone en null su lado del `Transfer` y deja las dos patas, la suya sin cuenta. En Postgres lo hacen las claves compuestas con `on delete set null (from_account_id)` y `(to_account_id)`. Lo cubren `transfers.test.ts`, `rls_transfers.test.sql` y el último caso de `e2e/rf5-local.spec.ts`.
+    - [ ] **Facturación:** los días de facturación y de pago se guardan, pero revisar montos por período y pagarla requieren `CreditStatement`. El traspaso con que se paga ya existe desde RF5.
     - [ ] **Efectos de eliminar en otras entidades:** borrar facturaciones (RF4), pausar recurrencias y ahorros (RF7, RF10) y seguir contando en el presupuesto (RF6) se prueban al implementar esas entidades.
     - [ ] **Sincronización:** las cuentas viven solo en el dispositivo hasta RF12. La tabla y su RLS ya existen en Supabase, pero nada las sube todavía. Una prueba manual con sesión iniciada encontró que las cuentas desaparecían al recargar: cada recarga vuelve a adoptar la sesión, y eso vaciaba la réplica aunque el usuario fuera el mismo. Corregido: solo se vacía si la sesión es de otro usuario, y lo cubre `sync.test.ts`. Las pruebas manuales con cuenta quedan para después de RF12.
 
@@ -143,7 +143,7 @@ Tres notas sobre el orden:
     - [x] **Políticas RLS** (2026-09-29): `supabase/tests/rls_transactions.test.sql` (pgTAP) pasa 30 de 30 contra el stack local, con `0005_transactions.sql` y `0006_transaction_item_position.sql` aplicadas. Comprueba que nadie pueda crear transacciones a nombre de otro, ponerlas en una cuenta ajena, darle a un ítem un tipo ajeno ni colgarlo de una transacción ajena, ni ver, editar o borrar lo de otro. También comprueba que se rechacen una transacción sin ítems, ítems en dos monedas, dos orígenes, quitar el último ítem, una posición negativa y escribir el monto base. Además, que una transacción y su ítem escritos en dos sentencias queden bien al commit; que un tipo con ítems no se pueda purgar sin reasignarlos; que purgar una cuenta deje sus transacciones sin ella; y que borrar un usuario se lleve todo. Se comprobó que quitar los triggers hace fallar 6 pruebas, y una clave de tipo no compuesta, 4.
     - [x] **Políticas RLS contra el proyecto real** (2026-09-29): con `0005_transactions.sql` y `0006_transaction_item_position.sql` aplicadas, `supabase test db --linked` pasa 30 de 30 en `rls_transactions`, 23 de 23 en `rls_transaction_types`, 16 de 16 en `rls_accounts` y 12 de 12 en `rls_users`.
     - [ ] **Asociar ítems a otras personas, y borrar sus deudas en cascada:** requiere `Contact` (RF8) y `Debt` (RF9). Editar y eliminar ya cubren todo lo demás.
-    - [ ] **Orígenes distintos del manual:** las columnas existen y el origen se deriva de ellas, con la restricción de uno como máximo en el cliente y en Postgres. Crear transacciones con esos orígenes llega con RF5, RF7, RF9 y RF10, y cada uno agrega su clave foránea.
+    - [ ] **Orígenes distintos del manual:** las columnas existen y el origen se deriva de ellas, con la restricción de uno como máximo en el cliente y en Postgres. El de traspaso llegó con RF5 (2026-10-02), con su clave foránea a `transfers`; los demás llegan con RF7, RF9 y RF10, y cada uno agrega la suya.
     - [ ] **Sincronización:** las transacciones viven solo en el dispositivo hasta RF12. Como la unidad se verifica al commit, RF12 tiene que subir cada transacción con sus ítems en una sola transacción de Postgres, y sin `base_amount`, que es generada.
 
 ## RF5: Registrar Traspasos entre Cuentas
@@ -152,14 +152,24 @@ Tres notas sobre el orden:
 
 - Criterios de Aceptación:
 
-    - [ ] Registrar un traspaso indicando cuenta de origen, cuenta de destino, monto y fecha.
-    - [ ] Un traspaso genera dos transacciones vinculadas entre sí: una de salida en la cuenta de origen y una de entrada en la cuenta de destino.
-    - [ ] Las transacciones de un traspaso se muestran como un solo movimiento en la interfaz, sin que aparezcan como dos gastos independientes.
-    - [ ] Eliminar un traspaso elimina ambas transacciones; no es posible eliminar una sola de sus patas.
-    - [ ] Un traspaso sobrevive a la eliminación de cualquiera de sus cuentas, conservando ambas transacciones y mostrándose con la cuenta faltante indicada como eliminada.
-    - [ ] Los traspasos no afectan ningún presupuesto, al ser de naturaleza Traspaso (RF3).
-    - [ ] Si las cuentas de origen y destino tienen monedas distintas, registrar el tipo de cambio aplicado, permitiendo que los montos de ambas patas difieran.
+    - [x] Registrar un traspaso indicando cuenta de origen, cuenta de destino, monto y fecha.
+    - [x] Un traspaso genera dos transacciones vinculadas entre sí: una de salida en la cuenta de origen y una de entrada en la cuenta de destino.
+    - [x] Las transacciones de un traspaso se muestran como un solo movimiento en la interfaz, sin que aparezcan como dos gastos independientes.
+    - [x] Eliminar un traspaso elimina ambas transacciones; no es posible eliminar una sola de sus patas.
+    - [x] Un traspaso sobrevive a la eliminación de cualquiera de sus cuentas, conservando ambas transacciones y mostrándose con la cuenta faltante indicada como eliminada.
+    - [x] Los traspasos no afectan ningún presupuesto, al ser de naturaleza Traspaso (RF3).
+    - [x] Si las cuentas de origen y destino tienen monedas distintas, registrar el tipo de cambio aplicado, permitiendo que los montos de ambas patas difieran.
     - [ ] Los pagos de facturaciones de tarjeta de crédito (RF2) y las ejecuciones de ahorros (RF10) se registran como traspasos.
+
+- Verificación:
+
+    - [x] **Suite automatizada** (2026-10-02): 45 pruebas nuevas de Vitest (501 en total), sobre la migración de la réplica de la versión 5 a la 6, el repositorio de traspasos con `fake-indexeddb`, el esquema del formulario, el store, el editor de traspasos y la lista. Se comprobó que las reglas clave hacen fallar su prueba si se rompen: no editar ni eliminar una pata sola, dejar el traspaso sin la cuenta purgada, solo categorías de traspaso en el repositorio y en el selector, dos cuentas distintas, el tipo de cambio entre monedas, y abrir el traspaso desde cualquiera de sus patas.
+    - [x] **Camino local en navegador** (2026-10-02): 3 casos de Playwright en `e2e/rf5-local.spec.ts`. Un traspaso entre una cuenta corriente y una de ahorro que se ve como una sola fila sin signo, mueve los dos saldos y persiste tras recargar; editarlo y eliminarlo con confirmación, que devuelve el dinero; y eliminar y purgar la cuenta de destino, tras lo cual el traspaso sigue con "Sin cuenta" y la cuenta de origen conserva su saldo. Consola sin errores ni advertencias. Los 21 casos de RF1 a RF4 siguen pasando.
+    - [x] **Políticas RLS** (2026-10-02): `supabase/tests/rls_transfers.test.sql` (pgTAP) pasa 18 de 18 contra el stack local, con `0007_transfers.sql` aplicada. Comprueba que nadie pueda crear traspasos a nombre de otro, llevarlos a una cuenta ajena ni colgar una pata de un traspaso ajeno, ni ver, editar o borrar lo de otro. También que se rechacen un traspaso con una sola pata, uno cuyas patas no estén una en cada cuenta, y uno de una cuenta a sí misma; que el traspaso y sus patas escritos en sentencias separadas queden bien al commit; que purgar una cuenta deje solo su lado sin ella; y que borrar el traspaso se lleve sus patas. Se comprobó que quitar el trigger hace fallar 3 pruebas, y una clave de cuenta no compuesta, 1.
+    - [x] **Políticas RLS contra el proyecto real** (2026-10-03): con `0007_transfers.sql` aplicada, `supabase test db --linked` pasa 18 de 18 en `rls_transfers`, 30 de 30 en `rls_transactions`, 23 de 23 en `rls_transaction_types`, 16 de 16 en `rls_accounts` y 12 de 12 en `rls_users`.
+    - [ ] **Fuera del presupuesto:** las patas van en categorías de naturaleza Traspaso y llevan `transferId`, que es lo que `gastado` excluye. Que no entren en las cifras del mes se prueba con RF6.
+    - [ ] **Pagos de facturación y ahorros:** requieren `CreditStatement` (RF2) y `SavingSchedule` (RF10), que crearán su traspaso por este mismo repositorio.
+    - [ ] **Sincronización:** los traspasos viven solo en el dispositivo hasta RF12. Como las patas se verifican al commit, RF12 tiene que subir cada traspaso con sus dos patas y sus ítems en una sola transacción de Postgres.
 
 ## RF6: Visualizar Movimientos vs. Presupuesto
 

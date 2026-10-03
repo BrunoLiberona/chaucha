@@ -101,9 +101,10 @@ export async function createTransaction(
 /**
  * Checks a transaction before writing it. `previous` is the stored version when
  * editing: a deleted account or type it already used stays valid, so editing
- * anything else does not fail because of it.
+ * anything else does not fail because of it. Transfers check each of their
+ * legs with it too (RF5).
  */
-async function checkInput(
+export async function checkInput(
     userId: string,
     input: TransactionInput,
     previous: Pick<TransactionWithItems, "accountId" | "items"> | null,
@@ -195,7 +196,7 @@ async function checkTypes(
  * `baseAmount` is frozen here, at the rate the user entered, so later rates
  * never change a closed month.
  */
-function toItem(
+export function toItem(
     transaction: Transaction,
     input: ItemInput,
     position: number,
@@ -234,6 +235,7 @@ export async function updateTransaction(
         [db.transactions, db.transactionItems, db.accounts, db.transactionTypes, db.users],
         async () => {
             const { transaction: current, items: currentItems } = await requireTransaction(id);
+            refuseLeg(current);
             await checkInput(current.userId, input, { ...current, items: currentItems });
 
             const timestamp = now();
@@ -265,6 +267,16 @@ export async function updateTransaction(
 }
 
 /**
+ * A leg of a transfer is edited and deleted only through its transfer, so the
+ * two legs never disagree and neither is left alone (RF5).
+ */
+function refuseLeg(transaction: Transaction): void {
+    if (transaction.transferId !== null) {
+        throw new Error("Es parte de un traspaso: edítalo o elimínalo desde el traspaso");
+    }
+}
+
+/**
  * Looks a live transaction up with its live items, failing when it does not
  * exist or was deleted.
  */
@@ -286,6 +298,7 @@ async function requireTransaction(
 export async function deleteTransaction(id: string): Promise<void> {
     await db.transaction("rw", db.transactions, db.transactionItems, async () => {
         const { transaction: current, items } = await requireTransaction(id);
+        refuseLeg(current);
         const timestamp = now();
 
         await db.transactions.put({

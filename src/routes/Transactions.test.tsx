@@ -311,3 +311,73 @@ describe("the list", () => {
         expect(screen.getByText("Todavía no registras transacciones.")).toBeInTheDocument();
     });
 });
+
+describe("transfers", () => {
+    /**
+     * A transfer's two legs, as the store lists them: the leaving one first.
+     */
+    function legs(
+        id: string,
+        fromAccountId: string | null,
+        toAccountId: string | null,
+        sent: [string, number],
+        arrived: [string, number],
+    ): TransactionWithItems[] {
+        const timestamp = "2026-09-29T15:00:00.000Z";
+        return [
+            {
+                ...aTransaction(`${id}-out`, "Al ahorro", fromAccountId, timestamp, [
+                    ["traspaso", -sent[1]],
+                ]),
+                transferId: id,
+            },
+            {
+                ...aTransaction(`${id}-in`, "Al ahorro", toAccountId, timestamp, [
+                    ["traspaso", arrived[1]],
+                ]),
+                transferId: id,
+            },
+        ].map((leg, index) => ({
+            ...leg,
+            items: leg.items.map((item) => ({
+                ...item,
+                currency: index === 0 ? sent[0] : arrived[0],
+            })),
+        }));
+    }
+
+    beforeEach(() => {
+        useTransactionTypes.setState({
+            types: [
+                ...useTransactionTypes.getState().types,
+                aType("traspaso", "Traspaso", { kind: "TRANSFER", icon: "🔁" }),
+            ],
+        });
+    });
+
+    it("shows the two legs as a single movement, from one account to the other", () => {
+        useTransactions.setState({
+            transactions: legs("t1", "rut", "old", ["CLP", 100000], ["CLP", 100000]),
+        });
+        renderList();
+
+        const links = screen.getAllByRole("link", { name: /Al ahorro/ });
+        expect(links).toHaveLength(1);
+        expect(links[0]).toHaveAttribute("href", "/movimientos/traspasos/t1");
+        expect(links[0]).toHaveTextContent("Cuenta RUT → Antigua (eliminada)");
+        expect(links[0]).toHaveTextContent("$100.000");
+        expect(links[0]).not.toHaveTextContent("-$100.000");
+        expect(links[0]).not.toHaveTextContent("+$100.000");
+    });
+
+    it("shows what left and what arrived across currencies, and a purged side as such", () => {
+        useTransactions.setState({
+            transactions: legs("t2", null, "rut", ["USD", 100], ["CLP", 95000]),
+        });
+        renderList();
+
+        const link = screen.getByRole("link", { name: /Al ahorro/ });
+        expect(link).toHaveTextContent("Sin cuenta → Cuenta RUT");
+        expect(link).toHaveTextContent(/US\$100.*→.*\$95\.000/);
+    });
+});

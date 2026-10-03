@@ -1,0 +1,386 @@
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import TransferEditor from "./TransferEditor";
+import TransactionEditor from "./TransactionEditor";
+import type { TransactionWithItems } from "../repositories/transactions";
+import { useAccounts } from "../stores/accounts";
+import { useSession } from "../stores/session";
+import { useTransactions } from "../stores/transactions";
+import { useTransactionTypes } from "../stores/transactionTypes";
+import type { Account, TransactionType, User } from "../types";
+
+/**
+ * RF5 in the form: a transfer is asked as two accounts and an amount, what
+ * arrives is asked apart only across currencies, and the store gets the whole
+ * transfer, never a leg.
+ */
+
+const initialTransactions = useTransactions.getState();
+const initialAccounts = useAccounts.getState();
+const initialTypes = useTransactionTypes.getState();
+const initialSession = useSession.getState();
+
+const stamps = {
+    createdAt: "2026-10-01T12:00:00.000Z",
+    updatedAt: "2026-10-01T12:00:00.000Z",
+    deletedAt: null,
+};
+
+const user: User = {
+    ...stamps,
+    id: "user-1",
+    name: "Bruno",
+    baseCurrency: "CLP",
+    timezone: "America/Santiago",
+    uid: null,
+    email: null,
+};
+
+/**
+ * An account with every entity field filled in.
+ */
+function anAccount(id: string, name: string, overrides: Partial<Account> = {}): Account {
+    return {
+        ...stamps,
+        id,
+        name,
+        userId: "user-1",
+        institution: "BancoEstado",
+        type: "SIGHT",
+        currency: "CLP",
+        initialBalance: 0,
+        creditLimit: null,
+        statementClosingDay: null,
+        paymentDueDay: null,
+        paymentAccountId: null,
+        ...overrides,
+    };
+}
+
+/**
+ * A type with every entity field filled in.
+ */
+function aType(
+    id: string,
+    name: string,
+    overrides: Partial<TransactionType> = {},
+): TransactionType {
+    return {
+        ...stamps,
+        id,
+        name,
+        userId: "user-1",
+        parentId: null,
+        icon: "🔁",
+        color: "#64748b",
+        kind: "TRANSFER",
+        isSystem: false,
+        ...overrides,
+    };
+}
+
+const rut = anAccount("rut", "Cuenta RUT");
+const savings = anAccount("savings", "Cuenta de ahorro");
+const dollars = anAccount("dollars", "Dólares", { currency: "USD" });
+const euros = anAccount("euros", "Euros", { currency: "EUR" });
+const closed = anAccount("closed", "Cerrada", { deletedAt: "2026-10-01T13:00:00.000Z" });
+
+const traspaso = aType("traspaso", "Traspaso", { isSystem: true });
+const ahorro = aType("ahorro", "Ahorro", { icon: "🐷" });
+const supermercado = aType("super", "Supermercado", { kind: "EXPENSE", icon: "🛒" });
+
+/**
+ * A stored transfer's two legs, the leaving one first. `rate` converts the
+ * leaving leg to the base currency.
+ */
+function aTransfer(
+    id: string,
+    from: [string | null, string, number],
+    to: [string | null, string, number],
+    rate = 1,
+): TransactionWithItems[] {
+    return [
+        aLeg(`${id}-out`, id, from[0], from[1], -from[2], rate),
+        aLeg(`${id}-in`, id, ...to, 1),
+    ];
+}
+
+/**
+ * One leg of a transfer, with its single item in the Ahorro category.
+ */
+function aLeg(
+    id: string,
+    transferId: string,
+    accountId: string | null,
+    currency: string,
+    amount: number,
+    rate: number,
+): TransactionWithItems {
+    return {
+        ...stamps,
+        id,
+        userId: "user-1",
+        accountId,
+        name: "Al ahorro",
+        timestamp: "2026-09-20T15:00:00.000Z",
+        statementId: null,
+        paidDebtId: null,
+        scheduledOccurrenceId: null,
+        transferId,
+        items: [
+            {
+                ...stamps,
+                id: `${id}-0`,
+                userId: "user-1",
+                transactionId: id,
+                typeId: "ahorro",
+                name: "Al ahorro",
+                currency,
+                quantity: 1,
+                amount,
+                exchangeRate: rate,
+                baseAmount: amount * rate,
+                position: 0,
+            },
+        ],
+    };
+}
+
+let actions: Record<string, Mock>;
+
+beforeEach(() => {
+    // 23:00 of the 1st in Santiago, already the 2nd in UTC.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-02T02:00:00.000Z"));
+
+    actions = {
+        createTransfer: vi.fn().mockResolvedValue(undefined),
+        updateTransfer: vi.fn().mockResolvedValue(undefined),
+        removeTransfer: vi.fn().mockResolvedValue(undefined),
+    };
+
+    useSession.setState(initialSession, true);
+    useSession.setState({ status: "ready", user });
+    useTransactions.setState(initialTransactions, true);
+    useTransactions.setState({
+        status: "ready",
+        transactions: [
+            ...aTransfer("t1", ["rut", "CLP", 100000], ["savings", "CLP", 100000]),
+            ...aTransfer("t2", [null, "USD", 100], ["closed", "CLP", 95000], 950),
+        ],
+        load: vi.fn().mockResolvedValue(undefined),
+        ...actions,
+    });
+    useAccounts.setState(initialAccounts, true);
+    useAccounts.setState({
+        status: "ready",
+        accounts: [rut, savings, dollars, euros, closed],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+    useTransactionTypes.setState(initialTypes, true);
+    useTransactionTypes.setState({
+        status: "ready",
+        types: [traspaso, ahorro, supermercado],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+});
+
+afterEach(() => {
+    vi.useRealTimers();
+});
+
+/**
+ * Renders the editors at a path, with the list as the place they return to.
+ */
+function renderAt(path: string): void {
+    render(
+        <MemoryRouter initialEntries={[path]}>
+            <Routes>
+                <Route path="/movimientos" element={<p>Lista de movimientos</p>} />
+                <Route path="/movimientos/traspasos/nuevo" element={<TransferEditor />} />
+                <Route path="/movimientos/traspasos/:id" element={<TransferEditor />} />
+                <Route path="/movimientos/:id" element={<TransactionEditor />} />
+            </Routes>
+        </MemoryRouter>,
+    );
+}
+
+describe("a new transfer", () => {
+    it("starts today, from the first active account to the second, as a Traspaso", () => {
+        renderAt("/movimientos/traspasos/nuevo");
+
+        expect(screen.getByLabelText("Nombre")).toHaveValue("Traspaso");
+        expect(screen.getByLabelText("Fecha")).toHaveValue("01/10/2026");
+        expect(screen.getByLabelText("Desde")).toHaveValue("rut");
+        expect(screen.getByLabelText("Hacia")).toHaveValue("savings");
+        expect(screen.getByLabelText("Categoría")).toHaveValue("traspaso");
+    });
+
+    it("offers transfer categories and active accounts only", () => {
+        renderAt("/movimientos/traspasos/nuevo");
+
+        const categories = within(screen.getByLabelText("Categoría"))
+            .getAllByRole("option")
+            .map((option) => option.textContent);
+        expect(categories).toEqual(["Elige una categoría", "🔁 Traspaso", "🐷 Ahorro"]);
+        const accounts = within(screen.getByLabelText("Desde"))
+            .getAllByRole("option")
+            .map((option) => option.textContent);
+        expect(accounts).toEqual(["Cuenta RUT", "Cuenta de ahorro", "Dólares", "Euros"]);
+    });
+
+    it("hands the store the whole transfer, with the same amount arriving as leaving", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/traspasos/nuevo");
+
+        await events.type(screen.getByLabelText("Monto (CLP)"), "100000");
+        await events.click(screen.getByRole("button", { name: "Registrar traspaso" }));
+
+        expect(actions.createTransfer).toHaveBeenCalledWith({
+            name: "Traspaso",
+            day: "2026-10-01",
+            fromAccountId: "rut",
+            toAccountId: "savings",
+            typeId: "traspaso",
+            amount: 100000,
+            received: 100000,
+            baseRate: 1,
+            // Noon of the 1st in Santiago.
+            timestamp: "2026-10-01T15:00:00.000Z",
+        });
+        expect(await screen.findByText("Lista de movimientos")).toBeInTheDocument();
+    });
+
+    it("asks what arrives when the destination is in another currency, and no rate if one side is the base", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/traspasos/nuevo");
+
+        expect(screen.queryByLabelText(/Llega/)).not.toBeInTheDocument();
+        await events.selectOptions(screen.getByLabelText("Hacia"), "dollars");
+        await events.type(screen.getByLabelText("Sale (CLP)"), "95000");
+        await events.type(screen.getByLabelText("Llega (USD)"), "100");
+        expect(screen.queryByLabelText(/Tipo de cambio/)).not.toBeInTheDocument();
+        await events.click(screen.getByRole("button", { name: "Registrar traspaso" }));
+
+        expect(actions.createTransfer).toHaveBeenCalledWith(
+            expect.objectContaining({ toAccountId: "dollars", amount: 95000, received: 100 }),
+        );
+    });
+
+    it("asks the rate to the base currency when neither account is in it", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/traspasos/nuevo");
+
+        await events.selectOptions(screen.getByLabelText("Desde"), "dollars");
+        await events.selectOptions(screen.getByLabelText("Hacia"), "euros");
+        await events.type(screen.getByLabelText("Sale (USD)"), "100");
+        await events.type(screen.getByLabelText("Llega (EUR)"), "90");
+        await events.type(screen.getByLabelText(/Tipo de cambio/), "950");
+        await events.click(screen.getByRole("button", { name: "Registrar traspaso" }));
+
+        expect(actions.createTransfer).toHaveBeenCalledWith(
+            expect.objectContaining({ amount: 100, received: 90, baseRate: 950 }),
+        );
+    });
+
+    it("refuses the same account on both sides", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/traspasos/nuevo");
+
+        await events.selectOptions(screen.getByLabelText("Hacia"), "rut");
+        await events.type(screen.getByLabelText("Monto (CLP)"), "1000");
+        await events.click(screen.getByRole("button", { name: "Registrar traspaso" }));
+
+        expect(screen.getByText("Elige una cuenta distinta a la de origen")).toBeInTheDocument();
+        expect(actions.createTransfer).not.toHaveBeenCalled();
+    });
+
+    it("shows what the store refuses and stays on the form", async () => {
+        actions.createTransfer.mockRejectedValue(new Error("La cuenta está eliminada"));
+        const events = userEvent.setup();
+        renderAt("/movimientos/traspasos/nuevo");
+
+        await events.type(screen.getByLabelText("Monto (CLP)"), "1000");
+        await events.click(screen.getByRole("button", { name: "Registrar traspaso" }));
+
+        expect(await screen.findByText("La cuenta está eliminada")).toBeInTheDocument();
+        expect(screen.queryByText("Lista de movimientos")).not.toBeInTheDocument();
+    });
+
+    it("sends whoever has fewer than two accounts to create one first", () => {
+        useAccounts.setState({ accounts: [rut, closed] });
+        renderAt("/movimientos/traspasos/nuevo");
+
+        expect(screen.getByText(/necesitas al menos dos cuentas/)).toBeInTheDocument();
+        expect(screen.queryByLabelText("Desde")).not.toBeInTheDocument();
+    });
+});
+
+describe("a stored transfer", () => {
+    it("starts from what its legs store, the amount shown without its sign", () => {
+        renderAt("/movimientos/traspasos/t1");
+
+        expect(screen.getByLabelText("Nombre")).toHaveValue("Al ahorro");
+        expect(screen.getByLabelText("Fecha")).toHaveValue("20/09/2026");
+        expect(screen.getByLabelText("Desde")).toHaveValue("rut");
+        expect(screen.getByLabelText("Hacia")).toHaveValue("savings");
+        expect(screen.getByLabelText("Categoría")).toHaveValue("ahorro");
+        expect(screen.getByLabelText("Monto (CLP)")).toHaveValue("100.000");
+    });
+
+    it("keeps the stored instant when the day does not change", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/traspasos/t1");
+
+        await events.clear(screen.getByLabelText("Nombre"));
+        await events.type(screen.getByLabelText("Nombre"), "Ahorro de octubre");
+        await events.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+        expect(actions.updateTransfer).toHaveBeenCalledWith(
+            "t1",
+            expect.objectContaining({
+                name: "Ahorro de octubre",
+                timestamp: "2026-09-20T15:00:00.000Z",
+            }),
+        );
+    });
+
+    it("keeps a purged side without account and a deleted one it already had", () => {
+        renderAt("/movimientos/traspasos/t2");
+
+        expect(screen.getByLabelText("Desde")).toHaveValue("");
+        expect(screen.getByRole("option", { name: "Sin cuenta (purgada)" })).toBeInTheDocument();
+        expect(screen.getByLabelText("Hacia")).toHaveValue("closed");
+        expect(screen.getByRole("option", { name: "Cerrada (eliminada)" })).toBeInTheDocument();
+        expect(screen.getByLabelText("Sale (USD)")).toHaveValue("100");
+        expect(screen.getByLabelText("Llega (CLP)")).toHaveValue("95.000");
+    });
+
+    it("deletes the whole transfer, after asking", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/traspasos/t1");
+
+        await events.click(screen.getByRole("button", { name: "Eliminar traspaso" }));
+        expect(actions.removeTransfer).not.toHaveBeenCalled();
+        expect(screen.getByText(/No se puede deshacer/)).toBeInTheDocument();
+
+        await events.click(screen.getByRole("button", { name: "Eliminar" }));
+        expect(actions.removeTransfer).toHaveBeenCalledWith("t1");
+        expect(await screen.findByText("Lista de movimientos")).toBeInTheDocument();
+    });
+
+    it("opens from either leg, which is never edited as a transaction of its own", async () => {
+        renderAt("/movimientos/t1-in");
+
+        expect(await screen.findByRole("heading", { name: "Editar traspaso" })).toBeInTheDocument();
+        expect(screen.getByLabelText("Hacia")).toHaveValue("savings");
+    });
+
+    it("tells when it does not exist or was deleted", () => {
+        renderAt("/movimientos/traspasos/nada");
+
+        expect(screen.getByText(/no existe o fue eliminado/)).toBeInTheDocument();
+    });
+});

@@ -1,11 +1,15 @@
 import { create } from "zustand";
 import * as repository from "../repositories/transactions";
 import type { TransactionInput, TransactionWithItems } from "../repositories/transactions";
+import * as transfers from "../repositories/transfers";
+import type { TransferInput } from "../repositories/transfers";
+import type { Transfer } from "../types";
 import { useSession } from "./session";
 
 /**
  * The user's transactions with their breakdown (RF4), and the actions that
- * change them.
+ * change them. Transfers live here too (RF5): they are read as their two legs,
+ * which are transactions, and writing one changes the list.
  *
  * They live only on this device until RF12 brings the sync queue: the tables
  * and their RLS already exist in Supabase, but nothing uploads to them yet.
@@ -13,13 +17,16 @@ import { useSession } from "./session";
 interface TransactionsState {
     /** `loading` while the list is being read from the local replica. */
     status: "idle" | "loading" | "ready";
-    /** Live transactions only, newest first. */
+    /** Live transactions only, newest first, transfer legs included. */
     transactions: TransactionWithItems[];
 
     load: () => Promise<void>;
     create: (input: TransactionInput) => Promise<TransactionWithItems>;
     update: (id: string, input: TransactionInput) => Promise<void>;
     remove: (id: string) => Promise<void>;
+    createTransfer: (input: TransferInput) => Promise<Transfer>;
+    updateTransfer: (id: string, input: TransferInput) => Promise<void>;
+    removeTransfer: (id: string) => Promise<void>;
 }
 
 export const useTransactions = create<TransactionsState>((set) => {
@@ -67,6 +74,22 @@ export const useTransactions = create<TransactionsState>((set) => {
 
         async remove(id) {
             await repository.deleteTransaction(id);
+            await refresh();
+        },
+
+        async createTransfer(input) {
+            const transfer = await transfers.createTransfer(currentUserId(), input);
+            await refresh();
+            return transfer;
+        },
+
+        async updateTransfer(id, input) {
+            await transfers.updateTransfer(id, input);
+            await refresh();
+        },
+
+        async removeTransfer(id) {
+            await transfers.deleteTransfer(id);
             await refresh();
         },
     };

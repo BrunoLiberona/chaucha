@@ -53,6 +53,9 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 31 | Una hoja que recibe su primera subcategoría le traspasa también sus ítems | Igual que el presupuesto (decisión 27): los ítems pasan a la hija y ningún mes cambia su total, porque un ítem en un padre no lo sumaría ninguna hoja. Una hija restaurada vuelve como raíz si su padre ganó ítems propios mientras tanto |
 | 32 | `TransactionItem` repite el `userId` de su transacción | Permite claves foráneas compuestas `(typeId, userId)` y `(transactionId, userId)`, que impiden colgar un ítem de un tipo o una transacción ajenos, y una política RLS directa en vez de una que pase por la transacción |
 | 33 | Los ítems de una transacción guardan su orden | `TransactionItem.position` es la posición en el desglose, desde 0, tal como se escribió. Los ids son aleatorios, así que sin ella el desglose volvía en otro orden y editar por posición tocaba el ítem equivocado |
+| 34 | Las patas de un traspaso comparten una categoría de naturaleza Traspaso que elige el usuario | Cada pata tiene un solo ítem, en la misma categoría. Por defecto es el comodín Traspaso, pero un traspaso a la cuenta de ahorro puede ir como Ahorro. No se acepta una de gasto o ingreso, que lo haría contar como movimiento del mes |
+| 35 | El nombre de un traspaso vive en sus patas | `Transfer` no lleva `name`: las dos patas y sus ítems repiten el que se escribió, "Traspaso" por defecto, y la interfaz lo lee de la pata de salida |
+| 36 | Las dos patas de un traspaso pesan lo mismo en moneda base, con signo opuesto | La pata en moneda base convierte a 1 y la otra deriva su tasa de lo enviado y lo recibido. Si ninguna está en moneda base, se pide la tasa de la de origen. `Transfer.exchangeRate` es lo recibido sobre lo enviado, y es null en la misma moneda, donde lo enviado y lo recibido deben coincidir |
 
 ---
 
@@ -378,7 +381,11 @@ Los pagos de facturaciones de tarjeta (RF2) y las ejecuciones de ahorros (RF10) 
 
 Las cuentas son nullable por la decisión 6: si se purga una, el traspaso sobrevive con la pata huérfana en vez de arrastrar sus transacciones a la eliminación.
 
-Restricción: exactamente dos transacciones por `Transfer`, una con `accountId = fromAccountId` y otra con `accountId = toAccountId`. Se valida **solo al crear**, no como invariante: después de un purgado deja de cumplirse. Es un trigger y no un `CHECK`, porque cruza filas.
+Restricción: exactamente dos transacciones por `Transfer`, una con `accountId = fromAccountId` y otra con `accountId = toAccountId`. Se valida **solo al crear**, no como invariante: después de un purgado deja de cumplirse. Es un trigger y no un `CHECK`, porque cruza filas, y se verifica al commit para que el traspaso y sus patas se escriban juntos en cualquier orden.
+
+**Las patas** (RF5). Cada una es una transacción con un solo ítem, negativo en la de salida y positivo en la de entrada (decisión 30). Es ese signo, y no la cuenta, lo que las distingue: una cuenta purgada deja su pata sin `accountId`. Las dos comparten la categoría (decisión 34) y el nombre (decisión 35), y pesan lo mismo en moneda base (decisión 36).
+
+Un traspaso se edita y se elimina entero: ninguna pata se edita ni se elimina sola como una transacción más, porque quedarían en desacuerdo o una sin la otra. Editarlo reescribe las dos patas conservando sus ids, y eliminarlo deja lápidas en el traspaso, sus patas y sus ítems.
 
 ### RecurringTransaction
 

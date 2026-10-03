@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import { useEffect, useState } from "react";
 import { useFieldArray, useForm, useWatch, type UseFormSetValue } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
 import {
     Alert,
     AmountInput,
@@ -57,6 +57,11 @@ export default function TransactionEditor(): JSX.Element | null {
     const ready = [transactionsStatus, accountsStatus, typesStatus].every((s) => s === "ready");
     const transaction = transactions.find((candidate) => candidate.id === id);
     const hasAccounts = accounts.some((account) => !account.deletedAt);
+
+    // A leg of a transfer is edited through its transfer (RF5).
+    if (transaction?.transferId) {
+        return <Navigate to={`/movimientos/traspasos/${transaction.transferId}`} replace />;
+    }
 
     return (
         <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
