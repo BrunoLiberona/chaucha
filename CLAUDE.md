@@ -112,7 +112,9 @@ Estos dos archivos son la **fuente de verdad**. Léelos antes de implementar cua
 
 ## Estado del código
 
-Implementados RF1 (cuenta e identidad), y de RF2 (cuentas bancarias), RF3 (tipos de transacción y presupuestos), RF4 (transacciones), RF5 (traspasos entre cuentas) y RF6 (movimientos contra presupuesto) la parte que no depende de entidades posteriores: facturaciones, deudas, recurrencias, ahorros. Qué falta de cada uno está en su bloque `- Verificación:` de `FEATURES.md`. Lo siguiente, por orden de desarrollo, es RF7 (transacciones recurrentes).
+Implementados RF1 (cuenta e identidad), y de RF2 (cuentas bancarias), RF3 (tipos de transacción y presupuestos), RF4 (transacciones), RF5 (traspasos entre cuentas), RF6 (movimientos contra presupuesto) y RF7 (transacciones recurrentes) la parte que no depende de entidades posteriores: facturaciones, personas, deudas, ahorros. Qué falta de cada uno está en su bloque `- Verificación:` de `FEATURES.md`. Lo siguiente, por orden de desarrollo, es RF8 (personas).
+
+Las instancias de las recurrencias se materializan al cargar su store, hasta 12 meses adelante (decisión 9), y llevan el id derivado de la recurrencia y su lugar en el calendario. `scheduledDate` es ese lugar y no cambia; `date` es el vencimiento, que el usuario puede mover (decisión 39).
 
 Hasta RF12 las pruebas manuales se hacen en modo local, sin cuenta: fuera de `User`, nada se sube todavía a la nube.
 

@@ -58,6 +58,12 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 36 | Las dos patas de un traspaso pesan lo mismo en moneda base, con signo opuesto | La pata en moneda base convierte a 1 y la otra deriva su tasa de lo enviado y lo recibido. Si ninguna está en moneda base, se pide la tasa de la de origen. `Transfer.exchangeRate` es lo recibido sobre lo enviado, y es null en la misma moneda, donde lo enviado y lo recibido deben coincidir |
 | 37 | Un tipo eliminado conserva su presupuesto hasta el mes en que se eliminó | Desde el mes siguiente no suma presupuesto, pero sus gastos siguen contando en su mes. Así los meses cerrados no cambian (RF3) y el presupuesto no se arrastra para siempre. El mes de la eliminación se lee en `User.timezone` |
 | 38 | Gastar en una categoría sin presupuesto es excederla | `disponible` toma el presupuesto ausente como 0, y la categoría aparece en el resumen marcada como excedida |
+| 39 | Una ocurrencia separa su lugar en el calendario de su fecha de vencimiento | `scheduledDate` es la identidad, la del `UNIQUE` y la del id derivado, y no cambia. `date` es cuándo vence y se puede mover. `edited` marca las que el usuario tocó a mano, que regenerar no pisa. Con una sola fecha, mover una instancia hacía que la siguiente regeneración creara otra en el lugar original |
+| 40 | `ScheduledOccurrence` repite el `userId` de su recurrencia | Como `TransactionItem` (decisión 32): clave compuesta hacia la recurrencia, una política RLS directa, y la transacción que paga una ocurrencia solo puede apuntar a una del mismo usuario |
+| 41 | Pausar quita las instancias pendientes desde hoy, y reanudar omite lo que pasó en la pausa | Las atrasadas y las editadas a mano se quedan. Las fechas que pasaron en pausa se registran como `SKIPPED`: gastan su repetición, y la serie termina donde habría terminado. Una recurrencia nueva con inicio en el pasado genera esas fechas como atrasadas, no las descarta |
+| 42 | Borrar la transacción que pagó una instancia la deja pendiente de nuevo | Si no, la instancia quedaría pagada sin nada que lo respalde. Si la recurrencia ya se eliminó, la instancia se va con ella |
+| 43 | Solo se repiten gastos e ingresos, y el monto de la recurrencia va en positivo | La naturaleza de la categoría pone el signo al pagar (decisión 30). Un tipo con recurrencias no puede pasar a ser traspaso: el traspaso recurrente es el ahorro de RF10 |
+| 44 | Una recurrencia en moneda extranjera guarda una tasa de referencia | `RecurringTransaction.referenceRate` proyecta mientras el usuario no haya ingresado ninguna tasa para esa moneda, y desde entonces manda la última ingresada (decisión 16). La interfaz la pide solo si no hay ninguna, pero se guarda siempre, para que la proyección nunca se quede sin tasa |
 
 ---
 
@@ -403,10 +409,19 @@ RecurringTransaction
   startDate: Date
   endDate: Date?
   totalRepetitions: Integer?
+  referenceRate: Number?   // tasa para proyectar una moneda sin tasa conocida (decisión 44)
   status: ScheduleStatus
 ```
 
 El próximo vencimiento y el conteo de repeticiones se derivan de `startDate` + `recurrence` + las ocurrencias; no se guardan como punteros móviles, que perdían la fecha de inicio original y hacían imposible reconstruir el calendario.
+
+Cada fecha se cuenta desde `startDate`, nunca desde la anterior: una mensual del 31 cae el último día de los meses cortos y vuelve al 31 en los largos, y una anual del 29 de febrero cae el 28 en los años comunes. Termina en `endDate` o tras `totalRepetitions`, nunca con las dos (restricción); sin ninguna, no termina.
+
+`amount` va en positivo y en `currency`, que es la de la cuenta: la naturaleza del tipo pone el signo al pagar, y solo se repiten gastos e ingresos (decisión 43). Como en un ítem, el tipo es siempre una hoja, y cuando una hoja recibe su primera subcategoría la recurrencia pasa a ella (decisión 31).
+
+`status` lo cambia el usuario entre `ACTIVE` y `PAUSED`; `FINISHED` lo pone la generación cuando el calendario se acabó y no queda nada pendiente, y lo quita si algo vuelve a quedar pendiente. Eliminar la cuenta, aunque sea lógicamente, la pausa: para reanudarla hace falta una cuenta activa (RF2). Pausar y reanudar siguen la decisión 41.
+
+Eliminar una recurrencia no es un borrado lógico como el de la decisión 6: no se restaura. Se lleva sus ocurrencias pendientes; las pagadas y las omitidas se quedan, y las transacciones que las pagaron siguen contando.
 
 Las recurrencias de `kind = INCOME` también proyectan ocurrencias, y alimentan el ingreso esperado del mes en vez de consumir presupuesto.
 
@@ -466,13 +481,16 @@ Restricción: los modos calculados (`REMAINING_BUDGET`, `REMAINING_INCOME`) exig
 
 ```
 ScheduledOccurrence
+  userId: User [FK]           // el de su padre (decisión 40)
   recurringTransactionId: RecurringTransaction? [FK]
   savingScheduleId: SavingSchedule? [FK]
-  scheduledDate: Date
+  scheduledDate: Date         // lugar en el calendario, no cambia (decisión 39)
+  date: Date                  // vencimiento, editable
   amount: Number              // resuelto; para ahorros calculados se fija al ejecutar
   exchangeRate: Number        // 1 si la moneda del padre == User.baseCurrency
   baseAmount: Number          // columna generada
   status: OccurrenceStatus
+  edited: Boolean             // fecha o monto cambiados a mano
 ```
 
 `UNIQUE (recurringTransactionId, scheduledDate)`
@@ -483,7 +501,9 @@ Una instancia concreta de una recurrencia o de un ahorro. Existe por dos motivos
 - **RF7** pide filtrar instancias por estado y omitir o editar una instancia puntual. Con las ocurrencias puramente calculadas no hay dónde registrar que una se saltó, se pagó tarde o se editó.
 - **Presupuesto comprometido**: para que un gasto recurrente afecte el presupuesto *antes* de pagarse, tiene que existir como fila consultable.
 
-**Horizonte y generación (decisión 9).** Se materializan de forma perezosa sobre un horizonte móvil de **12 meses**: cuando la aplicación abre un mes, genera las que falten hasta ese límite. Al editar la recurrencia se regeneran, conservando las que ya estén en `PAID` o `SKIPPED`.
+**Horizonte y generación (decisión 9).** Se materializan de forma perezosa sobre un horizonte móvil de **12 meses**: cuando la aplicación abre un mes, genera las que falten hasta ese límite. Al editar la recurrencia se regeneran, conservando las que ya estén en `PAID` o `SKIPPED` y la fecha y el monto de las editadas a mano (decisión 39); las pendientes que el nuevo calendario ya no tiene se van. El id de cada una se deriva de la recurrencia y su `scheduledDate` (decisión 25).
+
+Una ocurrencia pertenece al mes de su `date`, que ya es un día del calendario del usuario y no necesita convertirse por zona horaria.
 
 12 meses es el mínimo que hace visible una recurrencia **anual**. Con un horizonte más corto, un cobro anual no existiría en el sistema hasta estar casi encima. Ir mucho más allá tampoco conviene: son filas de futuro casi todas sin usar que además se sincronizan a todos los dispositivos por RF12.
 
@@ -674,7 +694,7 @@ comprometido(T, M)  = Σ MAX(0, Debt.baseAmount - Debt.paidBaseAmount)
                     + Σ MAX(0, ScheduledOccurrence.baseAmount - reparto(o))
                         donde recurringTransactionId ≠ null, status = PENDING,
                               typeId de su recurrencia = T,
-                              y scheduledDate cae en M
+                              y date cae en M
 
 reparto(o)          = Σ RecurringSplit de la recurrencia de o        // en moneda base
                         FIXED   → value × o.exchangeRate
@@ -701,11 +721,11 @@ disponibleMes(M)    = presupuestadoMes - gastadoMes - comprometidoMes
 
 ahorroProgramado(M) = Σ ScheduledOccurrence.baseAmount
                         donde savingScheduleId ≠ null, status = PENDING,
-                              y scheduledDate cae en M
+                              y date cae en M
 
 ingresoEsperado(M)  = Σ ScheduledOccurrence.baseAmount
                         donde su recurrencia es de kind = INCOME,
-                              status = PENDING, y scheduledDate cae en M
+                              status = PENDING, y date cae en M
                     + Σ TransactionItem.baseAmount
                         de tipos kind = INCOME ya registrados en M
 ```
