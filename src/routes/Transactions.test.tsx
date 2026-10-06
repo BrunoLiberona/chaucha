@@ -472,6 +472,18 @@ describe("month and filters", () => {
         expect(shownNames()).toEqual(["Gas"]);
     });
 
+    it("stays open when the last filter is emptied, so the user keeps their place", async () => {
+        const events = userEvent.setup();
+        renderList();
+
+        await events.click(screen.getByText("Filtros"));
+        await events.type(screen.getByLabelText("Nombre"), "g");
+        await events.clear(screen.getByLabelText("Nombre"));
+
+        expect(screen.getByLabelText("Nombre")).toBeVisible();
+        expect(screen.getByText("Filtros").closest("details")).toHaveAttribute("open");
+    });
+
     it("says when nothing matches, and clears every filter at once", async () => {
         const events = userEvent.setup();
         renderList();

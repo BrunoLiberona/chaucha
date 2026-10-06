@@ -233,6 +233,8 @@ function FilterPanel({
     const sorted = [...types].sort((a, b) =>
         typeLabel(a, types).localeCompare(typeLabel(b, types), "es"),
     );
+    // Open or folded is the user's call; the URL's filters only set how it starts.
+    const [open, setOpen] = useState(hasFilters(filters));
     const [texts, setTexts] = useState({
         name: filters.name,
         from: filters.from === null ? "" : dayToText(filters.from),
@@ -277,7 +279,13 @@ function FilterPanel({
     }
 
     return (
-        <details open={hasFilters(filters)} className="rounded-2xl bg-white shadow-sm">
+        <details
+            open={open}
+            onToggle={(event) => {
+                setOpen(event.currentTarget.open);
+            }}
+            className="rounded-2xl bg-white shadow-sm"
+        >
             <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-slate-700">
                 Filtros
             </summary>

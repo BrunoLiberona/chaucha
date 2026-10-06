@@ -127,8 +127,8 @@ test("narrows the list by month and filters, which survive a reload", async ({ p
     await expect(page.getByLabel("Nombre")).toHaveValue("lider");
     await expect(page.getByRole("link", { name: /Farmacia/ })).toHaveCount(0);
 
+    // Clearing keeps the panel open, where the user still is.
     await page.getByRole("button", { name: "Limpiar filtros" }).click();
-    await page.getByText("Filtros", { exact: true }).click();
     await page.getByLabel("Monto máximo").fill("20000");
     await expect(page.getByRole("link", { name: /Farmacia/ })).toBeVisible();
     await expect(page.getByRole("link", { name: /Líder/ })).toHaveCount(0);
