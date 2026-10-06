@@ -6,7 +6,10 @@ import AccountEditor from "./routes/AccountEditor";
 import Accounts from "./routes/Accounts";
 import Dashboard from "./routes/Dashboard";
 import ForgotPassword from "./routes/ForgotPassword";
+import Occurrences from "./routes/Occurrences";
 import Onboarding from "./routes/Onboarding";
+import Recurring from "./routes/Recurring";
+import RecurringEditor from "./routes/RecurringEditor";
 import ResetPassword from "./routes/ResetPassword";
 import Settings from "./routes/Settings";
 import SignIn from "./routes/SignIn";
@@ -206,6 +209,38 @@ function App(): JSX.Element {
                     element={
                         <RequireUser>
                             <TransactionEditor />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/recurrentes"
+                    element={
+                        <RequireUser>
+                            <Recurring />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/recurrentes/nueva"
+                    element={
+                        <RequireUser>
+                            <RecurringEditor />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/recurrentes/instancias"
+                    element={
+                        <RequireUser>
+                            <Occurrences />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/recurrentes/:id"
+                    element={
+                        <RequireUser>
+                            <RecurringEditor />
                         </RequireUser>
                     }
                 />

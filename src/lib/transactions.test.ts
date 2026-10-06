@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
     dayToTimestamp,
     hasBreakdown,
+    latestRate,
     timestampToDay,
     transactionOrigin,
     transactionTotal,
@@ -82,5 +83,38 @@ describe("hasBreakdown", () => {
         expect(hasBreakdown({ name: "Líder", items: [line, line] })).toBe(true);
         expect(hasBreakdown({ name: "Líder", items: [{ ...line, name: "Pan" }] })).toBe(true);
         expect(hasBreakdown({ name: "Líder", items: [{ ...line, quantity: 3 }] })).toBe(true);
+    });
+});
+
+describe("latestRate", () => {
+    /**
+     * An item's rate, as entered at a moment.
+     */
+    function rate(
+        currency: string,
+        exchangeRate: number,
+        updatedAt: string,
+    ): { currency: string; exchangeRate: number; updatedAt: string; deletedAt: string | null } {
+        return { currency, exchangeRate, updatedAt, deletedAt: null };
+    }
+
+    it("takes the rate entered last for the currency, whatever day the purchase was", () => {
+        const items = [
+            rate("USD", 950, "2026-10-01T12:00:00.000Z"),
+            rate("USD", 980, "2026-10-08T12:00:00.000Z"),
+            rate("EUR", 1050, "2026-10-09T12:00:00.000Z"),
+        ];
+
+        expect(latestRate(items, "USD")).toBe(980);
+    });
+
+    it("ignores deleted items, and has nothing to offer for a currency never used", () => {
+        const items = [
+            rate("USD", 950, "2026-10-01T12:00:00.000Z"),
+            { ...rate("USD", 2000, "2026-10-09T12:00:00.000Z"), deletedAt: "2026-10-09T13:00:00Z" },
+        ];
+
+        expect(latestRate(items, "USD")).toBe(950);
+        expect(latestRate(items, "EUR")).toBeNull();
     });
 });

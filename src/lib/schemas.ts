@@ -368,6 +368,114 @@ function positiveAmount(text: string, currency: string, report: (message: string
 export type TransferFormValues = z.input<typeof transferSchema>;
 export type TransferValues = z.output<typeof transferSchema>;
 
+/**
+ * RF7. The amount is typed positive in the account's currency, which the form
+ * sets from the account: the category's kind signs it when an occurrence is
+ * paid. The series ends never, on a date, or after a number of repetitions,
+ * and only the chosen way is read. The rate is asked only when the account is
+ * in a foreign currency the user never entered a rate for (decision 44). An
+ * account is "" only on a recurrence whose account was purged.
+ */
+export const recurringSchema = z
+    .object({
+        name: z
+            .string()
+            .trim()
+            .min(1, "Ponle un nombre a la recurrencia")
+            .max(80, "Máximo 80 caracteres"),
+        accountId: z.string(),
+        typeId: z.string(),
+        currency: z.string(),
+        baseCurrency: z.string(),
+        askRate: z.boolean(),
+        referenceRate: z.string(),
+        amount: z.string(),
+        recurrence: z.enum(["DAILY", "WEEKLY", "MONTHLY", "YEARLY"]),
+        startDate: z.string(),
+        ending: z.enum(["NEVER", "DATE", "COUNT"]),
+        endDate: z.string(),
+        totalRepetitions: z.string(),
+    })
+    .transform((values, ctx) => {
+        /**
+         * Reports a problem on one field.
+         */
+        function issue(field: string, message: string): void {
+            ctx.addIssue({ code: "custom", path: [field], message });
+        }
+
+        // The category and the amount.
+        if (values.typeId === "") issue("typeId", "Elige una categoría");
+        const amount = positiveAmount(values.amount, values.currency, (message) => {
+            issue("amount", message);
+        });
+
+        // The start, and the end the user chose.
+        const start = parseDay(values.startDate);
+        if ("error" in start) issue("startDate", start.error);
+        let endDate: string | null = null;
+        if (values.ending === "DATE") {
+            const end = parseDay(values.endDate);
+            if ("error" in end) issue("endDate", end.error);
+            else if ("value" in start && end.value < start.value) {
+                issue("endDate", "Tiene que ser posterior al inicio");
+            } else endDate = end.value;
+        }
+        let totalRepetitions: number | null = null;
+        if (values.ending === "COUNT") {
+            const count = Number(values.totalRepetitions.trim());
+            if (values.totalRepetitions.trim() === "" || !Number.isInteger(count) || count < 1) {
+                issue("totalRepetitions", "Un número entero mayor que cero");
+            } else totalRepetitions = count;
+        }
+
+        // The rate, only when there is none to project with.
+        let referenceRate: number | null = null;
+        if (values.askRate && values.currency !== values.baseCurrency) {
+            const parsed = parseRate(values.referenceRate);
+            if ("error" in parsed) issue("referenceRate", parsed.error);
+            else referenceRate = parsed.value;
+        }
+
+        return {
+            name: values.name,
+            accountId: values.accountId === "" ? null : values.accountId,
+            typeId: values.typeId,
+            amount,
+            recurrence: values.recurrence,
+            startDate: "value" in start ? start.value : "",
+            endDate,
+            totalRepetitions,
+            referenceRate,
+        };
+    });
+
+export type RecurringFormValues = z.input<typeof recurringSchema>;
+export type RecurringValues = z.output<typeof recurringSchema>;
+
+/**
+ * RF7. One occurrence's day and amount, changed without touching its
+ * recurrence. The amount is in the recurrence's currency, which the form
+ * carries.
+ */
+export const occurrenceSchema = z
+    .object({
+        date: z.string(),
+        amount: z.string(),
+        currency: z.string(),
+    })
+    .transform((values, ctx) => {
+        const day = parseDay(values.date);
+        if ("error" in day) ctx.addIssue({ code: "custom", path: ["date"], message: day.error });
+        const amount = positiveAmount(values.amount, values.currency, (message) => {
+            ctx.addIssue({ code: "custom", path: ["amount"], message });
+        });
+        return { date: "value" in day ? day.value : "", amount };
+    });
+
+export type OccurrenceFormValues = z.input<typeof occurrenceSchema>;
+export type OccurrenceValues = z.output<typeof occurrenceSchema>;
+
 const onboardingShape = z.object({
     ...profileSchema.shape,
     email: z.string().optional(),

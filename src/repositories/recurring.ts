@@ -1,0 +1,646 @@
+import Dexie from "dexie";
+import { parseDay } from "../lib/dates";
+import { db } from "../lib/db";
+import { derivedId, newId, now } from "../lib/id";
+import { addDays, addMonths, calendar, HORIZON_MONTHS } from "../lib/recurrence";
+import { latestRate, timestampToDay } from "../lib/transactions";
+import type { RecurringTransaction, ScheduledOccurrence, User } from "../types";
+import {
+    createTransaction,
+    type TransactionInput,
+    type TransactionWithItems,
+} from "./transactions";
+
+/**
+ * Everything about a recurrence the user decides. The currency is not here:
+ * it is the account's, as in a transaction (RF4).
+ */
+export type RecurringInput = Pick<
+    RecurringTransaction,
+    | "accountId"
+    | "typeId"
+    | "name"
+    | "amount"
+    | "recurrence"
+    | "startDate"
+    | "endDate"
+    | "totalRepetitions"
+    | "referenceRate"
+>;
+
+/**
+ * What the user can change on a single occurrence without touching its
+ * recurrence (RF7).
+ */
+export type OccurrenceInput = Pick<ScheduledOccurrence, "date" | "amount">;
+
+/**
+ * The user's recurrences that have not been deleted, by name.
+ */
+export async function listRecurring(userId: string): Promise<RecurringTransaction[]> {
+    const recurring = await db.recurringTransactions.where("userId").equals(userId).toArray();
+    return recurring
+        .filter((candidate) => !candidate.deletedAt)
+        .sort((a, b) => a.name.localeCompare(b.name, "es"));
+}
+
+/**
+ * The user's occurrences that have not been deleted, by due date.
+ */
+export async function listOccurrences(userId: string): Promise<ScheduledOccurrence[]> {
+    const occurrences = await db.scheduledOccurrences.where("userId").equals(userId).toArray();
+    return occurrences
+        .filter((occurrence) => !occurrence.deletedAt)
+        .sort(
+            (a, b) =>
+                a.date.localeCompare(b.date) || a.scheduledDate.localeCompare(b.scheduledDate),
+        );
+}
+
+/**
+ * Registers a recurrence and materializes its occurrences up to the horizon,
+ * past ones included: an occurrence before today is overdue, not gone.
+ */
+export async function createRecurring(
+    userId: string,
+    input: RecurringInput,
+): Promise<RecurringTransaction> {
+    return db.transaction("rw", writeTables(), async () => {
+        const { currency, referenceRate } = await checkInput(userId, input, null);
+
+        const timestamp = now();
+        const recurring: RecurringTransaction = {
+            ...input,
+            id: newId(),
+            userId,
+            name: input.name.trim(),
+            currency,
+            referenceRate,
+            status: "ACTIVE",
+            createdAt: timestamp,
+            updatedAt: timestamp,
+            deletedAt: null,
+        };
+        await db.recurringTransactions.add(recurring);
+        return syncOccurrences(recurring);
+    });
+}
+
+/**
+ * The tables a write on recurrences may touch: the recurrences and their
+ * occurrences, plus what checking and projecting them reads.
+ */
+function writeTables(): Dexie.Table[] {
+    return [
+        db.recurringTransactions,
+        db.scheduledOccurrences,
+        db.accounts,
+        db.transactionTypes,
+        db.transactionItems,
+        db.users,
+    ];
+}
+
+/**
+ * Checks a recurrence before writing it, and resolves what the input leaves
+ * implicit: the currency, from the account, and the reference rate.
+ * `previous` is the stored version when editing: a deleted account or type it
+ * already had stays valid, so editing anything else does not fail because of
+ * it.
+ */
+async function checkInput(
+    userId: string,
+    input: RecurringInput,
+    previous: RecurringTransaction | null,
+): Promise<Pick<RecurringTransaction, "currency" | "referenceRate">> {
+    if (input.name.trim() === "") throw new Error("Ponle un nombre a la recurrencia");
+    if (!Number.isFinite(input.amount) || input.amount <= 0) {
+        throw new Error("El monto tiene que ser mayor que cero");
+    }
+
+    // The calendar: a start, and at most one way to end after it.
+    if (!isDay(input.startDate)) throw new Error("La fecha de inicio no es válida");
+    if (input.endDate !== null && input.totalRepetitions !== null) {
+        throw new Error("Termina en una fecha o tras un número de repeticiones, no ambas");
+    }
+    if (input.endDate !== null && (!isDay(input.endDate) || input.endDate < input.startDate)) {
+        throw new Error("La fecha de término tiene que ser posterior al inicio");
+    }
+    if (
+        input.totalRepetitions !== null &&
+        (!Number.isInteger(input.totalRepetitions) || input.totalRepetitions < 1)
+    ) {
+        throw new Error("Las repeticiones son un número entero mayor que cero");
+    }
+
+    // The account: an active one of the user, or the one it already had.
+    let currency = previous?.currency;
+    if (input.accountId === null) {
+        if (previous?.accountId !== null) throw new Error("Elige una cuenta");
+    } else {
+        const account = await db.accounts.get(input.accountId);
+        if (account?.userId !== userId) throw new Error("La cuenta no existe");
+        if (account.deletedAt && input.accountId !== previous?.accountId) {
+            throw new Error("La cuenta está eliminada");
+        }
+        currency = account.currency;
+    }
+    if (currency === undefined) throw new Error("Elige una cuenta");
+
+    // The type: an expense or income leaf of the user (decision 43), or the
+    // one it already had.
+    const type = await db.transactionTypes.get(input.typeId);
+    if (type?.userId !== userId) throw new Error("La categoría no existe");
+    if (type.kind === "TRANSFER") {
+        throw new Error("Una recurrencia es un gasto o un ingreso, no un traspaso");
+    }
+    if (input.typeId !== previous?.typeId) {
+        if (type.deletedAt) throw new Error(`${type.name} está eliminada`);
+        const children = await db.transactionTypes.where("parentId").equals(type.id).toArray();
+        if (children.some((child) => !child.deletedAt)) {
+            throw new Error(`Elige una subcategoría de ${type.name}`);
+        }
+    }
+
+    // The rate to project a foreign currency with, kept even once a rate is
+    // known, so the projection never runs out of one (decision 44).
+    const user = await requireUser(userId);
+    if (currency === user.baseCurrency) return { currency, referenceRate: null };
+    if (input.referenceRate !== null) {
+        if (!Number.isFinite(input.referenceRate) || input.referenceRate <= 0) {
+            throw new Error("El tipo de cambio tiene que ser mayor que cero");
+        }
+        return { currency, referenceRate: input.referenceRate };
+    }
+    const known = await lastRate(userId, currency);
+    if (known === null) throw new Error(`Indica el tipo de cambio de ${currency}`);
+    return { currency, referenceRate: known };
+}
+
+/**
+ * Whether a text is a `YYYY-MM-DD` day that exists.
+ */
+function isDay(text: string): boolean {
+    const [year, month, day] = text.split("-");
+    return /^\d{4}-\d{2}-\d{2}$/.test(text) && "value" in parseDay(`${day}/${month}/${year}`);
+}
+
+/**
+ * Looks the user up, failing when there is none.
+ */
+async function requireUser(userId: string): Promise<User> {
+    const user = await db.users.get(userId);
+    if (!user) throw new Error("No existe el usuario");
+    return user;
+}
+
+/**
+ * The last rate the user entered for a currency, in any transaction, or null
+ * if there is none yet (see `latestRate`).
+ */
+async function lastRate(userId: string, currency: string): Promise<number | null> {
+    return latestRate(await db.transactionItems.where("userId").equals(userId).toArray(), currency);
+}
+
+/**
+ * Brings a recurrence's occurrences in line with its calendar, up to 12
+ * months from today (decision 9). Missing dates are materialized as pending,
+ * and pending ones follow the recurrence's amount and the latest rate, except
+ * for what the user changed by hand (decision 39). Pending occurrences off
+ * the calendar go away, while paid and skipped ones stay whatever happens.
+ *
+ * A paused or deleted recurrence is left as it is. Returns the recurrence with
+ * its status updated: finished once the calendar ended and nothing is
+ * pending, active again if something is. Runs inside the caller's transaction.
+ */
+async function syncOccurrences(recurring: RecurringTransaction): Promise<RecurringTransaction> {
+    if (recurring.deletedAt || recurring.status === "PAUSED") return recurring;
+
+    const user = await requireUser(recurring.userId);
+    const rate = await projectionRate(recurring, user);
+    const { slots, exhausted } = calendar(recurring, addMonths(todayOf(user), HORIZON_MONTHS));
+    const existing = await occurrencesOf(recurring.id);
+    const bySlot = new Map(existing.map((occurrence) => [occurrence.scheduledDate, occurrence]));
+    const timestamp = now();
+    const writes: ScheduledOccurrence[] = [];
+
+    // Each date of the calendar, created if missing or brought up to date.
+    // The id comes from the recurrence and the date, so two devices create the
+    // same row (decision 25).
+    for (const slot of slots) {
+        const current = bySlot.get(slot);
+        if (!current || current.deletedAt) {
+            writes.push(
+                projected(recurring, slot, rate, "PENDING", timestamp, {
+                    id: current?.id ?? (await Dexie.waitFor(derivedId(recurring.id, slot))),
+                    createdAt: current?.createdAt ?? timestamp,
+                }),
+            );
+            continue;
+        }
+        if (current.status !== "PENDING") continue;
+
+        const date = current.edited ? current.date : slot;
+        const amount = current.edited ? current.amount : recurring.amount;
+        if (date !== current.date || amount !== current.amount || rate !== current.exchangeRate) {
+            writes.push({
+                ...current,
+                date,
+                amount,
+                exchangeRate: rate,
+                baseAmount: amount * rate,
+                updatedAt: timestamp,
+            });
+        }
+    }
+
+    // Pending occurrences the calendar no longer has, after an edit.
+    const inCalendar = new Set(slots);
+    for (const occurrence of existing) {
+        if (occurrence.deletedAt || occurrence.status !== "PENDING") continue;
+        if (inCalendar.has(occurrence.scheduledDate)) continue;
+        writes.push({ ...occurrence, deletedAt: timestamp, updatedAt: timestamp });
+    }
+    await db.scheduledOccurrences.bulkPut(writes);
+
+    // Finished once nothing else is coming and nothing is left to pay.
+    const pending = (await occurrencesOf(recurring.id)).some(
+        (occurrence) => !occurrence.deletedAt && occurrence.status === "PENDING",
+    );
+    const status = exhausted && !pending ? "FINISHED" : "ACTIVE";
+    if (status === recurring.status) return recurring;
+    const updated: RecurringTransaction = { ...recurring, status, updatedAt: timestamp };
+    await db.recurringTransactions.put(updated);
+    return updated;
+}
+
+/**
+ * The rate an occurrence of the recurrence is projected with (decision 16):
+ * 1 in the base currency; otherwise the last one the user entered for that
+ * currency, or the recurrence's own reference while there is none (decision
+ * 44).
+ */
+async function projectionRate(recurring: RecurringTransaction, user: User): Promise<number> {
+    if (recurring.currency === user.baseCurrency) return 1;
+    return (await lastRate(user.id, recurring.currency)) ?? recurring.referenceRate ?? 1;
+}
+
+/**
+ * The day it is now where the user lives, as `YYYY-MM-DD`.
+ */
+function todayOf(user: User): string {
+    return timestampToDay(now(), user.timezone);
+}
+
+/**
+ * Every occurrence of a recurrence, tombstones included.
+ */
+async function occurrencesOf(recurringId: string): Promise<ScheduledOccurrence[]> {
+    return db.scheduledOccurrences.where("recurringTransactionId").equals(recurringId).toArray();
+}
+
+/**
+ * A fresh occurrence of the recurrence on its calendar date, with the
+ * recurrence's amount.
+ */
+function projected(
+    recurring: RecurringTransaction,
+    slot: string,
+    rate: number,
+    status: ScheduledOccurrence["status"],
+    timestamp: string,
+    identity: Pick<ScheduledOccurrence, "id" | "createdAt">,
+): ScheduledOccurrence {
+    return {
+        ...identity,
+        userId: recurring.userId,
+        recurringTransactionId: recurring.id,
+        scheduledDate: slot,
+        date: slot,
+        amount: recurring.amount,
+        exchangeRate: rate,
+        baseAmount: recurring.amount * rate,
+        status,
+        edited: false,
+        updatedAt: timestamp,
+        deletedAt: null,
+    };
+}
+
+/**
+ * Materializes what is missing of every active recurrence of the user, up to
+ * 12 months from today, and refreshes the projections of pending ones. It is
+ * lazy (decision 9): it runs when the application opens and after each write,
+ * so the horizon moves with the calendar.
+ */
+export async function ensureOccurrences(userId: string): Promise<void> {
+    await db.transaction("rw", writeTables(), async () => {
+        const recurring = await db.recurringTransactions.where("userId").equals(userId).toArray();
+        for (const candidate of recurring) await syncOccurrences(candidate);
+    });
+}
+
+/**
+ * Replaces what the user decides about a recurrence and regenerates its
+ * occurrences: paid and skipped ones stay, and so do the date and amount of
+ * those the user changed by hand. A new account in another currency resets
+ * those amounts, which would otherwise be in the old one.
+ */
+export async function updateRecurring(
+    id: string,
+    input: RecurringInput,
+): Promise<RecurringTransaction> {
+    return db.transaction("rw", writeTables(), async () => {
+        const current = await requireRecurring(id);
+        const { currency, referenceRate } = await checkInput(current.userId, input, current);
+
+        const timestamp = now();
+        const updated: RecurringTransaction = {
+            ...current,
+            ...input,
+            name: input.name.trim(),
+            currency,
+            referenceRate,
+            updatedAt: timestamp,
+        };
+        await db.recurringTransactions.put(updated);
+
+        if (currency !== current.currency) {
+            const edited = (await occurrencesOf(id)).filter(
+                (occurrence) =>
+                    !occurrence.deletedAt && occurrence.status === "PENDING" && occurrence.edited,
+            );
+            await db.scheduledOccurrences.bulkPut(
+                edited.map((occurrence) => ({
+                    ...occurrence,
+                    amount: updated.amount,
+                    baseAmount: updated.amount * occurrence.exchangeRate,
+                    updatedAt: timestamp,
+                })),
+            );
+        }
+        return syncOccurrences(updated);
+    });
+}
+
+/**
+ * Looks a live recurrence up, failing when it does not exist or was deleted.
+ */
+async function requireRecurring(id: string): Promise<RecurringTransaction> {
+    const recurring = await db.recurringTransactions.get(id);
+    if (!recurring || recurring.deletedAt) throw new Error(`No existe la recurrencia ${id}`);
+    return recurring;
+}
+
+/**
+ * Stops a recurrence from generating occurrences (RF7). Its pending ones from
+ * today on go away, so they no longer count as committed, except those the
+ * user changed by hand; overdue ones stay to be paid or skipped.
+ */
+export async function pauseRecurring(id: string): Promise<RecurringTransaction> {
+    return db.transaction("rw", writeTables(), async () => {
+        const current = await requireRecurring(id);
+        if (current.status === "FINISHED") throw new Error("La recurrencia ya terminó");
+        return pause(current, now());
+    });
+}
+
+/**
+ * Pauses a recurrence, dropping its future pending occurrences. Runs inside
+ * the caller's transaction.
+ */
+async function pause(
+    recurring: RecurringTransaction,
+    timestamp: string,
+): Promise<RecurringTransaction> {
+    if (recurring.status === "PAUSED") return recurring;
+
+    const today = todayOf(await requireUser(recurring.userId));
+    const dropped = (await occurrencesOf(recurring.id)).filter(
+        (occurrence) =>
+            !occurrence.deletedAt &&
+            occurrence.status === "PENDING" &&
+            !occurrence.edited &&
+            occurrence.date >= today,
+    );
+    await db.scheduledOccurrences.bulkPut(
+        dropped.map((occurrence) => ({
+            ...occurrence,
+            deletedAt: timestamp,
+            updatedAt: timestamp,
+        })),
+    );
+
+    const paused: RecurringTransaction = { ...recurring, status: "PAUSED", updatedAt: timestamp };
+    await db.recurringTransactions.put(paused);
+    return paused;
+}
+
+/**
+ * Resumes a paused recurrence from today on. The dates that went by while it
+ * was paused are recorded as skipped, so they still use up repetitions and
+ * the series ends where it would have (decision 41). It needs an active
+ * account to resume on.
+ */
+export async function resumeRecurring(id: string): Promise<RecurringTransaction> {
+    return db.transaction("rw", writeTables(), async () => {
+        const current = await requireRecurring(id);
+        if (current.status !== "PAUSED") return current;
+
+        const account = current.accountId ? await db.accounts.get(current.accountId) : undefined;
+        if (!account || account.deletedAt) {
+            throw new Error("Elige una cuenta activa antes de reanudarla");
+        }
+
+        // The dates that went by during the pause, skipped.
+        const user = await requireUser(current.userId);
+        const rate = await projectionRate(current, user);
+        const { slots } = calendar(current, addDays(todayOf(user), -1));
+        const bySlot = new Map(
+            (await occurrencesOf(id)).map((occurrence) => [occurrence.scheduledDate, occurrence]),
+        );
+        const timestamp = now();
+        const skipped: ScheduledOccurrence[] = [];
+        for (const slot of slots) {
+            const existing = bySlot.get(slot);
+            if (existing && !existing.deletedAt) continue;
+            skipped.push(
+                projected(current, slot, rate, "SKIPPED", timestamp, {
+                    id: existing?.id ?? (await Dexie.waitFor(derivedId(id, slot))),
+                    createdAt: existing?.createdAt ?? timestamp,
+                }),
+            );
+        }
+        await db.scheduledOccurrences.bulkPut(skipped);
+
+        const resumed: RecurringTransaction = {
+            ...current,
+            status: "ACTIVE",
+            updatedAt: timestamp,
+        };
+        await db.recurringTransactions.put(resumed);
+        return syncOccurrences(resumed);
+    });
+}
+
+/**
+ * Deletes a recurrence (RF7). Like a transaction, it is not restored:
+ * `deletedAt` is the tombstone that carries the deletion to other devices.
+ * Its pending occurrences go with it; paid ones stay, with the transactions
+ * that paid them, and so do skipped ones.
+ */
+export async function deleteRecurring(id: string): Promise<void> {
+    await db.transaction("rw", writeTables(), async () => {
+        const current = await requireRecurring(id);
+        const timestamp = now();
+
+        const pending = (await occurrencesOf(id)).filter(
+            (occurrence) => !occurrence.deletedAt && occurrence.status === "PENDING",
+        );
+        await db.scheduledOccurrences.bulkPut(
+            pending.map((occurrence) => ({
+                ...occurrence,
+                deletedAt: timestamp,
+                updatedAt: timestamp,
+            })),
+        );
+        await db.recurringTransactions.put({
+            ...current,
+            deletedAt: timestamp,
+            updatedAt: timestamp,
+        });
+    });
+}
+
+/**
+ * Skips one occurrence without touching the rest of the series (RF7): it
+ * still uses up its repetition, and the next one keeps its date.
+ */
+export async function skipOccurrence(id: string): Promise<void> {
+    await db.transaction("rw", writeTables(), async () => {
+        const current = await requireOccurrence(id);
+        if (current.status !== "PENDING") throw new Error("Solo se omite una instancia pendiente");
+
+        await db.scheduledOccurrences.put({ ...current, status: "SKIPPED", updatedAt: now() });
+        await syncOccurrences(await requireRecurring(current.recurringTransactionId));
+    });
+}
+
+/**
+ * Looks a live occurrence up, failing when it does not exist or was deleted.
+ */
+async function requireOccurrence(id: string): Promise<ScheduledOccurrence> {
+    const occurrence = await db.scheduledOccurrences.get(id);
+    if (!occurrence || occurrence.deletedAt) throw new Error(`No existe la instancia ${id}`);
+    return occurrence;
+}
+
+/**
+ * Undoes skipping an occurrence, which is pending again.
+ */
+export async function unskipOccurrence(id: string): Promise<void> {
+    await db.transaction("rw", writeTables(), async () => {
+        const current = await requireOccurrence(id);
+        if (current.status !== "SKIPPED") throw new Error("La instancia no está omitida");
+        const recurring = await requireRecurring(current.recurringTransactionId);
+
+        await db.scheduledOccurrences.put({ ...current, status: "PENDING", updatedAt: now() });
+        await syncOccurrences(recurring);
+    });
+}
+
+/**
+ * Changes the date or amount of one pending occurrence, leaving its
+ * recurrence as it is (RF7). It is marked as edited, so changing the
+ * recurrence later does not undo it (decision 39).
+ */
+export async function editOccurrence(id: string, input: OccurrenceInput): Promise<void> {
+    await db.transaction("rw", writeTables(), async () => {
+        const current = await requireOccurrence(id);
+        if (current.status !== "PENDING") throw new Error("Solo se edita una instancia pendiente");
+        if (!isDay(input.date)) throw new Error("La fecha no es válida");
+        if (!Number.isFinite(input.amount) || input.amount <= 0) {
+            throw new Error("El monto tiene que ser mayor que cero");
+        }
+
+        await db.scheduledOccurrences.put({
+            ...current,
+            date: input.date,
+            amount: input.amount,
+            baseAmount: input.amount * current.exchangeRate,
+            edited: true,
+            updatedAt: now(),
+        });
+    });
+}
+
+/**
+ * Pays a pending occurrence with a transaction, which the user may have
+ * changed from what the occurrence projected (RF7). The transaction and the
+ * occurrence's new status are written as one.
+ */
+export async function payOccurrence(
+    id: string,
+    input: TransactionInput,
+): Promise<TransactionWithItems> {
+    return db.transaction("rw", [...writeTables(), db.transactions], async () => {
+        const current = await requireOccurrence(id);
+        if (current.status !== "PENDING") throw new Error("Solo se paga una instancia pendiente");
+        const recurring = await requireRecurring(current.recurringTransactionId);
+
+        const transaction = await createTransaction(recurring.userId, input, id);
+        await db.scheduledOccurrences.put({ ...current, status: "PAID", updatedAt: now() });
+        await syncOccurrences(recurring);
+        return transaction;
+    });
+}
+
+/**
+ * Pauses the recurrences on an account that is being deleted (RF2): they need
+ * another account before resuming. Purging also leaves them without one.
+ * Runs inside the caller's transaction, which must include the recurrence
+ * tables and the users.
+ */
+export async function pauseRecurringOfAccount(
+    accountId: string,
+    timestamp: string,
+    detach: boolean,
+): Promise<void> {
+    const recurring = await db.recurringTransactions.where("accountId").equals(accountId).toArray();
+    for (const candidate of recurring) {
+        const paused = candidate.deletedAt ? candidate : await pause(candidate, timestamp);
+        if (detach) {
+            await db.recurringTransactions.put({
+                ...paused,
+                accountId: null,
+                updatedAt: timestamp,
+            });
+        }
+    }
+}
+
+/**
+ * How many live recurrences use any of these types. It is what purging a
+ * type reassigns, and what keeps it from becoming a transfer.
+ */
+export async function countRecurringOfTypes(typeIds: string[]): Promise<number> {
+    const recurring = await db.recurringTransactions.where("typeId").anyOf(typeIds).toArray();
+    return recurring.filter((candidate) => !candidate.deletedAt).length;
+}
+
+/**
+ * Moves every recurrence of a type to another one: to the wildcard when the
+ * type is purged, or to a leaf's first child when it gets one, like its items
+ * (decisions 13 and 31). Deleted ones move too, so nothing is left pointing at
+ * a purged type. Runs inside the caller's transaction.
+ */
+export async function retypeRecurring(
+    fromTypeId: string,
+    toTypeId: string,
+    timestamp: string,
+): Promise<void> {
+    const recurring = await db.recurringTransactions.where("typeId").equals(fromTypeId).toArray();
+    await db.recurringTransactions.bulkPut(
+        recurring.map((candidate) => ({ ...candidate, typeId: toTypeId, updatedAt: timestamp })),
+    );
+}

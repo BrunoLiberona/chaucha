@@ -81,7 +81,7 @@ test("weighs the month's budget against its spending and marks what went over", 
     await expect(summary).toContainText(/Presupuestado\s*\$30\.000/);
     await expect(summary).toContainText(/Gastado\s*\$57\.000/);
     await expect(summary).toContainText(/Disponible\s*-\$27\.000/);
-    await expect(summary).toContainText(/Ingresos del mes\s*\$900\.000/);
+    await expect(summary).toContainText(/Ingreso esperado\s*\$900\.000/);
     await expect(summary).toContainText(/Queda del ingreso\s*\$843\.000/);
 
     await expect(page.getByRole("link", { name: /Mascotas/ })).toContainText(

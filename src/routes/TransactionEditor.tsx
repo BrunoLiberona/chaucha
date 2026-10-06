@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import { useEffect, useState } from "react";
 import { useFieldArray, useForm, useWatch, type UseFormSetValue } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, Navigate, useNavigate, useParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
     Alert,
     AmountInput,
@@ -24,17 +24,39 @@ import { dayToTimestamp, hasBreakdown, timestampToDay } from "../lib/transaction
 import { TYPE_KIND_LABELS, selectableTypes, typeLabel } from "../lib/transactionTypes";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
+import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
-import type { Account, TransactionType, TypeKind, User } from "../types";
+import type {
+    Account,
+    RecurringTransaction,
+    ScheduledOccurrence,
+    TransactionType,
+    TypeKind,
+    User,
+} from "../types";
+
+/**
+ * An occurrence about to be paid, with its recurrence (RF7).
+ */
+interface Payable {
+    occurrence: ScheduledOccurrence;
+    recurring: RecurringTransaction;
+}
 
 /**
  * RF4: registering a transaction (`/movimientos/nueva`), or editing and
  * deleting one (`/movimientos/:id`).
+ *
+ * RF7: paying an occurrence of a recurrence (`/movimientos/nueva?instancia=`)
+ * starts from what it projected, and the user can change anything before
+ * saving.
  */
 export default function TransactionEditor(): JSX.Element | null {
     const { id } = useParams();
+    const [searchParams] = useSearchParams();
+    const occurrenceId = id ? null : searchParams.get("instancia");
     const user = useSession((s) => s.user);
     const transactionsStatus = useTransactions((s) => s.status);
     const transactions = useTransactions((s) => s.transactions);
@@ -45,18 +67,39 @@ export default function TransactionEditor(): JSX.Element | null {
     const typesStatus = useTransactionTypes((s) => s.status);
     const types = useTransactionTypes((s) => s.types);
     const loadTypes = useTransactionTypes((s) => s.load);
+    const recurringStatus = useRecurring((s) => s.status);
+    const recurringList = useRecurring((s) => s.recurring);
+    const occurrences = useRecurring((s) => s.occurrences);
+    const loadRecurring = useRecurring((s) => s.load);
 
+    // The recurrences are read for the occurrence being paid, or the one an
+    // existing transaction paid.
     useEffect(() => {
         void loadTransactions();
         void loadAccounts();
         void loadTypes();
-    }, [loadTransactions, loadAccounts, loadTypes]);
+        void loadRecurring();
+    }, [loadTransactions, loadAccounts, loadTypes, loadRecurring]);
 
     if (!user) return null;
 
-    const ready = [transactionsStatus, accountsStatus, typesStatus].every((s) => s === "ready");
+    const ready = [transactionsStatus, accountsStatus, typesStatus, recurringStatus].every(
+        (s) => s === "ready",
+    );
     const transaction = transactions.find((candidate) => candidate.id === id);
     const hasAccounts = accounts.some((account) => !account.deletedAt);
+
+    // The occurrence this transaction pays, or paid, with its recurrence.
+    const occurrence = occurrences.find(
+        (candidate) => candidate.id === (occurrenceId ?? transaction?.scheduledOccurrenceId),
+    );
+    const recurring = recurringList.find(
+        (candidate) => candidate.id === occurrence?.recurringTransactionId,
+    );
+    const payable: Payable | undefined =
+        occurrenceId !== null && occurrence?.status === "PENDING" && recurring
+            ? { occurrence, recurring }
+            : undefined;
 
     // A leg of a transfer is edited through its transfer (RF5).
     if (transaction?.transferId) {
@@ -68,7 +111,11 @@ export default function TransactionEditor(): JSX.Element | null {
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <header className="flex items-center justify-between">
                     <h1 className="text-xl font-semibold text-slate-900">
-                        {id ? "Editar transacción" : "Nueva transacción"}
+                        {id
+                            ? "Editar transacción"
+                            : occurrenceId
+                              ? "Pagar instancia"
+                              : "Nueva transacción"}
                     </h1>
                     <Link
                         to="/movimientos"
@@ -92,6 +139,25 @@ export default function TransactionEditor(): JSX.Element | null {
                     </Alert>
                 )}
 
+                {ready && occurrenceId && !payable && (
+                    <Alert tone="info">
+                        Esa instancia ya no está pendiente.{" "}
+                        <Link
+                            to="/recurrentes/instancias"
+                            className="font-medium underline underline-offset-2"
+                        >
+                            Ver las instancias
+                        </Link>
+                    </Alert>
+                )}
+
+                {ready && recurring && occurrence && (payable ?? transaction) && (
+                    <Alert tone="info">
+                        {payable ? "Pago de la instancia" : "Pagó la instancia"} del{" "}
+                        {dayToText(occurrence.scheduledDate)} de <strong>{recurring.name}</strong>.
+                    </Alert>
+                )}
+
                 {ready && !id && !hasAccounts && (
                     <Alert tone="info">
                         Para registrar una transacción necesitas una cuenta.{" "}
@@ -104,12 +170,13 @@ export default function TransactionEditor(): JSX.Element | null {
                     </Alert>
                 )}
 
-                {ready && (transaction ?? (!id && hasAccounts)) && (
+                {ready && (transaction ?? (!id && hasAccounts && (!occurrenceId || payable))) && (
                     <>
                         {/* Keyed so that moving between transactions starts a fresh form. */}
                         <TransactionForm
-                            key={transaction?.id ?? "new"}
+                            key={transaction?.id ?? occurrenceId ?? "new"}
                             transaction={transaction}
+                            payable={payable}
                             accounts={accounts}
                             types={types}
                             user={user}
@@ -129,11 +196,13 @@ export default function TransactionEditor(): JSX.Element | null {
  */
 function TransactionForm({
     transaction,
+    payable,
     accounts,
     types,
     user,
 }: {
     transaction: TransactionWithItems | undefined;
+    payable: Payable | undefined;
     accounts: Account[];
     types: TransactionType[];
     user: User;
@@ -141,9 +210,10 @@ function TransactionForm({
     const navigate = useNavigate();
     const create = useTransactions((s) => s.create);
     const update = useTransactions((s) => s.update);
+    const pay = useRecurring((s) => s.pay);
     const [failure, setFailure] = useState<string | null>(null);
 
-    const initial = toFormValues(transaction, accounts, user);
+    const initial = toFormValues(transaction, payable, accounts, types, user);
     const {
         register,
         handleSubmit,
@@ -203,6 +273,12 @@ function TransactionForm({
                 : dayToTimestamp(values.day, user.timezone);
         const input = { ...values, timestamp };
         try {
+            if (payable) {
+                // Back to the occurrences, where the next one to pay is.
+                await pay(payable.occurrence.id, input);
+                await navigate("/recurrentes/instancias");
+                return;
+            }
             if (transaction) await update(transaction.id, input);
             else await create(input);
             // Back to the month it landed in, which may not be the current one.
@@ -442,7 +518,9 @@ function TransactionForm({
                         ? "Guardando…"
                         : transaction
                           ? "Guardar cambios"
-                          : "Registrar transacción"}
+                          : payable
+                            ? "Registrar pago"
+                            : "Registrar transacción"}
                 </Button>
             </form>
         </Card>
@@ -521,15 +599,54 @@ function blankItem(typeId: string): TransactionFormValues["items"][number] {
 }
 
 /**
- * The form's starting text: the transaction as stored, or a blank one for
- * today on the first active account. A breakdown shows as such when there is
- * more than one line, or when its only line differs from the transaction.
+ * The form's starting text: the transaction as stored, what an occurrence
+ * being paid projected, or a blank one for today on the first active account.
+ * A breakdown shows as such when there is more than one line, or when its only
+ * line differs from the transaction.
  */
 function toFormValues(
     transaction: TransactionWithItems | undefined,
+    payable: Payable | undefined,
     accounts: Account[],
+    types: TransactionType[],
     user: User,
 ): TransactionFormValues {
+    if (payable) {
+        // On its account while it is active, signed by its category's kind.
+        const { occurrence, recurring } = payable;
+        const account =
+            accounts.find(
+                (candidate) => candidate.id === recurring.accountId && !candidate.deletedAt,
+            ) ?? accounts.find((candidate) => !candidate.deletedAt);
+        const currency = account?.currency ?? recurring.currency;
+        const kind = types.find((type) => type.id === recurring.typeId)?.kind;
+        return {
+            name: recurring.name,
+            day: dayToText(occurrence.date),
+            accountId: account?.id ?? "",
+            currency,
+            baseCurrency: user.baseCurrency,
+            exchangeRate:
+                currency === user.baseCurrency
+                    ? ""
+                    : new Intl.NumberFormat("es-CL", {
+                          maximumFractionDigits: 6,
+                          useGrouping: false,
+                      }).format(occurrence.exchangeRate),
+            direction: kind === "INCOME" ? "IN" : "OUT",
+            split: false,
+            items: [
+                {
+                    id: "",
+                    name: recurring.name,
+                    typeId: recurring.typeId,
+                    quantity: "1",
+                    amount: amountToText(occurrence.amount, currency),
+                },
+            ],
+        };
+    }
+
     if (!transaction) {
         const account = accounts.find((candidate) => !candidate.deletedAt);
         const currency = account?.currency ?? user.baseCurrency;

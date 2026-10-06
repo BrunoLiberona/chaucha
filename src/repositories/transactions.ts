@@ -59,12 +59,15 @@ export async function listTransactions(userId: string): Promise<TransactionWithI
 }
 
 /**
- * Registers a manual transaction with its breakdown, as one write: the
- * transaction and its items are a single unit (MODEL.md § Sincronización).
+ * Registers a transaction with its breakdown, as one write: the transaction
+ * and its items are a single unit (MODEL.md § Sincronización). It is manual
+ * unless it pays an occurrence of a recurrence, which only `payOccurrence`
+ * does (RF7).
  */
 export async function createTransaction(
     userId: string,
     input: TransactionInput,
+    scheduledOccurrenceId: string | null = null,
 ): Promise<TransactionWithItems> {
     return db.transaction(
         "rw",
@@ -81,7 +84,7 @@ export async function createTransaction(
                 timestamp: input.timestamp,
                 statementId: null,
                 paidDebtId: null,
-                scheduledOccurrenceId: null,
+                scheduledOccurrenceId,
                 transferId: null,
                 createdAt: timestamp,
                 updatedAt: timestamp,
@@ -294,12 +297,34 @@ async function requireTransaction(
  * Deletes a transaction with its breakdown (RF4). Transactions have no logical
  * deletion to undo: `deletedAt` is only the tombstone that carries the
  * deletion to other devices (RF12). Debts born from its items join with RF9.
+ *
+ * The occurrence it paid is pending again, since nothing pays it any more
+ * (decision 42), unless its recurrence was deleted, which takes it along.
  */
 export async function deleteTransaction(id: string): Promise<void> {
-    await db.transaction("rw", db.transactions, db.transactionItems, async () => {
+    const tables = [
+        db.transactions,
+        db.transactionItems,
+        db.scheduledOccurrences,
+        db.recurringTransactions,
+    ];
+    await db.transaction("rw", tables, async () => {
         const { transaction: current, items } = await requireTransaction(id);
         refuseLeg(current);
         const timestamp = now();
+
+        // The occurrence it paid, reopened.
+        const occurrence = current.scheduledOccurrenceId
+            ? await db.scheduledOccurrences.get(current.scheduledOccurrenceId)
+            : undefined;
+        if (occurrence && !occurrence.deletedAt && occurrence.status === "PAID") {
+            const recurring = await db.recurringTransactions.get(occurrence.recurringTransactionId);
+            await db.scheduledOccurrences.put(
+                recurring && !recurring.deletedAt
+                    ? { ...occurrence, status: "PENDING", updatedAt: timestamp }
+                    : { ...occurrence, deletedAt: timestamp, updatedAt: timestamp },
+            );
+        }
 
         await db.transactions.put({
             ...current,

@@ -6,6 +6,7 @@ import TransferEditor from "./TransferEditor";
 import TransactionEditor from "./TransactionEditor";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
+import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
@@ -21,6 +22,7 @@ const initialTransactions = useTransactions.getState();
 const initialAccounts = useAccounts.getState();
 const initialTypes = useTransactionTypes.getState();
 const initialSession = useSession.getState();
+const initialRecurring = useRecurring.getState();
 
 const stamps = {
     createdAt: "2026-10-01T12:00:00.000Z",
@@ -185,6 +187,9 @@ beforeEach(() => {
         types: [traspaso, ahorro, supermercado],
         load: vi.fn().mockResolvedValue(undefined),
     });
+    // The transaction editor reads the recurrences too, for an occurrence it pays.
+    useRecurring.setState(initialRecurring, true);
+    useRecurring.setState({ status: "ready", load: vi.fn().mockResolvedValue(undefined) });
 });
 
 afterEach(() => {

@@ -1,6 +1,7 @@
 import { db } from "../lib/db";
 import { isCreditType } from "../lib/accounts";
 import { newId, now } from "../lib/id";
+import { pauseRecurringOfAccount } from "./recurring";
 import { detachAccount } from "./transactions";
 import { detachAccountFromTransfers } from "./transfers";
 import type { Account, Entity } from "../types";
@@ -107,17 +108,22 @@ async function requireAccount(id: string): Promise<Account> {
  * totals, but every reference to it stays, so its name remains visible in the
  * history.
  *
- * Deleting the card's statements and pausing the schedules that default to it
- * arrive with the entities that hold them (RF4, RF7, RF10).
+ * The recurrences on it are paused, and need another account before they
+ * resume (RF2, RF7). Deleting the card's statements and pausing the savings
+ * arrive with the entities that hold them (RF4, RF10).
  */
 export async function deleteAccount(id: string): Promise<Account> {
-    const current = await requireAccount(id);
-    if (current.deletedAt) return current;
+    const tables = [db.accounts, db.recurringTransactions, db.scheduledOccurrences, db.users];
+    return db.transaction("rw", tables, async () => {
+        const current = await requireAccount(id);
+        if (current.deletedAt) return current;
 
-    const timestamp = now();
-    const deleted: Account = { ...current, deletedAt: timestamp, updatedAt: timestamp };
-    await db.accounts.put(deleted);
-    return deleted;
+        const timestamp = now();
+        const deleted: Account = { ...current, deletedAt: timestamp, updatedAt: timestamp };
+        await db.accounts.put(deleted);
+        await pauseRecurringOfAccount(id, timestamp, false);
+        return deleted;
+    });
 }
 
 /**
@@ -134,7 +140,8 @@ export async function restoreAccount(id: string): Promise<Account> {
  * Physical deletion of an account already deleted logically. What pointed at
  * it is set to null rather than deleted (MODEL.md § Borrado lógico y purgado):
  * the cards paying from it, its transactions, which keep counting in their
- * month's budget, and its transfers, which keep both legs (RF5).
+ * month's budget, its transfers, which keep both legs (RF5), and its
+ * recurrences, which stay paused until they get another one (RF7).
  *
  * Requiring the logical deletion first is what makes it a two-step decision,
  * since this one cannot be undone.
@@ -143,7 +150,15 @@ export async function purgeAccount(id: string): Promise<void> {
     const current = await requireAccount(id);
     if (!current.deletedAt) throw new Error("Solo se puede purgar una cuenta ya eliminada");
 
-    await db.transaction("rw", db.accounts, db.transactions, db.transfers, async () => {
+    const tables = [
+        db.accounts,
+        db.transactions,
+        db.transfers,
+        db.recurringTransactions,
+        db.scheduledOccurrences,
+        db.users,
+    ];
+    await db.transaction("rw", tables, async () => {
         // Each card that loses its paying account is an edit of that card.
         const timestamp = now();
         const cards = await db.accounts.where("paymentAccountId").equals(id).toArray();
@@ -153,6 +168,7 @@ export async function purgeAccount(id: string): Promise<void> {
 
         await detachAccount(id, timestamp);
         await detachAccountFromTransfers(id, timestamp);
+        await pauseRecurringOfAccount(id, timestamp, true);
         await db.accounts.delete(id);
     });
 }

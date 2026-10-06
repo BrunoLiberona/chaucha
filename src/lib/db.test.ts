@@ -45,12 +45,12 @@ function anAccount(overrides: Partial<Account> = {}): Account {
 }
 
 describe("schema", () => {
-    it("declares version 6 with the indexes the queries need", () => {
+    it("declares version 7 with the indexes the queries need", () => {
         // A failure here means someone edited an existing `.version()` instead
         // of adding a new one. Doing that leaves devices that already ran the
         // old version with a schema nobody upgrades. Every new table or index
         // goes in as an additional version, with its own migration test below.
-        expect(db.verno).toBe(6);
+        expect(db.verno).toBe(7);
         expect(db.users.schema.primKey.keyPath).toBe("id");
         expect(db.users.schema.indexes.map((index) => index.name).sort()).toEqual([
             "uid",
@@ -64,6 +64,7 @@ describe("schema", () => {
         ]);
         expect(db.transactions.schema.indexes.map((index) => index.name).sort()).toEqual([
             "accountId",
+            "scheduledOccurrenceId",
             "transferId",
             "updatedAt",
             "userId",
@@ -223,6 +224,56 @@ describe("upgrade from version 5", () => {
         const legs = await db.transactions.where("transferId").equals("transfer-1").toArray();
         expect(legs.map((leg) => leg.id)).toEqual(["leg-1"]);
         expect(await db.transfers.count()).toBe(0);
+    });
+});
+
+describe("upgrade from version 6", () => {
+    it("keeps the transactions of a device that ran RF5 and finds what paid an occurrence", async () => {
+        // Rebuild the device as RF5 left it: version 6, with a transfer leg.
+        db.close();
+        await Dexie.delete("payments-app");
+        const old = new Dexie("payments-app");
+        old.version(1).stores({ users: "id, uid, updatedAt" });
+        old.version(2).stores({ accounts: "id, userId, paymentAccountId, updatedAt" });
+        old.version(3).stores({
+            transactionTypes: "id, userId, parentId, updatedAt",
+            budgetRules: "id, typeId, updatedAt",
+            budgets: "id, typeId, updatedAt",
+        });
+        old.version(4).stores({
+            transactions: "id, userId, accountId, updatedAt",
+            transactionItems: "id, userId, transactionId, typeId, updatedAt",
+        });
+        old.version(5).stores({});
+        old.version(6).stores({
+            transfers: "id, userId, fromAccountId, toAccountId, updatedAt",
+            transactions: "id, userId, accountId, transferId, updatedAt",
+        });
+        await old.table("transactions").add({
+            id: "leg-1",
+            userId: "user-1",
+            transferId: "transfer-1",
+            scheduledOccurrenceId: null,
+        });
+        old.close();
+
+        await db.open();
+        await db.transactions.add({
+            id: "t-1",
+            userId: "user-1",
+            transferId: null,
+            scheduledOccurrenceId: "occurrence-1",
+        } as never);
+
+        const legs = await db.transactions.where("transferId").equals("transfer-1").toArray();
+        expect(legs.map((leg) => leg.id)).toEqual(["leg-1"]);
+        const paid = await db.transactions
+            .where("scheduledOccurrenceId")
+            .equals("occurrence-1")
+            .toArray();
+        expect(paid.map((transaction) => transaction.id)).toEqual(["t-1"]);
+        expect(await db.recurringTransactions.count()).toBe(0);
+        expect(await db.scheduledOccurrences.count()).toBe(0);
     });
 });
 

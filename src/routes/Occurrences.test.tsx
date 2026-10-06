@@ -1,0 +1,335 @@
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import type { JSX } from "react";
+import Occurrences from "./Occurrences";
+import Recurring from "./Recurring";
+import { useAccounts } from "../stores/accounts";
+import { useRecurring } from "../stores/recurring";
+import { useSession } from "../stores/session";
+import { useTransactions } from "../stores/transactions";
+import { useTransactionTypes } from "../stores/transactionTypes";
+import type {
+    Account,
+    RecurringTransaction,
+    ScheduledOccurrence,
+    TransactionType,
+    User,
+} from "../types";
+
+/**
+ * RF7's lists on screen: the recurrences with their next due date, and their
+ * occurrences, pending by default and filtered through the URL, each with
+ * what can be done to it in its status. The store's actions are spies; the
+ * store itself is real.
+ */
+
+const initialRecurring = useRecurring.getState();
+const initialAccounts = useAccounts.getState();
+const initialTypes = useTransactionTypes.getState();
+const initialTransactions = useTransactions.getState();
+const initialSession = useSession.getState();
+
+const stamps = {
+    createdAt: "2026-01-01T12:00:00.000Z",
+    updatedAt: "2026-01-01T12:00:00.000Z",
+    deletedAt: null,
+};
+
+const user: User = {
+    ...stamps,
+    id: "user-1",
+    name: "Bruno",
+    baseCurrency: "CLP",
+    timezone: "America/Santiago",
+    uid: null,
+    email: null,
+};
+
+const rut: Account = {
+    ...stamps,
+    id: "rut",
+    userId: "user-1",
+    name: "Cuenta RUT",
+    institution: "BancoEstado",
+    type: "SIGHT",
+    currency: "CLP",
+    initialBalance: 0,
+    creditLimit: null,
+    statementClosingDay: null,
+    paymentDueDay: null,
+    paymentAccountId: null,
+};
+
+/**
+ * A type of a kind, at the root.
+ */
+function aType(id: string, name: string, kind: TransactionType["kind"]): TransactionType {
+    return {
+        ...stamps,
+        id,
+        name,
+        userId: "user-1",
+        parentId: null,
+        icon: "🧾",
+        color: "#64748b",
+        kind,
+        isSystem: false,
+    };
+}
+
+/**
+ * A monthly CLP recurrence from 5 September, on the RUT account.
+ */
+function aRecurrence(
+    id: string,
+    name: string,
+    typeId: string,
+    overrides: Partial<RecurringTransaction> = {},
+): RecurringTransaction {
+    return {
+        ...stamps,
+        id,
+        userId: "user-1",
+        accountId: "rut",
+        typeId,
+        name,
+        currency: "CLP",
+        amount: 450000,
+        recurrence: "MONTHLY",
+        startDate: "2026-09-05",
+        endDate: null,
+        totalRepetitions: null,
+        referenceRate: null,
+        status: "ACTIVE",
+        ...overrides,
+    };
+}
+
+/**
+ * An occurrence of a recurrence due on a day.
+ */
+function anOccurrence(
+    recurringId: string,
+    date: string,
+    status: ScheduledOccurrence["status"],
+): ScheduledOccurrence {
+    return {
+        ...stamps,
+        id: `${recurringId}-${date}`,
+        userId: "user-1",
+        recurringTransactionId: recurringId,
+        scheduledDate: date,
+        date,
+        amount: 450000,
+        exchangeRate: 1,
+        baseAmount: 450000,
+        status,
+        edited: false,
+    };
+}
+
+let actions: Record<string, Mock>;
+
+beforeEach(() => {
+    // 10 October 2026 in Santiago.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-10T15:00:00.000Z"));
+
+    actions = {
+        skip: vi.fn().mockResolvedValue(undefined),
+        unskip: vi.fn().mockResolvedValue(undefined),
+        editOccurrence: vi.fn().mockResolvedValue(undefined),
+        pause: vi.fn().mockResolvedValue(undefined),
+        resume: vi.fn().mockResolvedValue(undefined),
+    };
+
+    useSession.setState(initialSession, true);
+    useSession.setState({ status: "ready", user });
+    useRecurring.setState(initialRecurring, true);
+    useRecurring.setState({
+        status: "ready",
+        recurring: [
+            aRecurrence("arriendo", "Arriendo", "casa"),
+            aRecurrence("sueldo", "Sueldo", "sueldo", { status: "PAUSED", accountId: null }),
+        ],
+        occurrences: [
+            anOccurrence("arriendo", "2026-09-05", "PAID"),
+            anOccurrence("arriendo", "2026-10-05", "PENDING"),
+            anOccurrence("arriendo", "2026-11-05", "PENDING"),
+            anOccurrence("arriendo", "2026-12-05", "SKIPPED"),
+            anOccurrence("sueldo", "2026-09-30", "PENDING"),
+        ],
+        load: vi.fn().mockResolvedValue(undefined),
+        ...actions,
+    });
+    useAccounts.setState(initialAccounts, true);
+    useAccounts.setState({
+        status: "ready",
+        accounts: [rut],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+    useTransactionTypes.setState(initialTypes, true);
+    useTransactionTypes.setState({
+        status: "ready",
+        types: [aType("casa", "Casa", "EXPENSE"), aType("sueldo", "Sueldo", "INCOME")],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+    useTransactions.setState(initialTransactions, true);
+    useTransactions.setState({
+        status: "ready",
+        transactions: [
+            {
+                ...stamps,
+                id: "pago-septiembre",
+                userId: "user-1",
+                accountId: "rut",
+                name: "Arriendo",
+                timestamp: "2026-09-05T15:00:00.000Z",
+                statementId: null,
+                paidDebtId: null,
+                scheduledOccurrenceId: "arriendo-2026-09-05",
+                transferId: null,
+                items: [],
+            },
+        ],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+});
+
+afterEach(() => {
+    vi.useRealTimers();
+});
+
+/**
+ * Renders the lists at a path, showing where links lead.
+ */
+function renderAt(path: string): void {
+    render(
+        <MemoryRouter initialEntries={[path]}>
+            <Routes>
+                <Route path="/recurrentes" element={<Recurring />} />
+                <Route path="/recurrentes/instancias" element={<Occurrences />} />
+                <Route path="*" element={<Where />} />
+            </Routes>
+        </MemoryRouter>,
+    );
+}
+
+/**
+ * Where a link led, path and query.
+ */
+function Where(): JSX.Element {
+    const { pathname, search } = useLocation();
+    return <p>{`${pathname}${search}`}</p>;
+}
+
+/**
+ * The rows of the occurrences list.
+ */
+function rows(): HTMLElement[] {
+    return within(screen.getAllByRole("list")[0]).getAllByRole("listitem");
+}
+
+describe("the recurrences", () => {
+    it("show how they repeat, when they are due next and how many are overdue", () => {
+        renderAt("/recurrentes");
+
+        const [arriendo, sueldo] = within(screen.getByRole("list")).getAllByRole("listitem");
+        expect(arriendo).toHaveTextContent("Mensual · desde el 05/09/2026 · sin término");
+        expect(arriendo).toHaveTextContent("próxima el 05/11/2026");
+        expect(arriendo).toHaveTextContent("1 atrasada");
+        expect(sueldo).toHaveTextContent("Pausada");
+        expect(sueldo).toHaveTextContent("Sin cuenta");
+    });
+
+    it("pause and resume from the list", async () => {
+        const events = userEvent.setup();
+        renderAt("/recurrentes");
+
+        await events.click(screen.getByRole("button", { name: "Pausar" }));
+        await events.click(screen.getByRole("button", { name: "Reanudar" }));
+
+        expect(actions.pause).toHaveBeenCalledWith("arriendo");
+        expect(actions.resume).toHaveBeenCalledWith("sueldo");
+    });
+});
+
+describe("the occurrences", () => {
+    it("list what is pending by date, the overdue ones marked", () => {
+        renderAt("/recurrentes/instancias");
+
+        const texts = rows().map((row) => row.textContent);
+        expect(texts).toHaveLength(3);
+        expect(texts[0]).toContain("Sueldo");
+        expect(texts[0]).toContain("Atrasada");
+        expect(texts[1]).toContain("05/10/2026");
+        expect(texts[1]).toContain("Atrasada");
+        expect(texts[2]).toContain("05/11/2026");
+        expect(texts[2]).toContain("Pendiente");
+    });
+
+    it("pay a pending one through the transaction editor, and record an income one", () => {
+        renderAt("/recurrentes/instancias");
+
+        expect(within(rows()[1]).getByRole("link", { name: "Pagar" })).toHaveAttribute(
+            "href",
+            "/movimientos/nueva?instancia=arriendo-2026-10-05",
+        );
+        expect(within(rows()[0]).getByRole("link", { name: "Registrar" })).toBeInTheDocument();
+    });
+
+    it("skip a pending one, and bring a skipped one back", async () => {
+        const events = userEvent.setup();
+        renderAt("/recurrentes/instancias?estado=todas");
+
+        await events.click(within(rows()[2]).getByRole("button", { name: "Omitir" }));
+        expect(actions.skip).toHaveBeenCalledWith("arriendo-2026-10-05");
+
+        const skipped = rows().find((row) => row.textContent.includes("05/12/2026"));
+        if (!skipped) throw new Error("No skipped row");
+        await events.click(within(skipped).getByRole("button", { name: "Deshacer omisión" }));
+        expect(actions.unskip).toHaveBeenCalledWith("arriendo-2026-12-05");
+    });
+
+    it("change one's day and amount without touching its recurrence", async () => {
+        const events = userEvent.setup();
+        renderAt("/recurrentes/instancias");
+
+        await events.click(within(rows()[2]).getByRole("button", { name: "Editar" }));
+        const form = screen.getByRole("form", { name: "Editar instancia" });
+        const day = within(form).getByLabelText("Fecha");
+        await events.clear(day);
+        await events.type(day, "02112026");
+        const amount = within(form).getByLabelText("Monto (CLP)");
+        await events.clear(amount);
+        await events.type(amount, "455000");
+        await events.click(within(form).getByRole("button", { name: "Guardar" }));
+
+        expect(actions.editOccurrence).toHaveBeenCalledWith("arriendo-2026-11-05", {
+            date: "2026-11-02",
+            amount: 455000,
+        });
+    });
+
+    it("link a paid one to the transaction that paid it", () => {
+        renderAt("/recurrentes/instancias?estado=pagada");
+
+        expect(screen.getByRole("link", { name: "Ver transacción" })).toHaveAttribute(
+            "href",
+            "/movimientos/pago-septiembre",
+        );
+    });
+
+    it("filter by status and by a range of days, kept in the URL", async () => {
+        const events = userEvent.setup();
+        renderAt("/recurrentes/instancias?desde=2026-11-01&hasta=2026-12-31");
+
+        expect(rows().map((row) => row.textContent)).toEqual([
+            expect.stringContaining("05/11/2026"),
+        ]);
+        await events.selectOptions(screen.getByLabelText("Estado"), "");
+        expect(rows()).toHaveLength(2);
+    });
+});

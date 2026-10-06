@@ -161,9 +161,9 @@ export function filterMovements<T extends Transaction & { items: TransactionItem
 
 /**
  * Text as the name filter compares it: lowercase and without accents, so
- * "lider" finds "Líder".
+ * "lider" finds "Líder". Shared with the occurrences' filters (RF7).
  */
-function normalize(text: string): string {
+export function normalize(text: string): string {
     return text
         .normalize("NFD")
         .replace(/\p{Diacritic}/gu, "")

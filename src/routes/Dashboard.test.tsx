@@ -4,19 +4,28 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import Dashboard from "./Dashboard";
 import type { TransactionWithItems } from "../repositories/transactions";
+import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
-import type { BudgetRule, TransactionType, User } from "../types";
+import type {
+    BudgetRule,
+    RecurringTransaction,
+    ScheduledOccurrence,
+    TransactionType,
+    User,
+} from "../types";
 
 /**
  * RF6 on screen: the month's budget against its spending, each category with
  * its own figures and the exceeded ones marked, and a way into its movements.
+ * RF7 fills what is committed and the income still expected.
  */
 
 const initialTransactions = useTransactions.getState();
 const initialTypes = useTransactionTypes.getState();
 const initialSession = useSession.getState();
+const initialRecurring = useRecurring.getState();
 
 const stamps = {
     createdAt: "2026-01-01T12:00:00.000Z",
@@ -102,6 +111,47 @@ function aTransaction(
     };
 }
 
+/**
+ * A monthly CLP recurrence in a category.
+ */
+function aRecurrence(id: string, typeId: string, amount: number): RecurringTransaction {
+    return {
+        ...stamps,
+        id,
+        userId: "user-1",
+        accountId: "rut",
+        typeId,
+        name: id,
+        currency: "CLP",
+        amount,
+        recurrence: "MONTHLY",
+        startDate: "2026-10-01",
+        endDate: null,
+        totalRepetitions: null,
+        referenceRate: null,
+        status: "ACTIVE",
+    };
+}
+
+/**
+ * A pending occurrence of a recurrence due on a day.
+ */
+function anOccurrence(recurring: RecurringTransaction, date: string): ScheduledOccurrence {
+    return {
+        ...stamps,
+        id: `${recurring.id}-${date}`,
+        userId: "user-1",
+        recurringTransactionId: recurring.id,
+        scheduledDate: date,
+        date,
+        amount: recurring.amount,
+        exchangeRate: 1,
+        baseAmount: recurring.amount,
+        status: "PENDING",
+        edited: false,
+    };
+}
+
 // Noon in Santiago.
 const october = "2026-10-05T15:00:00.000Z";
 
@@ -137,6 +187,13 @@ beforeEach(() => {
         ],
         load: vi.fn().mockResolvedValue(undefined),
     });
+    useRecurring.setState(initialRecurring, true);
+    useRecurring.setState({
+        status: "ready",
+        recurring: [],
+        occurrences: [],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
 });
 
 afterEach(() => {
@@ -169,14 +226,14 @@ describe("the monthly summary", () => {
         expect(screen.getByText("octubre de 2026")).toBeInTheDocument();
     });
 
-    it("weighs the month's budget against what was spent, and shows the income it had", () => {
+    it("weighs the month's budget against what was spent, and shows the income it expects", () => {
         renderAt();
 
         expect(figure("Presupuestado")).toBe("$250.000");
         expect(figure("Gastado")).toBe("$210.000");
         expect(figure("Comprometido")).toBe("$0");
         expect(figure("Disponible")).toBe("$40.000");
-        expect(figure("Ingresos del mes")).toBe("$900.000");
+        expect(figure("Ingreso esperado")).toBe("$900.000");
         expect(figure("Queda del ingreso")).toBe("$690.000");
     });
 
@@ -239,5 +296,52 @@ describe("the monthly summary", () => {
         renderAt("/dashboard?mes=2026-11");
 
         expect(screen.getByText(/Este mes no tiene presupuesto ni gastos/)).toBeInTheDocument();
+    });
+});
+
+describe("what is still to come", () => {
+    beforeEach(() => {
+        const isapre = aRecurrence("isapre", "salud", 80000);
+        const bono = aRecurrence("bono", "sueldo", 200000);
+        useRecurring.setState({
+            recurring: [isapre, bono],
+            occurrences: [
+                anOccurrence(isapre, "2026-10-28"),
+                anOccurrence(isapre, "2026-11-28"),
+                anOccurrence(bono, "2026-10-30"),
+            ],
+        });
+    });
+
+    it("counts the month's pending occurrences as committed, and the pending income as expected", () => {
+        renderAt();
+
+        expect(figure("Comprometido")).toBe("$80.000");
+        expect(figure("Disponible")).toBe("-$40.000");
+        expect(figure("Ingreso esperado")).toBe("$1.100.000");
+        expect(screen.getByText("$900.000 recibido, $200.000 por recibir")).toBeInTheDocument();
+        expect(figure("Queda del ingreso")).toBe("$810.000");
+    });
+
+    it("links what a category committed to its pending occurrences of the month", () => {
+        renderAt();
+
+        expect(screen.getByRole("link", { name: "$80.000 comprometido" })).toHaveAttribute(
+            "href",
+            "/recurrentes/instancias?desde=2026-10-01&hasta=2026-10-31&categoria=salud",
+        );
+        expect(screen.getByRole("link", { name: "Ver lo pendiente del mes" })).toHaveAttribute(
+            "href",
+            "/recurrentes/instancias?desde=2026-10-01&hasta=2026-10-31",
+        );
+    });
+
+    it("marks a category over budget once what it committed passes it", () => {
+        useTransactionTypes.setState({ rules: [aRule("super", 200000), aRule("salud", 100000)] });
+        renderAt();
+
+        expect(screen.getByRole("link", { name: /Salud/ })).toHaveTextContent(
+            "Excedida por $10.000",
+        );
     });
 });

@@ -3,7 +3,8 @@
  *
  * Entities are added as their RF is implemented; today `User` (RF1), `Account`
  * (RF2), `TransactionType` with its budgets (RF3), `Transaction` with its
- * items (RF4) and `Transfer` (RF5) exist. The enumerations are complete
+ * items (RF4), `Transfer` (RF5) and the recurring transactions with their
+ * occurrences (RF7) exist. The enumerations are complete
  * because they are the shared vocabulary of the whole model.
  */
 
@@ -160,7 +161,7 @@ export interface Budget extends Entity {
  * The last three references are the origin, and at most one is set (see
  * `transactionOrigin`). `statementId` is not an origin: a card purchase that
  * came from a recurrence has both. Only `transferId` has an entity behind it
- * yet (RF5); the rest arrive with RF2's statements, RF7, RF9 and RF10.
+ * yet (RF5, RF7); the rest arrive with RF2's statements, RF9 and RF10.
  */
 export interface Transaction extends Entity {
     userId: string;
@@ -216,6 +217,59 @@ export interface Transfer extends Entity {
     toAccountId: string | null;
     timestamp: string;
     exchangeRate: number | null;
+}
+
+/**
+ * RF7. A transaction that repeats on a calendar: from `startDate`, every day,
+ * week, month or year, until `endDate` or `totalRepetitions` if either is set
+ * (never both). The next due date and how many repetitions are left are read
+ * from the calendar and its occurrences, never stored.
+ *
+ * `amount` is positive, in the account's `currency`: the type's kind signs it
+ * when an occurrence is paid, since only expenses and incomes repeat here.
+ * `referenceRate` projects a foreign currency until the user has entered a
+ * rate for it in some transaction (decision 44).
+ *
+ * `accountId` is null only after the account was purged, which also pauses
+ * the recurrence until it gets another one.
+ */
+export interface RecurringTransaction extends Entity {
+    userId: string;
+    accountId: string | null;
+    typeId: string;
+    name: string;
+    currency: Currency;
+    amount: number;
+    recurrence: Recurrence;
+    startDate: string;
+    endDate: string | null;
+    totalRepetitions: number | null;
+    referenceRate: number | null;
+    status: ScheduleStatus;
+}
+
+/**
+ * RF7. One occurrence of a recurrence, materialized up to 12 months ahead
+ * (decision 9). `scheduledDate` is its place in the calendar and never
+ * changes; `date` is when it is due, which the user may move (decision 39).
+ * `edited` marks an occurrence whose date or amount the user changed, so
+ * editing the recurrence leaves those alone.
+ *
+ * `amount` is positive, in the recurrence's currency. `exchangeRate` is a
+ * projection, re-resolved while the occurrence is pending (decision 16), and
+ * `baseAmount` is `amount * exchangeRate`. `userId` repeats the recurrence's
+ * (decision 40).
+ */
+export interface ScheduledOccurrence extends Entity {
+    userId: string;
+    recurringTransactionId: string;
+    scheduledDate: string;
+    date: string;
+    amount: number;
+    exchangeRate: number;
+    baseAmount: number;
+    status: OccurrenceStatus;
+    edited: boolean;
 }
 
 /** Where a transaction came from (RF4); derived from its references, never stored. */

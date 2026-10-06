@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
     accountSchema,
     credentialsSchema,
+    occurrenceSchema,
     onboardingSchema,
     profileSchema,
+    recurringSchema,
     transactionSchema,
     transactionTypeSchema,
     transferSchema,
     type AccountFormValues,
+    type RecurringFormValues,
     type TransactionFormValues,
     type TransferFormValues,
 } from "./schemas";
@@ -515,5 +518,112 @@ describe("transferSchema", () => {
 
     it("turns a purged side into no account", () => {
         expect(transferSchema.parse({ ...transfer, fromAccountId: "" }).fromAccountId).toBeNull();
+    });
+});
+
+describe("recurringSchema", () => {
+    const rent: RecurringFormValues = {
+        name: " Arriendo ",
+        accountId: "rut",
+        typeId: "arriendo",
+        currency: "CLP",
+        baseCurrency: "CLP",
+        askRate: false,
+        referenceRate: "",
+        amount: "450.000",
+        recurrence: "MONTHLY",
+        startDate: "05/10/2026",
+        ending: "NEVER",
+        endDate: "",
+        totalRepetitions: "",
+    };
+
+    /**
+     * The messages the schema reports, by field.
+     */
+    function errors(values: RecurringFormValues): Record<string, string> {
+        const result = recurringSchema.safeParse(values);
+        if (result.success) return {};
+        return Object.fromEntries(
+            result.error.issues.map((issue) => [issue.path.join("."), issue.message]),
+        );
+    }
+
+    it("reads an endless recurrence with its amount in positive", () => {
+        expect(recurringSchema.parse(rent)).toEqual({
+            name: "Arriendo",
+            accountId: "rut",
+            typeId: "arriendo",
+            amount: 450000,
+            recurrence: "MONTHLY",
+            startDate: "2026-10-05",
+            endDate: null,
+            totalRepetitions: null,
+            referenceRate: null,
+        });
+    });
+
+    it("reads only the way of ending the user chose, whatever the other field holds", () => {
+        const both = { ...rent, endDate: "05/01/2027", totalRepetitions: "6" };
+
+        expect(recurringSchema.parse({ ...both, ending: "DATE" })).toMatchObject({
+            endDate: "2027-01-05",
+            totalRepetitions: null,
+        });
+        expect(recurringSchema.parse({ ...both, ending: "COUNT" })).toMatchObject({
+            endDate: null,
+            totalRepetitions: 6,
+        });
+    });
+
+    it("refuses an end before the start and a count that is not a whole number", () => {
+        expect(errors({ ...rent, ending: "DATE", endDate: "01/10/2026" })).toEqual({
+            endDate: "Tiene que ser posterior al inicio",
+        });
+        expect(errors({ ...rent, ending: "COUNT", totalRepetitions: "2,5" })).toEqual({
+            totalRepetitions: "Un número entero mayor que cero",
+        });
+        expect(errors({ ...rent, ending: "COUNT", totalRepetitions: "" })).toHaveProperty(
+            "totalRepetitions",
+        );
+    });
+
+    it("asks the rate only in a foreign currency with none to project with", () => {
+        const dollars = { ...rent, currency: "USD", amount: "20" };
+
+        expect(recurringSchema.parse(dollars).referenceRate).toBeNull();
+        expect(errors({ ...dollars, askRate: true })).toHaveProperty("referenceRate");
+        expect(
+            recurringSchema.parse({ ...dollars, askRate: true, referenceRate: "950" }),
+        ).toMatchObject({ amount: 20, referenceRate: 950 });
+    });
+
+    it("refuses a zero amount, a missing category and a day that does not exist", () => {
+        expect(errors({ ...rent, amount: "0", typeId: "", startDate: "31/02/2026" })).toEqual({
+            amount: "Ingresa un monto mayor que cero",
+            typeId: "Elige una categoría",
+            startDate: "Esa fecha no existe",
+        });
+    });
+});
+
+describe("occurrenceSchema", () => {
+    it("reads a day and an amount in the recurrence's currency", () => {
+        expect(
+            occurrenceSchema.parse({ date: "02/11/2026", amount: "455.000", currency: "CLP" }),
+        ).toEqual({ date: "2026-11-02", amount: 455000 });
+        expect(
+            occurrenceSchema.parse({ date: "02/11/2026", amount: "12,5", currency: "USD" }),
+        ).toMatchObject({ amount: 12.5 });
+    });
+
+    it("refuses a zero amount", () => {
+        const result = occurrenceSchema.safeParse({
+            date: "02/11/2026",
+            amount: "0",
+            currency: "CLP",
+        });
+
+        expect(result.success).toBe(false);
     });
 });

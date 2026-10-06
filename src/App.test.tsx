@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import App from "./App";
+import { useRecurring } from "./stores/recurring";
 import { useSession } from "./stores/session";
 import { useTransactions } from "./stores/transactions";
 import { useTransactionTypes } from "./stores/transactionTypes";
@@ -49,6 +50,7 @@ afterEach(async () => {
     await waitFor(() => {
         expect(useTransactions.getState().status).not.toBe("loading");
         expect(useTransactionTypes.getState().status).not.toBe("loading");
+        expect(useRecurring.getState().status).not.toBe("loading");
     });
 });
 

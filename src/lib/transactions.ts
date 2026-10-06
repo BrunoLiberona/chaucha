@@ -84,3 +84,19 @@ export function hasBreakdown(
     const [first] = transaction.items;
     return transaction.items.length > 1 || first.name !== transaction.name || first.quantity !== 1;
 }
+
+/**
+ * The last rate the user entered for a currency, in any live item, or null if
+ * there is none yet: the rate a projection in that currency uses (decision
+ * 16), and the one RF11 will suggest.
+ */
+export function latestRate(
+    items: Pick<TransactionItem, "currency" | "exchangeRate" | "updatedAt" | "deletedAt">[],
+    currency: string,
+): number | null {
+    const latest = items
+        .filter((item) => item.currency === currency && !item.deletedAt)
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .at(0);
+    return latest?.exchangeRate ?? null;
+}

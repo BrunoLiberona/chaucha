@@ -1,0 +1,131 @@
+import { NO_ACCOUNT, normalize } from "./movementFilters";
+import type {
+    OccurrenceStatus,
+    RecurringTransaction,
+    ScheduledOccurrence,
+    TransactionType,
+} from "../types";
+
+/**
+ * What the list of occurrences shows (RF7). Days are `YYYY-MM-DD` and compare
+ * against the due date; a null status shows every status. Category, account
+ * and name are the recurrence's.
+ */
+export interface OccurrenceFilters {
+    from: string | null;
+    to: string | null;
+    status: OccurrenceStatus | null;
+    typeId: string | null;
+    accountId: string | null;
+    recurringId: string | null;
+    name: string;
+}
+
+/**
+ * How each status is written in the URL; "todas" is every one.
+ */
+const STATUS_PARAMS: Record<OccurrenceStatus, string> = {
+    PENDING: "pendiente",
+    PAID: "pagada",
+    SKIPPED: "omitida",
+};
+
+/**
+ * The filters a URL carries, so a link can open the list already filtered.
+ * Anything malformed is ignored rather than failing, and the status defaults
+ * to pending, which is what the list is for.
+ */
+export function readOccurrenceFilters(params: URLSearchParams): OccurrenceFilters {
+    /**
+     * A parameter if it has the given shape, or null.
+     */
+    function matching(key: string, shape: RegExp): string | null {
+        const value = params.get(key);
+        return value !== null && shape.test(value) ? value : null;
+    }
+
+    const day = /^\d{4}-\d{2}-\d{2}$/;
+    const asked = params.get("estado");
+    const status =
+        asked === "todas"
+            ? null
+            : ((Object.keys(STATUS_PARAMS) as OccurrenceStatus[]).find(
+                  (candidate) => STATUS_PARAMS[candidate] === asked,
+              ) ?? "PENDING");
+    return {
+        from: matching("desde", day),
+        to: matching("hasta", day),
+        status,
+        typeId: matching("categoria", /^.+$/),
+        accountId: matching("cuenta", /^.+$/),
+        recurringId: matching("recurrencia", /^.+$/),
+        name: params.get("nombre") ?? "",
+    };
+}
+
+/**
+ * The inverse of `readOccurrenceFilters`: only what is set goes into the URL.
+ */
+export function writeOccurrenceFilters(filters: OccurrenceFilters): URLSearchParams {
+    const params = new URLSearchParams();
+    if (filters.status !== "PENDING") {
+        params.set("estado", filters.status === null ? "todas" : STATUS_PARAMS[filters.status]);
+    }
+    if (filters.from) params.set("desde", filters.from);
+    if (filters.to) params.set("hasta", filters.to);
+    if (filters.typeId) params.set("categoria", filters.typeId);
+    if (filters.accountId) params.set("cuenta", filters.accountId);
+    if (filters.recurringId) params.set("recurrencia", filters.recurringId);
+    if (filters.name.trim() !== "") params.set("nombre", filters.name);
+    return params;
+}
+
+/**
+ * Whether anything beyond the status narrows the list.
+ */
+export function hasOccurrenceFilters(filters: OccurrenceFilters): boolean {
+    return (
+        filters.from !== null ||
+        filters.to !== null ||
+        filters.typeId !== null ||
+        filters.accountId !== null ||
+        filters.recurringId !== null ||
+        filters.name.trim() !== ""
+    );
+}
+
+/**
+ * The occurrences of live recurrences that pass every filter, by due date. A
+ * category includes its subcategories, an account a purged one through
+ * `NO_ACCOUNT`, and a name matches ignoring case and accents.
+ */
+export function filterOccurrences(
+    occurrences: ScheduledOccurrence[],
+    recurring: RecurringTransaction[],
+    filters: OccurrenceFilters,
+    types: TransactionType[],
+): ScheduledOccurrence[] {
+    const recurringById = new Map(recurring.map((candidate) => [candidate.id, candidate]));
+    const typeIds = filters.typeId
+        ? new Set([
+              filters.typeId,
+              ...types.filter((type) => type.parentId === filters.typeId).map((type) => type.id),
+          ])
+        : null;
+    const name = normalize(filters.name.trim());
+    const accountId = filters.accountId === NO_ACCOUNT ? null : filters.accountId;
+
+    return occurrences
+        .filter((occurrence) => {
+            const parent = recurringById.get(occurrence.recurringTransactionId);
+            if (!parent || occurrence.deletedAt) return false;
+            if (filters.status !== null && occurrence.status !== filters.status) return false;
+            if (filters.from !== null && occurrence.date < filters.from) return false;
+            if (filters.to !== null && occurrence.date > filters.to) return false;
+            if (typeIds && !typeIds.has(parent.typeId)) return false;
+            if (filters.accountId !== null && parent.accountId !== accountId) return false;
+            if (filters.recurringId !== null && parent.id !== filters.recurringId) return false;
+            return name === "" || normalize(parent.name).includes(name);
+        })
+        .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+}
