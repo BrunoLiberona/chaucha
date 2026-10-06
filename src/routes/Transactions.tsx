@@ -1,23 +1,36 @@
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
-import { Button } from "../components/form";
+import { Link, useSearchParams } from "react-router-dom";
+import { AmountInput, Button, DateInput, Field, Input, Select } from "../components/form";
+import { MonthPicker } from "../components/monthPicker";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
-import { formatMoney } from "../lib/money";
+import { dayToText, parseDay } from "../lib/dates";
+import {
+    NO_ACCOUNT,
+    filterMovements,
+    hasFilters,
+    readFilters,
+    writeFilters,
+    type MovementFilters,
+} from "../lib/movementFilters";
+import { amountToText, formatMoney, parseAmount } from "../lib/money";
 import { hasBreakdown, timestampToDay, transactionTotal } from "../lib/transactions";
-import { typeLabel } from "../lib/transactionTypes";
+import { TYPE_KIND_LABELS, formatYearMonth, typeLabel } from "../lib/transactionTypes";
 import { transferLegs } from "../lib/transfers";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
-import type { Account, TransactionType } from "../types";
+import type { Account, TransactionType, TypeKind, User } from "../types";
 
 /**
  * RF4: the user's transactions, newest first and grouped by the day they fall
  * on where the user lives. A transfer shows as a single movement (RF5).
+ *
+ * RF6: one month at a time, or a range of days, narrowed by the filters. They
+ * live in the URL, so the monthly summary can link to a category's movements.
  */
 export default function Transactions(): JSX.Element | null {
     const user = useSession((s) => s.user);
@@ -33,6 +46,7 @@ export default function Transactions(): JSX.Element | null {
 
     // Breakdowns show under their transaction until the user collapses them all.
     const [showItems, setShowItems] = useState(true);
+    const [searchParams, setSearchParams] = useSearchParams();
 
     // Rows name their account and category, so all three are read first.
     useEffect(() => {
@@ -44,10 +58,20 @@ export default function Transactions(): JSX.Element | null {
     if (!user) return null;
 
     const ready = [status, accountsStatus, typesStatus].every((s) => s === "ready");
+    const filters = readFilters(searchParams, user.timezone);
+    const shown = filterMovements(transactions, filters, types, user.timezone);
+
+    /**
+     * Applies a change to the filters, replacing the URL rather than piling
+     * up history on every keystroke.
+     */
+    function change(changes: Partial<MovementFilters>): void {
+        setSearchParams(writeFilters({ ...filters, ...changes }), { replace: true });
+    }
 
     // The legs of each transfer, which show together as one row.
     const legsOf = new Map<string, TransactionWithItems[]>();
-    for (const transaction of transactions) {
+    for (const transaction of shown) {
         if (transaction.transferId === null) continue;
         legsOf.set(transaction.transferId, [
             ...(legsOf.get(transaction.transferId) ?? []),
@@ -59,7 +83,7 @@ export default function Transactions(): JSX.Element | null {
     // already sorted newest first. A transfer takes the place of its first
     // leg, and both legs share the instant, so they fall on the same day.
     const days: { day: string; transactions: TransactionWithItems[] }[] = [];
-    for (const transaction of transactions) {
+    for (const transaction of shown) {
         if (transaction.transferId && legsOf.get(transaction.transferId)?.[0] !== transaction) {
             continue;
         }
@@ -97,7 +121,7 @@ export default function Transactions(): JSX.Element | null {
                             Nuevo traspaso
                         </Link>
                     </div>
-                    {ready && transactions.some(hasBreakdown) && (
+                    {ready && shown.some(hasBreakdown) && (
                         <Button
                             type="button"
                             variant="ghost"
@@ -110,12 +134,35 @@ export default function Transactions(): JSX.Element | null {
                     )}
                 </div>
 
+                {filters.from === null && filters.to === null && (
+                    <MonthPicker
+                        month={filters.month}
+                        onChange={(month) => {
+                            change({ month });
+                        }}
+                    />
+                )}
+
+                {ready && (
+                    <FilterPanel
+                        filters={filters}
+                        types={types}
+                        accounts={accounts}
+                        user={user}
+                        onChange={change}
+                    />
+                )}
+
                 {!ready ? (
                     <p className="text-sm text-slate-500">Cargando…</p>
                 ) : days.length === 0 ? (
                     <section className="rounded-2xl bg-white p-6 shadow-sm">
                         <p className="text-sm text-slate-600">
-                            Todavía no registras transacciones.
+                            {transactions.length === 0
+                                ? "Todavía no registras transacciones."
+                                : hasFilters(filters)
+                                  ? "Ningún movimiento coincide con los filtros."
+                                  : `No hay movimientos en ${formatYearMonth(filters.month)}.`}
                         </p>
                     </section>
                 ) : (
@@ -160,6 +207,190 @@ export default function Transactions(): JSX.Element | null {
                 )}
             </div>
         </div>
+    );
+}
+
+/**
+ * The filters beyond the month, folded away until the user opens them, or
+ * open when the URL already brings some. The fields keep the text as typed and
+ * apply it once it reads as a value, so a half-typed amount or day does not
+ * empty the list.
+ */
+function FilterPanel({
+    filters,
+    types,
+    accounts,
+    user,
+    onChange,
+}: {
+    filters: MovementFilters;
+    types: TransactionType[];
+    accounts: Account[];
+    user: User;
+    onChange: (changes: Partial<MovementFilters>) => void;
+}): JSX.Element {
+    const kinds = Object.keys(TYPE_KIND_LABELS) as TypeKind[];
+    const sorted = [...types].sort((a, b) =>
+        typeLabel(a, types).localeCompare(typeLabel(b, types), "es"),
+    );
+    // Open or folded is the user's call; the URL's filters only set how it starts.
+    const [open, setOpen] = useState(hasFilters(filters));
+    const [texts, setTexts] = useState({
+        name: filters.name,
+        from: filters.from === null ? "" : dayToText(filters.from),
+        to: filters.to === null ? "" : dayToText(filters.to),
+        min: filters.min === null ? "" : amountToText(filters.min, user.baseCurrency),
+        max: filters.max === null ? "" : amountToText(filters.max, user.baseCurrency),
+    });
+
+    /**
+     * Keeps a field's text and applies it when it reads as a value: empty
+     * means no filter, and anything unreadable leaves the filter as it was.
+     */
+    function type(field: keyof typeof texts, text: string): void {
+        setTexts({ ...texts, [field]: text });
+        if (field === "name") {
+            onChange({ name: text });
+        } else if (text.trim() === "") {
+            onChange({ [field]: null });
+        } else if (field === "from" || field === "to") {
+            const parsed = parseDay(text);
+            if ("value" in parsed) onChange({ [field]: parsed.value });
+        } else {
+            const parsed = parseAmount(text, user.baseCurrency);
+            if ("value" in parsed) onChange({ [field]: parsed.value });
+        }
+    }
+
+    /**
+     * Empties every field and filter, keeping the month.
+     */
+    function clear(): void {
+        setTexts({ name: "", from: "", to: "", min: "", max: "" });
+        onChange({
+            from: null,
+            to: null,
+            name: "",
+            typeId: null,
+            accountId: null,
+            min: null,
+            max: null,
+        });
+    }
+
+    return (
+        <details
+            open={open}
+            onToggle={(event) => {
+                setOpen(event.currentTarget.open);
+            }}
+            className="rounded-2xl bg-white shadow-sm"
+        >
+            <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-slate-700">
+                Filtros
+            </summary>
+            <div className="space-y-4 px-4 pb-4">
+                <Field label="Nombre">
+                    <Input
+                        value={texts.name}
+                        maxLength={80}
+                        onChange={(event) => {
+                            type("name", event.target.value);
+                        }}
+                    />
+                </Field>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Categoría">
+                        <Select
+                            value={filters.typeId ?? ""}
+                            onChange={(event) => {
+                                onChange({ typeId: event.target.value || null });
+                            }}
+                        >
+                            <option value="">Todas</option>
+                            {kinds.map((kind) => (
+                                <optgroup key={kind} label={TYPE_KIND_LABELS[kind]}>
+                                    {sorted
+                                        .filter((candidate) => candidate.kind === kind)
+                                        .map((candidate) => (
+                                            <option key={candidate.id} value={candidate.id}>
+                                                {candidate.icon} {typeLabel(candidate, types)}
+                                                {candidate.deletedAt ? " (eliminada)" : ""}
+                                            </option>
+                                        ))}
+                                </optgroup>
+                            ))}
+                        </Select>
+                    </Field>
+
+                    <Field label="Cuenta">
+                        <Select
+                            value={filters.accountId ?? ""}
+                            onChange={(event) => {
+                                onChange({ accountId: event.target.value || null });
+                            }}
+                        >
+                            <option value="">Todas</option>
+                            {accounts.map((account) => (
+                                <option key={account.id} value={account.id}>
+                                    {account.name}
+                                    {account.deletedAt ? " (eliminada)" : ""}
+                                </option>
+                            ))}
+                            <option value={NO_ACCOUNT}>Sin cuenta (purgada)</option>
+                        </Select>
+                    </Field>
+                </div>
+
+                {/* A range of days replaces the month while either end is set. */}
+                <div className="grid gap-4 sm:grid-cols-2">
+                    {(
+                        [
+                            ["from", "Desde"],
+                            ["to", "Hasta"],
+                        ] as const
+                    ).map(([field, label]) => (
+                        <Field key={field} label={label}>
+                            <DateInput
+                                value={texts[field]}
+                                onChange={(event) => {
+                                    type(field, event.target.value);
+                                }}
+                                onPick={(text) => {
+                                    type(field, text);
+                                }}
+                            />
+                        </Field>
+                    ))}
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                    {(
+                        [
+                            ["min", "Monto mínimo"],
+                            ["max", "Monto máximo"],
+                        ] as const
+                    ).map(([field, label]) => (
+                        <Field key={field} label={label}>
+                            <AmountInput
+                                currency={user.baseCurrency}
+                                value={texts[field]}
+                                onChange={(event) => {
+                                    type(field, event.target.value);
+                                }}
+                            />
+                        </Field>
+                    ))}
+                </div>
+
+                {hasFilters(filters) && (
+                    <Button type="button" variant="ghost" onClick={clear}>
+                        Limpiar filtros
+                    </Button>
+                )}
+            </div>
+        </details>
     );
 }
 

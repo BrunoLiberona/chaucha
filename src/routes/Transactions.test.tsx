@@ -12,7 +12,8 @@ import type { Account, TransactionType, User } from "../types";
 
 /**
  * RF4 in the list: transactions grouped by the user's day, each naming its
- * account and category even after they were deleted (RF2, RF3).
+ * account and category even after they were deleted (RF2, RF3). RF6 narrows it
+ * to a month or a range of days, and to the filters the URL carries.
  */
 
 const initialTransactions = useTransactions.getState();
@@ -167,14 +168,26 @@ afterEach(() => {
 });
 
 /**
- * Renders the list inside a router, which its links need.
+ * Renders the list inside a router, which its links and filters need.
  */
-function renderList(): void {
+function renderList(path = "/movimientos"): void {
     render(
-        <MemoryRouter>
+        <MemoryRouter initialEntries={[path]}>
             <Transactions />
         </MemoryRouter>,
     );
+}
+
+/**
+ * The names of the movements the list shows, in order.
+ */
+function shownNames(): string[] {
+    return screen
+        .queryAllByRole("link")
+        .filter((link) => link.getAttribute("href")?.startsWith("/movimientos/"))
+        .filter((link) => !link.getAttribute("href")?.endsWith("/nueva"))
+        .filter((link) => !link.getAttribute("href")?.endsWith("/nuevo"))
+        .map((link) => link.querySelector("p")?.textContent ?? "");
 }
 
 describe("the list", () => {
@@ -379,5 +392,108 @@ describe("transfers", () => {
         const link = screen.getByRole("link", { name: /Al ahorro/ });
         expect(link).toHaveTextContent("Sin cuenta → Cuenta RUT");
         expect(link).toHaveTextContent(/US\$100.*→.*\$95\.000/);
+    });
+});
+
+describe("month and filters", () => {
+    it("shows the current month only, and steps to the others", async () => {
+        useTransactions.setState({
+            transactions: [
+                ...useTransactions.getState().transactions,
+                aTransaction("agosto", "Arriendo", "rut", "2026-08-05T16:00:00.000Z", [
+                    ["casa-otros", -400000],
+                ]),
+            ],
+        });
+        const events = userEvent.setup();
+        renderList();
+
+        expect(screen.getByText("septiembre de 2026")).toBeInTheDocument();
+        expect(shownNames()).not.toContain("Arriendo");
+
+        await events.click(screen.getByRole("button", { name: "Mes anterior" }));
+        expect(screen.getByText("agosto de 2026")).toBeInTheDocument();
+        expect(shownNames()).toEqual(["Arriendo"]);
+
+        await events.click(screen.getByRole("button", { name: "Mes siguiente" }));
+        await events.click(screen.getByRole("button", { name: "Mes siguiente" }));
+        expect(screen.getByText("No hay movimientos en octubre de 2026.")).toBeInTheDocument();
+    });
+
+    it("opens already filtered from a link, a category bringing its subcategories", () => {
+        renderList("/movimientos?mes=2026-09&categoria=casa");
+
+        expect(shownNames()).toEqual(["Gas", "Ferretería"]);
+        expect(screen.getByLabelText("Categoría")).toHaveValue("casa");
+    });
+
+    it("reaches the transactions a purged account left without one", async () => {
+        const events = userEvent.setup();
+        renderList();
+
+        await events.click(screen.getByText("Filtros"));
+        await events.selectOptions(screen.getByLabelText("Cuenta"), "Sin cuenta (purgada)");
+
+        expect(shownNames()).toEqual(["Café"]);
+    });
+
+    it("offers deleted accounts and categories too, so their history stays reachable", async () => {
+        const events = userEvent.setup();
+        renderList();
+
+        await events.click(screen.getByText("Filtros"));
+        await events.selectOptions(screen.getByLabelText("Cuenta"), "Antigua (eliminada)");
+
+        expect(shownNames()).toEqual(["Gas"]);
+        expect(screen.getByRole("option", { name: "🧾 Kiosco (eliminada)" })).toBeInTheDocument();
+    });
+
+    it("replaces the month with a range of days", async () => {
+        const events = userEvent.setup();
+        renderList();
+
+        await events.click(screen.getByText("Filtros"));
+        await events.type(screen.getByLabelText(/^Desde/), "28092026");
+        await events.type(screen.getByLabelText(/^Hasta/), "28092026");
+
+        expect(shownNames()).toEqual(["Gas", "Café", "Ferretería"]);
+        expect(screen.queryByRole("button", { name: "Mes anterior" })).not.toBeInTheDocument();
+    });
+
+    it("narrows by name as it is typed, and by amount without sign", async () => {
+        const events = userEvent.setup();
+        renderList();
+
+        await events.click(screen.getByText("Filtros"));
+        await events.type(screen.getByLabelText("Monto mínimo"), "30000");
+        expect(shownNames()).toEqual(["Sueldo", "Gas"]);
+
+        await events.type(screen.getByLabelText("Nombre"), "ga");
+        expect(shownNames()).toEqual(["Gas"]);
+    });
+
+    it("stays open when the last filter is emptied, so the user keeps their place", async () => {
+        const events = userEvent.setup();
+        renderList();
+
+        await events.click(screen.getByText("Filtros"));
+        await events.type(screen.getByLabelText("Nombre"), "g");
+        await events.clear(screen.getByLabelText("Nombre"));
+
+        expect(screen.getByLabelText("Nombre")).toBeVisible();
+        expect(screen.getByText("Filtros").closest("details")).toHaveAttribute("open");
+    });
+
+    it("says when nothing matches, and clears every filter at once", async () => {
+        const events = userEvent.setup();
+        renderList();
+
+        await events.click(screen.getByText("Filtros"));
+        await events.type(screen.getByLabelText("Nombre"), "zzz");
+        expect(screen.getByText("Ningún movimiento coincide con los filtros.")).toBeInTheDocument();
+
+        await events.click(screen.getByRole("button", { name: "Limpiar filtros" }));
+        expect(shownNames()).toHaveLength(4);
+        expect(screen.getByLabelText("Nombre")).toHaveValue("");
     });
 });

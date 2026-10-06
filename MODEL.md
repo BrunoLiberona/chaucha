@@ -56,6 +56,8 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 34 | Las patas de un traspaso comparten una categoría de naturaleza Traspaso que elige el usuario | Cada pata tiene un solo ítem, en la misma categoría. Por defecto es el comodín Traspaso, pero un traspaso a la cuenta de ahorro puede ir como Ahorro. No se acepta una de gasto o ingreso, que lo haría contar como movimiento del mes |
 | 35 | El nombre de un traspaso vive en sus patas | `Transfer` no lleva `name`: las dos patas y sus ítems repiten el que se escribió, "Traspaso" por defecto, y la interfaz lo lee de la pata de salida |
 | 36 | Las dos patas de un traspaso pesan lo mismo en moneda base, con signo opuesto | La pata en moneda base convierte a 1 y la otra deriva su tasa de lo enviado y lo recibido. Si ninguna está en moneda base, se pide la tasa de la de origen. `Transfer.exchangeRate` es lo recibido sobre lo enviado, y es null en la misma moneda, donde lo enviado y lo recibido deben coincidir |
+| 37 | Un tipo eliminado conserva su presupuesto hasta el mes en que se eliminó | Desde el mes siguiente no suma presupuesto, pero sus gastos siguen contando en su mes. Así los meses cerrados no cambian (RF3) y el presupuesto no se arrastra para siempre. El mes de la eliminación se lee en `User.timezone` |
+| 38 | Gastar en una categoría sin presupuesto es excederla | `disponible` toma el presupuesto ausente como 0, y la categoría aparece en el resumen marcada como excedida |
 
 ---
 

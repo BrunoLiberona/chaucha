@@ -45,7 +45,7 @@ async function transfer(page: Page, amount: string): Promise<void> {
     await page.getByLabel("Nombre").fill("Al ahorro");
     await page.getByLabel("Monto (CLP)").fill(amount);
     await page.getByRole("button", { name: "Registrar traspaso" }).click();
-    await expect(page).toHaveURL(/\/movimientos$/);
+    await expect(page).toHaveURL(/\/movimientos\?mes=\d{4}-\d{2}$/);
 }
 
 /**
@@ -94,7 +94,7 @@ test("edits and deletes a transfer whole, giving the money back", async ({ page 
     await expect(page.getByLabel("Monto (CLP)")).toHaveValue("30.000");
     await page.getByLabel("Monto (CLP)").fill("45000");
     await page.getByRole("button", { name: "Guardar cambios" }).click();
-    await expect(page).toHaveURL(/\/movimientos$/);
+    await expect(page).toHaveURL(/\/movimientos\?mes=\d{4}-\d{2}$/);
     await expectBalances(page, "$55.000", "$45.000");
 
     await page.goto("/movimientos");

@@ -1,7 +1,8 @@
+import type { JSX } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import TransactionEditor from "./TransactionEditor";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
@@ -184,11 +185,24 @@ function renderAt(path: string): void {
     render(
         <MemoryRouter initialEntries={[path]}>
             <Routes>
-                <Route path="/movimientos" element={<p>Lista de movimientos</p>} />
+                <Route path="/movimientos" element={<List />} />
                 <Route path="/movimientos/nueva" element={<TransactionEditor />} />
                 <Route path="/movimientos/:id" element={<TransactionEditor />} />
             </Routes>
         </MemoryRouter>,
+    );
+}
+
+/**
+ * The list the editor returns to, showing which month it was sent to.
+ */
+function List(): JSX.Element {
+    const { search } = useLocation();
+    return (
+        <>
+            <p>Lista de movimientos</p>
+            <p>{search}</p>
+        </>
     );
 }
 
@@ -251,6 +265,8 @@ describe("a new transaction", () => {
             ],
         });
         expect(await screen.findByText("Lista de movimientos")).toBeInTheDocument();
+        // Back to the month it landed in, the 28th's, not UTC's 29th.
+        expect(screen.getByText("?mes=2026-09")).toBeInTheDocument();
     });
 
     it("turns to money coming in when an income category is chosen", async () => {

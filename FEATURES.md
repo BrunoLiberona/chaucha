@@ -60,7 +60,7 @@ Tres notas sobre el orden:
     - [x] Registrar una cuenta bancaria, con propiedades Nombre, Banco, Tipo (Cuenta Corriente, Cuenta Vista, Cuenta de Ahorro, Tarjeta de Crédito, Línea de Crédito), Moneda, Saldo/Cupo.
     - [x] Modificar las propiedades de cuentas bancarias ya creadas.
     - [x] Eliminar una cuenta bancaria, conservando todas sus transacciones asociadas. La eliminación es lógica: la cuenta deja de aparecer en selectores, listados de saldo y totales, pero su nombre sigue siendo visible en el historial de las transacciones que la referencian.
-    - [ ] Las transacciones de una cuenta eliminada siguen contabilizándose en los presupuestos de sus respectivos meses.
+    - [x] Las transacciones de una cuenta eliminada siguen contabilizándose en los presupuestos de sus respectivos meses.
     - [ ] Al eliminar una cuenta, las facturaciones de tarjeta asociadas se eliminan, pero sus transacciones se conservan sin facturación.
     - [ ] Al eliminar una cuenta, las transacciones recurrentes y los ahorros que la tuvieran como cuenta predeterminada quedan pausados, requiriendo que el usuario asigne una nueva cuenta antes de reanudarlos.
     - [x] Purgar definitivamente una cuenta eliminada, dejando sus transacciones sin cuenta asociada pero sin eliminarlas.
@@ -80,7 +80,8 @@ Tres notas sobre el orden:
     - [x] **Purgado de transacciones** (2026-09-29, con RF4): purgar pone en null `accountId` en sus transacciones, que se conservan con sus ítems, y en Postgres lo hace la clave compuesta con `on delete set null (account_id)`. Lo cubren `accounts.test.ts` y `rls_transactions.test.sql`.
     - [x] **Purgado de traspasos** (2026-10-02, con RF5): purgar una cuenta pone en null su lado del `Transfer` y deja las dos patas, la suya sin cuenta. En Postgres lo hacen las claves compuestas con `on delete set null (from_account_id)` y `(to_account_id)`. Lo cubren `transfers.test.ts`, `rls_transfers.test.sql` y el último caso de `e2e/rf5-local.spec.ts`.
     - [ ] **Facturación:** los días de facturación y de pago se guardan, pero revisar montos por período y pagarla requieren `CreditStatement`. El traspaso con que se paga ya existe desde RF5.
-    - [ ] **Efectos de eliminar en otras entidades:** borrar facturaciones (RF4), pausar recurrencias y ahorros (RF7, RF10) y seguir contando en el presupuesto (RF6) se prueban al implementar esas entidades.
+    - [x] **Seguir contando en el presupuesto** (2026-10-03, con RF6): las cifras del mes no miran la cuenta, así que las transacciones de una cuenta eliminada o purgada siguen sumando en su mes. Lo cubre `budget.test.ts`.
+    - [ ] **Efectos de eliminar en otras entidades:** borrar facturaciones (RF4) y pausar recurrencias y ahorros (RF7, RF10) se prueban al implementar esas entidades.
     - [ ] **Sincronización:** las cuentas viven solo en el dispositivo hasta RF12. La tabla y su RLS ya existen en Supabase, pero nada las sube todavía. Una prueba manual con sesión iniciada encontró que las cuentas desaparecían al recargar: cada recarga vuelve a adoptar la sesión, y eso vaciaba la réplica aunque el usuario fuera el mismo. Corregido: solo se vacía si la sesión es de otro usuario, y lo cubre `sync.test.ts`. Las pruebas manuales con cuenta quedan para después de RF12.
 
 ## RF3: Gestionar Tipos de Transacción
@@ -114,9 +115,9 @@ Tres notas sobre el orden:
     - [x] **Reasignación de transacciones al purgar** (2026-09-29, con RF4): purgar pasa los ítems del tipo al comodín de su naturaleza, también los borrados, y el aviso cuenta las transacciones vivas. En navegador, purgar Mascotas avisa "1 transacción" y la deja en Otros. En Postgres, la clave del tipo impide purgar un tipo con ítems sin reasignarlos antes.
     - [ ] **Reasignación de deudas y recurrencias:** sus conteos son 0 hasta RF9 y RF7, que agregan cada uno su tabla a `purgePreview` y a `purgeType`.
     - [x] **Clasificación histórica al eliminar** (2026-09-29, con RF4): la lista de movimientos sigue mostrando el tipo eliminado, marcado "(eliminada)", y el editor lo conserva en la transacción que ya lo tenía.
-    - [ ] **Meses cerrados al eliminar:** no hay cifras de meses hasta RF6.
+    - [x] **Meses cerrados al eliminar** (2026-10-03, con RF6): un tipo eliminado conserva su presupuesto hasta el mes en que se eliminó y sus gastos siguen en su mes (decisión 37). Lo cubre `budget.test.ts`.
     - [x] **Aviso de reclasificación con conteo** (2026-09-29, con RF4): el aviso dice cuántas transacciones del tipo y de sus subcategorías cambian de naturaleza.
-    - [ ] **Solo gastos en los cálculos:** hoy solo los tipos de gasto pueden tener presupuesto. Que ingresos y traspasos queden fuera de las cifras del mes se prueba con RF6.
+    - [x] **Solo gastos en los cálculos** (2026-10-03, con RF6): los ingresos y los traspasos quedan fuera del presupuesto del mes y de la lista por categoría. Lo cubren `budget.test.ts` y `Dashboard.test.tsx`.
     - [ ] **Sincronización:** tipos y presupuestos viven solo en el dispositivo hasta RF12. La tabla y su RLS ya existen en Supabase, pero nada las sube todavía. Para entonces queda pendiente guardar a qué comodín se reasignó cada tipo purgado, para aplicarlo a lo que llegue tarde y para que un predeterminado purgado no reaparezca desde otro dispositivo.
 
 ## RF4: Gestionar Transacciones
@@ -167,7 +168,7 @@ Tres notas sobre el orden:
     - [x] **Camino local en navegador** (2026-10-02): 3 casos de Playwright en `e2e/rf5-local.spec.ts`. Un traspaso entre una cuenta corriente y una de ahorro que se ve como una sola fila sin signo, mueve los dos saldos y persiste tras recargar; editarlo y eliminarlo con confirmación, que devuelve el dinero; y eliminar y purgar la cuenta de destino, tras lo cual el traspaso sigue con "Sin cuenta" y la cuenta de origen conserva su saldo. Consola sin errores ni advertencias. Los 21 casos de RF1 a RF4 siguen pasando.
     - [x] **Políticas RLS** (2026-10-02): `supabase/tests/rls_transfers.test.sql` (pgTAP) pasa 18 de 18 contra el stack local, con `0007_transfers.sql` aplicada. Comprueba que nadie pueda crear traspasos a nombre de otro, llevarlos a una cuenta ajena ni colgar una pata de un traspaso ajeno, ni ver, editar o borrar lo de otro. También que se rechacen un traspaso con una sola pata, uno cuyas patas no estén una en cada cuenta, y uno de una cuenta a sí misma; que el traspaso y sus patas escritos en sentencias separadas queden bien al commit; que purgar una cuenta deje solo su lado sin ella; y que borrar el traspaso se lleve sus patas. Se comprobó que quitar el trigger hace fallar 3 pruebas, y una clave de cuenta no compuesta, 1.
     - [x] **Políticas RLS contra el proyecto real** (2026-10-03): con `0007_transfers.sql` aplicada, `supabase test db --linked` pasa 18 de 18 en `rls_transfers`, 30 de 30 en `rls_transactions`, 23 de 23 en `rls_transaction_types`, 16 de 16 en `rls_accounts` y 12 de 12 en `rls_users`.
-    - [ ] **Fuera del presupuesto:** las patas van en categorías de naturaleza Traspaso y llevan `transferId`, que es lo que `gastado` excluye. Que no entren en las cifras del mes se prueba con RF6.
+    - [x] **Fuera del presupuesto** (2026-10-03, con RF6): las patas quedan fuera de las cifras del mes por su `transferId`, aunque su categoría pase después a ser de gasto. Lo cubre `budget.test.ts`.
     - [ ] **Pagos de facturación y ahorros:** requieren `CreditStatement` (RF2) y `SavingSchedule` (RF10), que crearán su traspaso por este mismo repositorio.
     - [ ] **Sincronización:** los traspasos viven solo en el dispositivo hasta RF12. Como las patas se verifican al commit, RF12 tiene que subir cada traspaso con sus dos patas y sus ítems en una sola transacción de Postgres.
 
@@ -177,21 +178,30 @@ Tres notas sobre el orden:
 
 - Criterios de Aceptación:
 
-    - [ ] Mostrar lista de transacciones de un mes en específico (seleccionable), pudiendo filtrar por período de fechas, nombre, tipo de transacción, cuenta, montos.
-    - [ ] Mostrar presupuesto vs. gasto de un mes en específico, separando por presupuesto en general como también por tipo de transacción. El presupuesto en general es la suma de todos los presupuestos de dicho mes.
+    - [x] Mostrar lista de transacciones de un mes en específico (seleccionable), pudiendo filtrar por período de fechas, nombre, tipo de transacción, cuenta, montos.
+    - [x] Mostrar presupuesto vs. gasto de un mes en específico, separando por presupuesto en general como también por tipo de transacción. El presupuesto en general es la suma de todos los presupuestos de dicho mes.
     - [ ] Para cada tipo, distinguir tres cifras: presupuestado, gastado (transacciones ya registradas) y comprometido (deudas en contra pendientes e instancias recurrentes pendientes del mes).
     - [ ] Tanto lo gastado como lo comprometido reflejan únicamente la parte propia de un gasto compartido: lo adjudicado a otra persona se descuenta, y la cifra no cambia al pagarse la instancia ni al cobrarse la deuda.
     - [ ] Poder ver, para un tipo y mes, cuánto de lo gastado fue adjudicado a otras personas, de modo que el descuento sea explicable y no un monto que no calza con las transacciones listadas.
-    - [ ] Mostrar el disponible real del mes como presupuestado menos gastado menos comprometido.
-    - [ ] Al sumar el presupuesto general y los gastos por categoría, contabilizar únicamente los tipos hoja para no duplicar los montos de los tipos padre.
-    - [ ] Advertir cuando un tipo supere su presupuesto, considerando gastado más comprometido.
+    - [x] Mostrar el disponible real del mes como presupuestado menos gastado menos comprometido.
+    - [x] Al sumar el presupuesto general y los gastos por categoría, contabilizar únicamente los tipos hoja para no duplicar los montos de los tipos padre.
+    - [x] Advertir cuando un tipo supere su presupuesto, considerando gastado más comprometido.
     - [ ] Mostrar el resumen de ahorros, visualizando cuanto componen del presupuesto restante del mes. Los ahorros se contabilizan a nivel de mes y no consumen el presupuesto de ninguna categoría en particular.
     - [ ] Mostrar el ingreso esperado del mes, combinando las recurrencias de tipo Ingreso aún pendientes con los ingresos ya registrados.
-    - [ ] Mostrar cuánto queda del ingreso esperado del mes tras descontar lo gastado y lo comprometido.
+    - [x] Mostrar cuánto queda del ingreso esperado del mes tras descontar lo gastado y lo comprometido.
     - [ ] Mostrar atajos para analizar gastos en períodos en específico en tarjetas de crédito, pudiendo comparar con una cuenta en específico para ver si lo abonado en la cuenta calza con lo gastado en la tarjeta (para abonar lo gastado en una cuota progresivamente en otra cuenta).
-    - [ ] El filtro por cuenta debe contemplar las transacciones de cuentas eliminadas y las que quedaron sin cuenta tras un purgado, de modo que no desaparezcan de los listados.
-    - [ ] Excluir de todos los cálculos de presupuesto las transacciones cuyo tipo sea de naturaleza Ingreso o Traspaso.
-    - [ ] Determinar la pertenencia de una transacción a un mes usando la zona horaria configurada por el usuario.
+    - [x] El filtro por cuenta debe contemplar las transacciones de cuentas eliminadas y las que quedaron sin cuenta tras un purgado, de modo que no desaparezcan de los listados.
+    - [x] Excluir de todos los cálculos de presupuesto las transacciones cuyo tipo sea de naturaleza Ingreso o Traspaso.
+    - [x] Determinar la pertenencia de una transacción a un mes usando la zona horaria configurada por el usuario.
+
+- Verificación:
+
+    - [x] **Suite automatizada** (2026-10-03): 35 pruebas nuevas de Vitest (536 en total), sobre las cifras del mes, los filtros y su paso por la URL, el selector de mes, el resumen, la lista filtrada y la vuelta al mes de la transacción al guardar. Se comprobó que las reglas clave hacen fallar su prueba si se rompen: dejar fuera las patas de traspaso, el mes en la zona del usuario, el presupuesto de un tipo eliminado solo hasta su mes, el gasto sin presupuesto como excedido, los totales sobre cada tipo una vez, las subcategorías dentro del filtro de su padre, "Sin cuenta" en el filtro de cuenta, el monto sin signo, el nombre sin tildes y las dos patas de un traspaso cuando pasa una.
+    - [x] **Camino local en navegador** (2026-10-03): 2 casos de Playwright en `e2e/rf6-local.spec.ts`. Un presupuesto de Mascotas excedido por un gasto, una categoría sin presupuesto marcada como excedida y un sueldo fuera de las categorías, con los totales del mes, el disponible negativo y lo que queda del ingreso, y el paso del resumen a los movimientos de la categoría; y la lista que vuelve al mes de una compra pasada, cambia de mes, y filtra por nombre sin tildes y por monto, con los filtros intactos tras recargar. Consola sin errores ni advertencias. Los 24 casos de RF1 a RF5 siguen pasando: al de bienvenida de RF1 la moneda y la zona se le comprueban ahora en Ajustes, porque el resumen ya no las muestra, y los de RF4 y RF5 esperan volver a `/movimientos?mes=`.
+    - [ ] **Comprometido y parte propia:** las fórmulas ya dejan su lugar, pero valen 0 hasta que existan las deudas en contra (RF9) y las instancias recurrentes (RF7). Lo adjudicado y su detalle por tipo llegan con RF9, que además saca de `gastado` los pagos de deudas a favor.
+    - [ ] **Ahorros del mes:** llegan con RF10.
+    - [ ] **Ingreso esperado:** hoy es solo el ingreso registrado. Las recurrencias de ingreso pendientes llegan con RF7.
+    - [ ] **Atajos de tarjeta de crédito:** requieren `CreditStatement`. Mientras tanto, el filtro por cuenta y rango de fechas permite revisarlo a mano.
 
 ## RF7: Gestionar Transacciones Recurrentes
 
