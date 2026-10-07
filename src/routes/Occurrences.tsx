@@ -14,11 +14,12 @@ import {
     writeOccurrenceFilters,
     type OccurrenceFilters,
 } from "../lib/occurrenceFilters";
-import { OCCURRENCE_STATUS_LABELS } from "../lib/recurrence";
+import { OCCURRENCE_STATUS_LABELS, occurrenceShares } from "../lib/recurrence";
 import { occurrenceSchema, type OccurrenceFormValues, type OccurrenceValues } from "../lib/schemas";
 import { timestampToDay } from "../lib/transactions";
 import { TYPE_KIND_LABELS, typeLabel } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
+import { useContacts } from "../stores/contacts";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
@@ -43,6 +44,9 @@ export default function Occurrences(): JSX.Element | null {
     const status = useRecurring((s) => s.status);
     const recurring = useRecurring((s) => s.recurring);
     const occurrences = useRecurring((s) => s.occurrences);
+    const splits = useRecurring((s) => s.splits);
+    const contacts = useContacts((s) => s.contacts);
+    const loadContacts = useContacts((s) => s.load);
     const load = useRecurring((s) => s.load);
     const accountsStatus = useAccounts((s) => s.status);
     const accounts = useAccounts((s) => s.accounts);
@@ -61,7 +65,8 @@ export default function Occurrences(): JSX.Element | null {
         void loadAccounts();
         void loadTypes();
         void loadTransactions();
-    }, [load, loadAccounts, loadTypes, loadTransactions]);
+        void loadContacts();
+    }, [load, loadAccounts, loadTypes, loadTransactions, loadContacts]);
 
     if (!user) return null;
 
@@ -149,6 +154,22 @@ export default function Occurrences(): JSX.Element | null {
                                             recurring={parent}
                                             types={types}
                                             paymentId={payment?.id ?? null}
+                                            shares={occurrenceShares(
+                                                occurrence,
+                                                splits.filter(
+                                                    (split) =>
+                                                        split.recurringTransactionId === parent.id,
+                                                ),
+                                            )
+                                                .map((share) => ({
+                                                    ...share,
+                                                    name:
+                                                        contacts.find(
+                                                            (contact) =>
+                                                                contact.id === share.contactId,
+                                                        )?.name ?? "",
+                                                }))
+                                                .sort((a, b) => a.name.localeCompare(b.name, "es"))}
                                             today={today}
                                             user={user}
                                         />
@@ -356,6 +377,7 @@ function OccurrenceRow({
     recurring,
     types,
     paymentId,
+    shares,
     today,
     user,
 }: {
@@ -363,6 +385,8 @@ function OccurrenceRow({
     recurring: RecurringTransaction;
     types: TransactionType[];
     paymentId: string | null;
+    /** What other people get of it, by name and in that order, when its recurrence is shared. */
+    shares: { name: string; amount: number }[];
     today: string;
     user: User;
 }): JSX.Element {
@@ -401,6 +425,20 @@ function OccurrenceRow({
                             ` (era el ${dayToText(occurrence.scheduledDate)})`}
                         {type ? ` · ${typeLabel(type, types)}` : ""}
                     </p>
+                    {shares.length > 0 && (
+                        <p className="text-xs text-slate-500">
+                            Tu parte{" "}
+                            {formatMoney(
+                                occurrence.amount -
+                                    shares.reduce((sum, share) => sum + share.amount, 0),
+                                recurring.currency,
+                            )}
+                            {shares.map(
+                                (share) =>
+                                    ` · ${share.name} ${formatMoney(share.amount, recurring.currency)}`,
+                            )}
+                        </p>
+                    )}
                 </div>
                 <div className="shrink-0 text-right">
                     <p

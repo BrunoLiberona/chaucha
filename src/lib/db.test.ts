@@ -45,12 +45,12 @@ function anAccount(overrides: Partial<Account> = {}): Account {
 }
 
 describe("schema", () => {
-    it("declares version 7 with the indexes the queries need", () => {
+    it("declares version 8 with the indexes the queries need", () => {
         // A failure here means someone edited an existing `.version()` instead
         // of adding a new one. Doing that leaves devices that already ran the
         // old version with a schema nobody upgrades. Every new table or index
         // goes in as an additional version, with its own migration test below.
-        expect(db.verno).toBe(7);
+        expect(db.verno).toBe(8);
         expect(db.users.schema.primKey.keyPath).toBe("id");
         expect(db.users.schema.indexes.map((index) => index.name).sort()).toEqual([
             "uid",
@@ -78,6 +78,27 @@ describe("schema", () => {
         expect(db.transactionItems.schema.indexes.map((index) => index.name).sort()).toEqual([
             "transactionId",
             "typeId",
+            "updatedAt",
+            "userId",
+        ]);
+        expect(db.recurringTransactions.schema.indexes.map((index) => index.name).sort()).toEqual([
+            "accountId",
+            "typeId",
+            "updatedAt",
+            "userId",
+        ]);
+        expect(db.scheduledOccurrences.schema.indexes.map((index) => index.name).sort()).toEqual([
+            "recurringTransactionId",
+            "updatedAt",
+            "userId",
+        ]);
+        expect(db.contacts.schema.indexes.map((index) => index.name).sort()).toEqual([
+            "updatedAt",
+            "userId",
+        ]);
+        expect(db.recurringSplits.schema.indexes.map((index) => index.name).sort()).toEqual([
+            "contactId",
+            "recurringTransactionId",
             "updatedAt",
             "userId",
         ]);
@@ -274,6 +295,51 @@ describe("upgrade from version 6", () => {
         expect(paid.map((transaction) => transaction.id)).toEqual(["t-1"]);
         expect(await db.recurringTransactions.count()).toBe(0);
         expect(await db.scheduledOccurrences.count()).toBe(0);
+    });
+});
+
+describe("upgrade from version 7", () => {
+    it("keeps the recurrences of a device that ran RF7 and finds a person's splits", async () => {
+        // Rebuild the device as RF7 left it: version 7, with a recurrence.
+        db.close();
+        await Dexie.delete("payments-app");
+        const old = new Dexie("payments-app");
+        old.version(1).stores({ users: "id, uid, updatedAt" });
+        old.version(2).stores({ accounts: "id, userId, paymentAccountId, updatedAt" });
+        old.version(3).stores({
+            transactionTypes: "id, userId, parentId, updatedAt",
+            budgetRules: "id, typeId, updatedAt",
+            budgets: "id, typeId, updatedAt",
+        });
+        old.version(4).stores({
+            transactions: "id, userId, accountId, updatedAt",
+            transactionItems: "id, userId, transactionId, typeId, updatedAt",
+        });
+        old.version(5).stores({});
+        old.version(6).stores({
+            transfers: "id, userId, fromAccountId, toAccountId, updatedAt",
+            transactions: "id, userId, accountId, transferId, updatedAt",
+        });
+        old.version(7).stores({
+            recurringTransactions: "id, userId, accountId, typeId, updatedAt",
+            scheduledOccurrences: "id, userId, recurringTransactionId, updatedAt",
+            transactions: "id, userId, accountId, transferId, scheduledOccurrenceId, updatedAt",
+        });
+        await old.table("recurringTransactions").add({ id: "r-1", userId: "user-1" });
+        old.close();
+
+        await db.open();
+        await db.recurringSplits.add({
+            id: "s-1",
+            userId: "user-1",
+            recurringTransactionId: "r-1",
+            contactId: "ana",
+        } as never);
+
+        expect(await db.recurringTransactions.get("r-1")).toEqual({ id: "r-1", userId: "user-1" });
+        const splits = await db.recurringSplits.where("contactId").equals("ana").toArray();
+        expect(splits.map((split) => split.id)).toEqual(["s-1"]);
+        expect(await db.contacts.count()).toBe(0);
     });
 });
 

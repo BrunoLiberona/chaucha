@@ -5,6 +5,7 @@ import {
     editOccurrence,
     ensureOccurrences,
     listOccurrences,
+    listSplits,
     listRecurring,
     pauseRecurring,
     payOccurrence,
@@ -15,6 +16,7 @@ import {
     type RecurringInput,
 } from "./recurring";
 import { createAccount, deleteAccount, purgeAccount, type AccountInput } from "./accounts";
+import { createContact, deleteContact } from "./contacts";
 import {
     createTransaction,
     deleteTransaction,
@@ -112,6 +114,7 @@ function rent(overrides: Partial<RecurringInput> = {}): RecurringInput {
         endDate: null,
         totalRepetitions: null,
         referenceRate: null,
+        splits: [],
         ...overrides,
     };
 }
@@ -638,5 +641,161 @@ describe("the replica", () => {
             (await occurrenceOn(recurring.id, "2026-10-05")).id,
         );
         expect(stored?.baseAmount).toBe(11250);
+    });
+});
+
+describe("splits", () => {
+    it("shares an expense with people, one row per person under an id both devices derive", async () => {
+        const ana = await createContact(user.id, { name: "Ana" });
+        const beto = await createContact(user.id, { name: "Beto" });
+
+        const recurring = await createRecurring(
+            user.id,
+            rent({
+                splits: [
+                    { contactId: ana.id, mode: "PERCENT", value: 50 },
+                    { contactId: beto.id, mode: "FIXED", value: 50000 },
+                ],
+            }),
+        );
+
+        const splits = await listSplits(user.id);
+        expect(splits).toHaveLength(2);
+        expect(splits.find((split) => split.contactId === ana.id)).toMatchObject({
+            id: await derivedId(recurring.id, ana.id),
+            userId: user.id,
+            recurringTransactionId: recurring.id,
+            mode: "PERCENT",
+            value: 50,
+        });
+    });
+
+    it("replaces the splits on edit, keeping who stays and leaving a tombstone for who leaves", async () => {
+        const ana = await createContact(user.id, { name: "Ana" });
+        const beto = await createContact(user.id, { name: "Beto" });
+        const recurring = await createRecurring(
+            user.id,
+            rent({
+                splits: [
+                    { contactId: ana.id, mode: "PERCENT", value: 50 },
+                    { contactId: beto.id, mode: "PERCENT", value: 20 },
+                ],
+            }),
+        );
+        const before = await listSplits(user.id);
+
+        await updateRecurring(
+            recurring.id,
+            rent({ splits: [{ contactId: ana.id, mode: "FIXED", value: 100000 }] }),
+        );
+
+        const after = await listSplits(user.id);
+        expect(after).toEqual([
+            expect.objectContaining({
+                id: before.find((split) => split.contactId === ana.id)?.id,
+                mode: "FIXED",
+                value: 100000,
+            }),
+        ]);
+        const tombstone = await db.recurringSplits.get(await derivedId(recurring.id, beto.id));
+        expect(tombstone?.deletedAt).toBe("2026-10-10T15:00:00.000Z");
+    });
+
+    it("refuses splitting an income, the same person twice, and more than the whole", async () => {
+        const ana = await createContact(user.id, { name: "Ana" });
+        const beto = await createContact(user.id, { name: "Beto" });
+
+        await expect(
+            createRecurring(
+                user.id,
+                rent({
+                    typeId: sueldo.id,
+                    splits: [{ contactId: ana.id, mode: "PERCENT", value: 10 }],
+                }),
+            ),
+        ).rejects.toThrow("Solo un gasto se reparte");
+        await expect(
+            createRecurring(
+                user.id,
+                rent({
+                    splits: [
+                        { contactId: ana.id, mode: "PERCENT", value: 10 },
+                        { contactId: ana.id, mode: "FIXED", value: 1000 },
+                    ],
+                }),
+            ),
+        ).rejects.toThrow("una sola vez");
+        await expect(
+            createRecurring(
+                user.id,
+                rent({
+                    splits: [
+                        { contactId: ana.id, mode: "PERCENT", value: 60 },
+                        { contactId: beto.id, mode: "PERCENT", value: 50 },
+                    ],
+                }),
+            ),
+        ).rejects.toThrow("suman más de 100");
+        expect(await listRecurring(user.id)).toEqual([]);
+    });
+
+    it("refuses a deleted person, unless the recurrence already shared with them", async () => {
+        const ana = await createContact(user.id, { name: "Ana" });
+        const recurring = await createRecurring(
+            user.id,
+            rent({ splits: [{ contactId: ana.id, mode: "PERCENT", value: 50 }] }),
+        );
+        await deleteContact(ana.id);
+
+        await expect(
+            createRecurring(
+                user.id,
+                rent({ splits: [{ contactId: ana.id, mode: "PERCENT", value: 50 }] }),
+            ),
+        ).rejects.toThrow("Ana está eliminada");
+        await expect(
+            updateRecurring(
+                recurring.id,
+                rent({
+                    amount: 480000,
+                    splits: [{ contactId: ana.id, mode: "PERCENT", value: 50 }],
+                }),
+            ),
+        ).resolves.toMatchObject({ amount: 480000 });
+    });
+
+    it("goes with its recurrence when the recurrence is deleted", async () => {
+        const ana = await createContact(user.id, { name: "Ana" });
+        const recurring = await createRecurring(
+            user.id,
+            rent({ splits: [{ contactId: ana.id, mode: "PERCENT", value: 50 }] }),
+        );
+
+        await deleteRecurring(recurring.id);
+
+        expect(await listSplits(user.id)).toEqual([]);
+    });
+
+    it("keeps a shared recurrence's category an expense", async () => {
+        const ana = await createContact(user.id, { name: "Ana" });
+        const mascotas = await typeNamed("Mascotas");
+        await createRecurring(
+            user.id,
+            rent({
+                name: "Comida",
+                typeId: mascotas.id,
+                splits: [{ contactId: ana.id, mode: "PERCENT", value: 50 }],
+            }),
+        );
+
+        await expect(
+            updateType(mascotas.id, {
+                name: mascotas.name,
+                icon: mascotas.icon,
+                color: mascotas.color,
+                kind: "INCOME",
+                parentId: null,
+            }),
+        ).rejects.toThrow("Quita el reparto");
     });
 });

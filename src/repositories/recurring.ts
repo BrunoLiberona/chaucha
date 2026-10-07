@@ -4,7 +4,7 @@ import { db } from "../lib/db";
 import { derivedId, newId, now } from "../lib/id";
 import { addDays, addMonths, calendar, HORIZON_MONTHS } from "../lib/recurrence";
 import { latestRate, timestampToDay } from "../lib/transactions";
-import type { RecurringTransaction, ScheduledOccurrence, User } from "../types";
+import type { RecurringSplit, RecurringTransaction, ScheduledOccurrence, User } from "../types";
 import {
     createTransaction,
     type TransactionInput,
@@ -12,8 +12,13 @@ import {
 } from "./transactions";
 
 /**
- * Everything about a recurrence the user decides. The currency is not here:
- * it is the account's, as in a transaction (RF4).
+ * One person's part of a recurrence, as the user decides it (RF7, RF8).
+ */
+export type SplitInput = Pick<RecurringSplit, "contactId" | "mode" | "value">;
+
+/**
+ * Everything about a recurrence the user decides, its splits included. The
+ * currency is not here: it is the account's, as in a transaction (RF4).
  */
 export type RecurringInput = Pick<
     RecurringTransaction,
@@ -26,7 +31,7 @@ export type RecurringInput = Pick<
     | "endDate"
     | "totalRepetitions"
     | "referenceRate"
->;
+> & { splits: SplitInput[] };
 
 /**
  * What the user can change on a single occurrence without touching its
@@ -58,19 +63,29 @@ export async function listOccurrences(userId: string): Promise<ScheduledOccurren
 }
 
 /**
- * Registers a recurrence and materializes its occurrences up to the horizon,
- * past ones included: an occurrence before today is overdue, not gone.
+ * The live splits of the user's recurrences.
+ */
+export async function listSplits(userId: string): Promise<RecurringSplit[]> {
+    const splits = await db.recurringSplits.where("userId").equals(userId).toArray();
+    return splits.filter((split) => !split.deletedAt);
+}
+
+/**
+ * Registers a recurrence with its splits, and materializes its occurrences up
+ * to the horizon, past ones included: an occurrence before today is overdue,
+ * not gone.
  */
 export async function createRecurring(
     userId: string,
     input: RecurringInput,
 ): Promise<RecurringTransaction> {
     return db.transaction("rw", writeTables(), async () => {
-        const { currency, referenceRate } = await checkInput(userId, input, null);
+        const { currency, referenceRate } = await checkInput(userId, input, null, []);
 
+        const { splits, ...fields } = input;
         const timestamp = now();
         const recurring: RecurringTransaction = {
-            ...input,
+            ...fields,
             id: newId(),
             userId,
             name: input.name.trim(),
@@ -82,18 +97,21 @@ export async function createRecurring(
             deletedAt: null,
         };
         await db.recurringTransactions.add(recurring);
+        await writeSplits(recurring, splits, timestamp);
         return syncOccurrences(recurring);
     });
 }
 
 /**
- * The tables a write on recurrences may touch: the recurrences and their
- * occurrences, plus what checking and projecting them reads.
+ * The tables a write on recurrences may touch: the recurrences, their
+ * occurrences and splits, plus what checking and projecting them reads.
  */
 function writeTables(): Dexie.Table[] {
     return [
         db.recurringTransactions,
         db.scheduledOccurrences,
+        db.recurringSplits,
+        db.contacts,
         db.accounts,
         db.transactionTypes,
         db.transactionItems,
@@ -104,14 +122,15 @@ function writeTables(): Dexie.Table[] {
 /**
  * Checks a recurrence before writing it, and resolves what the input leaves
  * implicit: the currency, from the account, and the reference rate.
- * `previous` is the stored version when editing: a deleted account or type it
- * already had stays valid, so editing anything else does not fail because of
- * it.
+ * `previous` is the stored version when editing, with the people it already
+ * shared with: a deleted account, type or person it already had stays valid,
+ * so editing anything else does not fail because of it.
  */
 async function checkInput(
     userId: string,
     input: RecurringInput,
     previous: RecurringTransaction | null,
+    previousContactIds: string[],
 ): Promise<Pick<RecurringTransaction, "currency" | "referenceRate">> {
     if (input.name.trim() === "") throw new Error("Ponle un nombre a la recurrencia");
     if (!Number.isFinite(input.amount) || input.amount <= 0) {
@@ -161,6 +180,32 @@ async function checkInput(
             throw new Error(`Elige una subcategoría de ${type.name}`);
         }
     }
+
+    // The splits: only of an expense, once per person of the user, and never
+    // more than the whole in percentages (MODEL.md § RecurringSplit).
+    if (input.splits.length > 0 && type.kind !== "EXPENSE") {
+        throw new Error("Solo un gasto se reparte con otras personas");
+    }
+    if (new Set(input.splits.map((split) => split.contactId)).size < input.splits.length) {
+        throw new Error("Cada persona aparece una sola vez en el reparto");
+    }
+    for (const split of input.splits) {
+        const contact = await db.contacts.get(split.contactId);
+        if (contact?.userId !== userId) throw new Error("La persona no existe");
+        if (contact.deletedAt && !previousContactIds.includes(contact.id)) {
+            throw new Error(`${contact.name} está eliminada`);
+        }
+        if (!Number.isFinite(split.value) || split.value <= 0) {
+            throw new Error("La parte de cada persona tiene que ser mayor que cero");
+        }
+        if (split.mode === "PERCENT" && split.value > 100) {
+            throw new Error("Un porcentaje no puede pasar de 100");
+        }
+    }
+    const percent = input.splits
+        .filter((split) => split.mode === "PERCENT")
+        .reduce((sum, split) => sum + split.value, 0);
+    if (percent > 100) throw new Error("Los porcentajes del reparto suman más de 100");
 
     // The rate to project a foreign currency with, kept even once a rate is
     // known, so the projection never runs out of one (decision 44).
@@ -352,18 +397,26 @@ export async function updateRecurring(
 ): Promise<RecurringTransaction> {
     return db.transaction("rw", writeTables(), async () => {
         const current = await requireRecurring(id);
-        const { currency, referenceRate } = await checkInput(current.userId, input, current);
+        const previousContactIds = (await splitsOf(id)).map((split) => split.contactId);
+        const { currency, referenceRate } = await checkInput(
+            current.userId,
+            input,
+            current,
+            previousContactIds,
+        );
 
+        const { splits, ...fields } = input;
         const timestamp = now();
         const updated: RecurringTransaction = {
             ...current,
-            ...input,
+            ...fields,
             name: input.name.trim(),
             currency,
             referenceRate,
             updatedAt: timestamp,
         };
         await db.recurringTransactions.put(updated);
+        await writeSplits(updated, splits, timestamp);
 
         if (currency !== current.currency) {
             const edited = (await occurrencesOf(id)).filter(
@@ -381,6 +434,55 @@ export async function updateRecurring(
         }
         return syncOccurrences(updated);
     });
+}
+
+/**
+ * The live splits of a recurrence.
+ */
+async function splitsOf(recurringId: string): Promise<RecurringSplit[]> {
+    const splits = await db.recurringSplits
+        .where("recurringTransactionId")
+        .equals(recurringId)
+        .toArray();
+    return splits.filter((split) => !split.deletedAt);
+}
+
+/**
+ * Replaces a recurrence's splits with the ones given. A person who stays
+ * keeps the same row, whose id comes from the recurrence and the person
+ * (decision 48); one who leaves stays as a tombstone for other devices.
+ * Editing a split only changes the occurrences paid from now on (RF7). Runs
+ * inside the caller's transaction.
+ */
+async function writeSplits(
+    recurring: RecurringTransaction,
+    splits: SplitInput[],
+    timestamp: string,
+): Promise<void> {
+    const existing = await db.recurringSplits
+        .where("recurringTransactionId")
+        .equals(recurring.id)
+        .toArray();
+    const writes: RecurringSplit[] = [];
+    for (const split of splits) {
+        const current = existing.find((candidate) => candidate.contactId === split.contactId);
+        writes.push({
+            ...split,
+            id: current?.id ?? (await Dexie.waitFor(derivedId(recurring.id, split.contactId))),
+            userId: recurring.userId,
+            recurringTransactionId: recurring.id,
+            createdAt: current?.createdAt ?? timestamp,
+            updatedAt: timestamp,
+            deletedAt: null,
+        });
+    }
+    for (const current of existing) {
+        if (current.deletedAt || splits.some((split) => split.contactId === current.contactId)) {
+            continue;
+        }
+        writes.push({ ...current, deletedAt: timestamp, updatedAt: timestamp });
+    }
+    await db.recurringSplits.bulkPut(writes);
 }
 
 /**
@@ -486,8 +588,8 @@ export async function resumeRecurring(id: string): Promise<RecurringTransaction>
 /**
  * Deletes a recurrence (RF7). Like a transaction, it is not restored:
  * `deletedAt` is the tombstone that carries the deletion to other devices.
- * Its pending occurrences go with it; paid ones stay, with the transactions
- * that paid them, and so do skipped ones.
+ * Its pending occurrences and its splits go with it; paid ones stay, with the
+ * transactions that paid them, and so do skipped ones.
  */
 export async function deleteRecurring(id: string): Promise<void> {
     await db.transaction("rw", writeTables(), async () => {
@@ -500,6 +602,13 @@ export async function deleteRecurring(id: string): Promise<void> {
         await db.scheduledOccurrences.bulkPut(
             pending.map((occurrence) => ({
                 ...occurrence,
+                deletedAt: timestamp,
+                updatedAt: timestamp,
+            })),
+        );
+        await db.recurringSplits.bulkPut(
+            (await splitsOf(id)).map((split) => ({
+                ...split,
                 deletedAt: timestamp,
                 updatedAt: timestamp,
             })),
@@ -617,6 +726,19 @@ export async function pauseRecurringOfAccount(
             });
         }
     }
+}
+
+/**
+ * How many live recurrences of any of these types share with other people,
+ * which keeps the types from stopping being expenses.
+ */
+export async function countSharedRecurringOfTypes(typeIds: string[]): Promise<number> {
+    const recurring = await db.recurringTransactions.where("typeId").anyOf(typeIds).toArray();
+    let shared = 0;
+    for (const candidate of recurring) {
+        if (!candidate.deletedAt && (await splitsOf(candidate.id)).length > 0) shared++;
+    }
+    return shared;
 }
 
 /**

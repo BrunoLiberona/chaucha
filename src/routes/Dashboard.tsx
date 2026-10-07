@@ -32,6 +32,7 @@ export default function Dashboard(): JSX.Element | null {
     const recurringStatus = useRecurring((s) => s.status);
     const recurring = useRecurring((s) => s.recurring);
     const occurrences = useRecurring((s) => s.occurrences);
+    const splits = useRecurring((s) => s.splits);
     const loadRecurring = useRecurring((s) => s.load);
     const [searchParams, setSearchParams] = useSearchParams();
 
@@ -55,7 +56,7 @@ export default function Dashboard(): JSX.Element | null {
         rules,
         monthBudgets,
         transactions,
-        { recurring, occurrences },
+        { recurring, occurrences, splits },
         user.timezone,
     );
     // The month's pending occurrences, by their due dates.
@@ -82,6 +83,7 @@ export default function Dashboard(): JSX.Element | null {
                             [
                                 ["/movimientos", "Movimientos"],
                                 ["/recurrentes", "Recurrentes"],
+                                ["/personas", "Personas"],
                                 ["/cuentas", "Cuentas"],
                                 ["/categorias", "Categorías"],
                                 ["/ajustes", "Ajustes"],

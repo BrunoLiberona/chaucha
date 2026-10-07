@@ -1,8 +1,10 @@
+import { occurrenceShares } from "./recurrence";
 import { plannedBudget } from "./transactionTypes";
 import { timestampToDay } from "./transactions";
 import type {
     Budget,
     BudgetRule,
+    RecurringSplit,
     RecurringTransaction,
     ScheduledOccurrence,
     Transaction,
@@ -60,7 +62,9 @@ export interface MonthFigures {
  * Pending occurrences of recurrences weigh in their month by their due date
  * (RF7): an expense's as committed to its category, an income's as expected
  * income. Paid ones count through their transaction instead, and skipped ones
- * not at all.
+ * not at all. An expense commits only the user's own part: what its splits
+ * give other people is left out (decision 15), so the figure does not change
+ * once it is paid and their debts are born (RF9).
  */
 export function monthFigures(
     yearMonth: YearMonth,
@@ -68,7 +72,11 @@ export function monthFigures(
     rules: BudgetRule[],
     monthBudgets: Budget[],
     transactions: (Transaction & { items: TransactionItem[] })[],
-    scheduled: { recurring: RecurringTransaction[]; occurrences: ScheduledOccurrence[] },
+    scheduled: {
+        recurring: RecurringTransaction[];
+        occurrences: ScheduledOccurrence[];
+        splits: RecurringSplit[];
+    },
     timezone: string,
 ): MonthFigures {
     // What each type spent and received in the month, from live movements
@@ -104,9 +112,16 @@ export function monthFigures(
         if (!recurring) continue;
         const kind = kindOf.get(recurring.typeId);
         if (kind === "EXPENSE") {
+            const splits = scheduled.splits.filter(
+                (split) => split.recurringTransactionId === recurring.id,
+            );
+            const shared = occurrenceShares(occurrence, splits).reduce(
+                (sum, share) => sum + share.baseAmount,
+                0,
+            );
             committedOf.set(
                 recurring.typeId,
-                (committedOf.get(recurring.typeId) ?? 0) + occurrence.baseAmount,
+                (committedOf.get(recurring.typeId) ?? 0) + occurrence.baseAmount - shared,
             );
         } else if (kind === "INCOME") {
             pendingIncome += occurrence.baseAmount;

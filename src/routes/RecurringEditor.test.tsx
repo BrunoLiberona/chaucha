@@ -5,11 +5,19 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import RecurringEditor from "./RecurringEditor";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
+import { useContacts } from "../stores/contacts";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
-import type { Account, RecurringTransaction, TransactionType, User } from "../types";
+import type {
+    Account,
+    Contact,
+    RecurringSplit,
+    RecurringTransaction,
+    TransactionType,
+    User,
+} from "../types";
 
 /**
  * RF7's editor on screen: what a recurrence asks for, how it ends, the rate
@@ -22,6 +30,7 @@ const initialAccounts = useAccounts.getState();
 const initialTypes = useTransactionTypes.getState();
 const initialTransactions = useTransactions.getState();
 const initialSession = useSession.getState();
+const initialContacts = useContacts.getState();
 
 const stamps = {
     createdAt: "2026-01-01T12:00:00.000Z",
@@ -99,6 +108,33 @@ const rent: RecurringTransaction = {
     status: "ACTIVE",
 };
 
+/**
+ * A person of the circle.
+ */
+function aContact(id: string, name: string, overrides: Partial<Contact> = {}): Contact {
+    return {
+        ...stamps,
+        id,
+        name,
+        userId: "user-1",
+        linkedUserId: null,
+        status: "NONE",
+        debtPermission: "NONE",
+        ...overrides,
+    };
+}
+
+// Beto was deleted after the rent started being shared with him.
+const betoSplit: RecurringSplit = {
+    ...stamps,
+    id: "arriendo-beto",
+    userId: "user-1",
+    recurringTransactionId: "arriendo",
+    contactId: "beto",
+    mode: "PERCENT",
+    value: 12.5,
+};
+
 let actions: Record<string, Mock>;
 
 beforeEach(() => {
@@ -120,8 +156,18 @@ beforeEach(() => {
         status: "ready",
         recurring: [rent],
         occurrences: [],
+        splits: [betoSplit],
         load: vi.fn().mockResolvedValue(undefined),
         ...actions,
+    });
+    useContacts.setState(initialContacts, true);
+    useContacts.setState({
+        status: "ready",
+        contacts: [
+            aContact("ana", "Ana"),
+            aContact("beto", "Beto", { deletedAt: "2026-10-01T12:00:00.000Z" }),
+        ],
+        load: vi.fn().mockResolvedValue(undefined),
     });
     useAccounts.setState(initialAccounts, true);
     useAccounts.setState({
@@ -229,6 +275,7 @@ describe("a new recurrence", () => {
             endDate: null,
             totalRepetitions: null,
             referenceRate: null,
+            splits: [],
         });
         expect(await screen.findByText("Lista de recurrencias")).toBeInTheDocument();
     });
@@ -283,6 +330,63 @@ describe("a new recurrence", () => {
         await events.click(screen.getByRole("button", { name: "Registrar recurrencia" }));
 
         expect(await screen.findByText("La cuenta está eliminada")).toBeInTheDocument();
+    });
+});
+
+describe("splitting a recurrence", () => {
+    it("shares an expense with active people, showing what is left as the user's part", async () => {
+        const events = userEvent.setup();
+        renderAt("/recurrentes/nueva");
+
+        expect(screen.queryByRole("group", { name: "Reparto" })).not.toBeInTheDocument();
+        await events.type(screen.getByLabelText("Nombre"), "Arriendo");
+        await events.selectOptions(screen.getByLabelText("Categoría"), "arriendo-type");
+        await events.type(screen.getByLabelText("Monto predeterminado (CLP)"), "450000");
+        await events.click(screen.getByRole("button", { name: "Repartir con alguien" }));
+
+        const part = screen.getByRole("group", { name: "Parte 1" });
+        const people = within(within(part).getByLabelText("Persona"))
+            .getAllByRole("option")
+            .map((option) => option.textContent);
+        expect(people).toEqual(["Elige una persona", "Ana"]);
+        await events.selectOptions(within(part).getByLabelText("Persona"), "ana");
+        await events.type(within(part).getByLabelText("Porcentaje"), "50");
+        expect(screen.getByText(/Tu parte/)).toHaveTextContent("$225.000");
+
+        await events.click(screen.getByRole("button", { name: "Registrar recurrencia" }));
+        expect(actions.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                splits: [{ contactId: "ana", mode: "PERCENT", value: 50 }],
+            }),
+        );
+    });
+
+    it("does not offer splitting an income", async () => {
+        const events = userEvent.setup();
+        renderAt("/recurrentes/nueva");
+
+        await events.selectOptions(screen.getByLabelText("Categoría"), "sueldo");
+
+        expect(
+            screen.queryByRole("button", { name: "Repartir con alguien" }),
+        ).not.toBeInTheDocument();
+    });
+
+    it("keeps a deleted person the recurrence already shared with", async () => {
+        const events = userEvent.setup();
+        renderAt("/recurrentes/arriendo");
+
+        const part = screen.getByRole("group", { name: "Parte 1" });
+        expect(within(part).getByLabelText("Persona")).toHaveValue("beto");
+        expect(within(part).getByLabelText("Porcentaje")).toHaveValue("12,5");
+        await events.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+        expect(actions.update).toHaveBeenCalledWith(
+            "arriendo",
+            expect.objectContaining({
+                splits: [{ contactId: "beto", mode: "PERCENT", value: 12.5 }],
+            }),
+        );
     });
 });
 

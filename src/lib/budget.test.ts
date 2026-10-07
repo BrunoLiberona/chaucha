@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { monthFigures, type CategoryFigures } from "./budget";
 import type {
     BudgetRule,
+    RecurringSplit,
     RecurringTransaction,
     ScheduledOccurrence,
     Transaction,
@@ -169,7 +170,7 @@ function figures(yearMonth: string): ReturnType<typeof monthFigures> {
         rules,
         [],
         transactions,
-        { recurring: [], occurrences: [] },
+        { recurring: [], occurrences: [], splits: [] },
         "America/Santiago",
     );
 }
@@ -301,7 +302,7 @@ describe("monthFigures with recurrences", () => {
             rules,
             [],
             transactions,
-            { recurring, occurrences },
+            { recurring, occurrences, splits: [] },
             "America/Santiago",
         );
     }
@@ -352,5 +353,74 @@ describe("monthFigures with recurrences", () => {
             over: false,
         });
         expect(categories.map((figures) => figures.type.id)).not.toContain("salud");
+    });
+});
+
+describe("monthFigures with shared recurrences", () => {
+    const isapre = aRecurrence("isapre", "salud", 80000);
+    const sueldo = aRecurrence("sueldo-mensual", "sueldo", 1500000);
+
+    /**
+     * October's figures with these splits on the Isapre and the salary.
+     */
+    function withSplits(splits: RecurringSplit[]): ReturnType<typeof monthFigures> {
+        return monthFigures(
+            "2026-10",
+            types,
+            rules,
+            [],
+            transactions,
+            {
+                recurring: [isapre, sueldo],
+                occurrences: [
+                    anOccurrence("isapre", "2026-10-28", 80000),
+                    anOccurrence("sueldo-mensual", "2026-10-30", 1500000),
+                ],
+                splits,
+            },
+            "America/Santiago",
+        );
+    }
+
+    /**
+     * A live split of a recurrence for a person.
+     */
+    function aSplit(
+        recurringId: string,
+        contactId: string,
+        mode: RecurringSplit["mode"],
+        value: number,
+    ): RecurringSplit {
+        return {
+            ...stamps,
+            id: `${recurringId}-${contactId}`,
+            userId: "user-1",
+            recurringTransactionId: recurringId,
+            contactId,
+            mode,
+            value,
+        };
+    }
+
+    it("commits only the user's own part of a shared occurrence", () => {
+        const month = withSplits([
+            aSplit("isapre", "ana", "PERCENT", 50),
+            aSplit("isapre", "beto", "FIXED", 10000),
+        ]);
+
+        expect(category(month.categories, "salud").committed).toBe(30000);
+        expect(month.committed).toBe(30000);
+    });
+
+    it("never commits a negative part when the splits ask for more than the occurrence", () => {
+        const month = withSplits([aSplit("isapre", "ana", "FIXED", 100000)]);
+
+        expect(category(month.categories, "salud").committed).toBe(0);
+    });
+
+    it("leaves splits out of the income still expected", () => {
+        expect(withSplits([aSplit("sueldo-mensual", "ana", "PERCENT", 50)]).pendingIncome).toBe(
+            1500000,
+        );
     });
 });

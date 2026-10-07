@@ -54,6 +54,7 @@ beforeEach(async () => {
         endDate: null,
         totalRepetitions: 2,
         referenceRate: null,
+        splits: [],
     };
 });
 

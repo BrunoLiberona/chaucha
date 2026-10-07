@@ -1,5 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { addDays, addMonths, calendar, type Schedule } from "./recurrence";
+import type {
+    RecurringSplit,
+    RecurringTransaction,
+    ScheduledOccurrence,
+    SplitMode,
+} from "../types";
+import {
+    addDays,
+    addMonths,
+    calendar,
+    occurrenceShares,
+    projectedShares,
+    type Schedule,
+} from "./recurrence";
 
 /**
  * RF7's calendar. Every occurrence is counted from the start date, so a
@@ -97,5 +110,112 @@ describe("day arithmetic", () => {
         expect(addDays("2026-03-01", -1)).toBe("2026-02-28");
         expect(addMonths("2026-11-15", 3)).toBe("2027-02-15");
         expect(addMonths("2026-03-31", -1)).toBe("2026-02-28");
+    });
+});
+
+describe("occurrenceShares", () => {
+    const occurrence = { amount: 100, exchangeRate: 950 };
+
+    /**
+     * A live split for a person.
+     */
+    function split(
+        contactId: string,
+        mode: SplitMode,
+        value: number,
+    ): Pick<RecurringSplit, "contactId" | "mode" | "value" | "deletedAt"> {
+        return { contactId, mode, value, deletedAt: null };
+    }
+
+    it("gives each person a fixed amount or a percentage, also in the base currency", () => {
+        expect(
+            occurrenceShares(occurrence, [split("ana", "FIXED", 30), split("beto", "PERCENT", 25)]),
+        ).toEqual([
+            { contactId: "ana", amount: 30, baseAmount: 28500 },
+            { contactId: "beto", amount: 25, baseAmount: 23750 },
+        ]);
+    });
+
+    it("scales every share down when together they ask for more than the occurrence", () => {
+        const shares = occurrenceShares(occurrence, [
+            split("ana", "FIXED", 120),
+            split("beto", "PERCENT", 30),
+        ]);
+
+        expect(shares.map((share) => share.amount)).toEqual([80, 20]);
+        expect(shares.reduce((sum, share) => sum + share.amount, 0)).toBe(100);
+    });
+
+    it("ignores deleted splits", () => {
+        expect(
+            occurrenceShares(occurrence, [
+                { ...split("ana", "FIXED", 30), deletedAt: "2026-10-01" },
+            ]),
+        ).toEqual([]);
+    });
+});
+
+describe("projectedShares", () => {
+    const stamps = { createdAt: "2026-01-01", updatedAt: "2026-01-01", deletedAt: null };
+    const isapre = {
+        ...stamps,
+        id: "isapre",
+        userId: "user-1",
+        accountId: "rut",
+        typeId: "salud",
+        name: "Isapre",
+        currency: "CLP",
+        amount: 80000,
+        recurrence: "MONTHLY",
+        startDate: "2026-10-28",
+        endDate: null,
+        totalRepetitions: null,
+        referenceRate: null,
+        status: "ACTIVE",
+    } satisfies RecurringTransaction;
+
+    /**
+     * An occurrence of the Isapre on a day.
+     */
+    function on(date: string, status: ScheduledOccurrence["status"]): ScheduledOccurrence {
+        return {
+            ...stamps,
+            id: date,
+            userId: "user-1",
+            recurringTransactionId: "isapre",
+            scheduledDate: date,
+            date,
+            amount: 80000,
+            exchangeRate: 1,
+            baseAmount: 80000,
+            status,
+            edited: false,
+        };
+    }
+
+    it("lists what each pending occurrence will owe a person, by due date", () => {
+        const half: RecurringSplit = {
+            ...stamps,
+            id: "isapre-ana",
+            userId: "user-1",
+            recurringTransactionId: "isapre",
+            contactId: "ana",
+            mode: "PERCENT",
+            value: 50,
+        };
+        const projected = projectedShares(
+            "ana",
+            [isapre],
+            [on("2026-11-28", "PENDING"), on("2026-10-28", "PENDING"), on("2026-09-28", "PAID")],
+            [half],
+        );
+
+        expect(projected.map(({ occurrence, share }) => [occurrence.date, share.amount])).toEqual([
+            ["2026-10-28", 40000],
+            ["2026-11-28", 40000],
+        ]);
+        expect(projectedShares("beto", [isapre], [on("2026-10-28", "PENDING")], [half])).toEqual(
+            [],
+        );
     });
 });

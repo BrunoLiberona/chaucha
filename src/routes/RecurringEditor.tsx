@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useFieldArray, useForm, useWatch, type Control, type FieldErrors } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
@@ -14,19 +14,28 @@ import {
     Select,
 } from "../components/form";
 import { dayToText } from "../lib/dates";
-import { amountToText, formatAmountInput } from "../lib/money";
-import { RECURRENCE_LABELS, SCHEDULE_STATUS_LABELS } from "../lib/recurrence";
+import {
+    amountToText,
+    formatAmountInput,
+    formatMoney,
+    parseAmount,
+    parsePercent,
+} from "../lib/money";
+import { RECURRENCE_LABELS, SCHEDULE_STATUS_LABELS, occurrenceShares } from "../lib/recurrence";
 import { recurringSchema, type RecurringFormValues, type RecurringValues } from "../lib/schemas";
 import { latestRate, timestampToDay } from "../lib/transactions";
 import { TYPE_KIND_LABELS, selectableTypes, typeLabel } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
+import { useContacts } from "../stores/contacts";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type {
     Account,
+    Contact,
     Recurrence,
+    RecurringSplit,
     RecurringTransaction,
     TransactionItem,
     TransactionType,
@@ -42,7 +51,11 @@ export default function RecurringEditor(): JSX.Element | null {
     const user = useSession((s) => s.user);
     const status = useRecurring((s) => s.status);
     const recurringList = useRecurring((s) => s.recurring);
+    const splits = useRecurring((s) => s.splits);
     const load = useRecurring((s) => s.load);
+    const contactsStatus = useContacts((s) => s.status);
+    const contacts = useContacts((s) => s.contacts);
+    const loadContacts = useContacts((s) => s.load);
     const accountsStatus = useAccounts((s) => s.status);
     const accounts = useAccounts((s) => s.accounts);
     const loadAccounts = useAccounts((s) => s.load);
@@ -53,17 +66,19 @@ export default function RecurringEditor(): JSX.Element | null {
     const transactions = useTransactions((s) => s.transactions);
     const loadTransactions = useTransactions((s) => s.load);
 
-    // The transactions are read for the last rate of each currency.
+    // The transactions are read for the last rate of each currency, and the
+    // people for the splits.
     useEffect(() => {
         void load();
         void loadAccounts();
         void loadTypes();
         void loadTransactions();
-    }, [load, loadAccounts, loadTypes, loadTransactions]);
+        void loadContacts();
+    }, [load, loadAccounts, loadTypes, loadTransactions, loadContacts]);
 
     if (!user) return null;
 
-    const ready = [status, accountsStatus, typesStatus, transactionsStatus].every(
+    const ready = [status, accountsStatus, typesStatus, transactionsStatus, contactsStatus].every(
         (s) => s === "ready",
     );
     const recurring = recurringList.find((candidate) => candidate.id === id);
@@ -121,6 +136,10 @@ export default function RecurringEditor(): JSX.Element | null {
                             accounts={accounts}
                             types={types}
                             items={items}
+                            contacts={contacts}
+                            splits={splits.filter(
+                                (split) => split.recurringTransactionId === recurring?.id,
+                            )}
                             user={user}
                         />
                         {recurring && <DeleteRecurring recurring={recurring} />}
@@ -188,19 +207,24 @@ function RecurringStatus({ recurring }: { recurring: RecurringTransaction }): JS
 
 /**
  * The recurrence's properties. The currency is the account's; the rate is
- * asked only when nothing else can project that currency (decision 44).
+ * asked only when nothing else can project that currency (decision 44). An
+ * expense can be split with people of the circle (RF7, RF8).
  */
 function RecurringForm({
     recurring,
     accounts,
     types,
     items,
+    contacts,
+    splits,
     user,
 }: {
     recurring: RecurringTransaction | undefined;
     accounts: Account[];
     types: TransactionType[];
     items: TransactionItem[];
+    contacts: Contact[];
+    splits: RecurringSplit[];
     user: User;
 }): JSX.Element {
     const navigate = useNavigate();
@@ -217,11 +241,11 @@ function RecurringForm({
         formState: { errors, isSubmitting },
     } = useForm<RecurringFormValues, unknown, RecurringValues>({
         resolver: zodResolver(recurringSchema),
-        defaultValues: toFormValues(recurring, accounts, items, user),
+        defaultValues: toFormValues(recurring, accounts, types, items, splits, user),
     });
-    const [currency, ending, askRate] = useWatch({
+    const [currency, ending, askRate, shared] = useWatch({
         control,
-        name: ["currency", "ending", "askRate"],
+        name: ["currency", "ending", "askRate", "shared"],
     });
 
     // Active accounts, plus the recurrence's own if it was deleted since.
@@ -274,7 +298,17 @@ function RecurringForm({
 
                 <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="Categoría" error={errors.typeId?.message}>
-                        <Select {...register("typeId")}>
+                        <Select
+                            {...register("typeId", {
+                                onChange: (event: { target: { value: string } }) => {
+                                    // Only an expense is split with other people.
+                                    const kind = types.find(
+                                        (type) => type.id === event.target.value,
+                                    )?.kind;
+                                    setValue("shared", kind === "EXPENSE");
+                                },
+                            })}
+                        >
                             <option value="">Elige una categoría</option>
                             {kinds.map((kind) => (
                                 <optgroup key={kind} label={TYPE_KIND_LABELS[kind]}>
@@ -395,6 +429,16 @@ function RecurringForm({
                     </Field>
                 )}
 
+                {shared && (
+                    <SplitsFieldset
+                        control={control}
+                        errors={errors}
+                        contacts={contacts}
+                        splits={splits}
+                        currency={currency}
+                    />
+                )}
+
                 {currency !== user.baseCurrency &&
                     (askRate ? (
                         <Field
@@ -432,6 +476,158 @@ function RecurringForm({
 }
 
 /**
+ * Who else each occurrence is partly for, as a fixed amount or a percentage,
+ * and what that leaves as the user's own part. People are the active ones,
+ * plus any deleted one the recurrence already shared with.
+ */
+function SplitsFieldset({
+    control,
+    errors,
+    contacts,
+    splits,
+    currency,
+}: {
+    control: Control<RecurringFormValues, unknown, RecurringValues>;
+    errors: FieldErrors<RecurringFormValues>;
+    contacts: Contact[];
+    splits: RecurringSplit[];
+    currency: string;
+}): JSX.Element {
+    const { fields, append, remove } = useFieldArray({ control, name: "splits" });
+    const [amount, rows] = useWatch({ control, name: ["amount", "splits"] });
+    const options = contacts.filter(
+        (contact) => !contact.deletedAt || splits.some((split) => split.contactId === contact.id),
+    );
+
+    // The user's own part of an occurrence of the default amount, once
+    // everything typed reads as a value.
+    const total = parseAmount(amount, currency);
+    const parsed = rows.map((row) => ({
+        contactId: row.contactId,
+        mode: row.mode,
+        parsed: row.mode === "PERCENT" ? parsePercent(row.value) : parseAmount(row.value, currency),
+    }));
+    const own =
+        "value" in total && parsed.every((row) => "value" in row.parsed)
+            ? total.value -
+              occurrenceShares(
+                  { amount: total.value, exchangeRate: 1 },
+                  parsed.map((row) => ({
+                      contactId: row.contactId,
+                      mode: row.mode,
+                      value: "value" in row.parsed ? row.parsed.value : 0,
+                      deletedAt: null,
+                  })),
+              ).reduce((sum, share) => sum + share.amount, 0)
+            : null;
+
+    return (
+        <fieldset className="space-y-3">
+            <legend className="mb-1.5 text-sm font-medium text-slate-700">Reparto</legend>
+            <p className="text-sm text-slate-600">
+                La parte de cada instancia que es de otra persona. Solo tu parte cuenta en el
+                presupuesto.
+            </p>
+            {fields.map((field, index) => (
+                <div
+                    key={field.id}
+                    role="group"
+                    aria-label={`Parte ${String(index + 1)}`}
+                    className="grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-3"
+                >
+                    <Field label="Persona" error={errors.splits?.[index]?.contactId?.message}>
+                        <Select
+                            {...control.register(
+                                `splits.${String(index)}.contactId` as `splits.${number}.contactId`,
+                            )}
+                        >
+                            <option value="">Elige una persona</option>
+                            {options.map((contact) => (
+                                <option key={contact.id} value={contact.id}>
+                                    {contact.name}
+                                    {contact.deletedAt ? " (eliminada)" : ""}
+                                </option>
+                            ))}
+                        </Select>
+                    </Field>
+                    <Field label="Cómo">
+                        <Select
+                            {...control.register(
+                                `splits.${String(index)}.mode` as `splits.${number}.mode`,
+                            )}
+                        >
+                            <option value="PERCENT">Porcentaje</option>
+                            <option value="FIXED">Monto fijo</option>
+                        </Select>
+                    </Field>
+                    <Field
+                        label={rows[index]?.mode === "FIXED" ? `Monto (${currency})` : "Porcentaje"}
+                        error={errors.splits?.[index]?.value?.message}
+                    >
+                        {rows[index]?.mode === "FIXED" ? (
+                            <AmountInput
+                                {...control.register(
+                                    `splits.${String(index)}.value` as `splits.${number}.value`,
+                                )}
+                                currency={currency}
+                            />
+                        ) : (
+                            <Input
+                                {...control.register(
+                                    `splits.${String(index)}.value` as `splits.${number}.value`,
+                                )}
+                                inputMode="decimal"
+                                autoComplete="off"
+                            />
+                        )}
+                    </Field>
+                    <div className="sm:col-span-3">
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => {
+                                remove(index);
+                            }}
+                        >
+                            Quitar
+                        </Button>
+                    </div>
+                </div>
+            ))}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                {options.some((contact) => !contact.deletedAt) ? (
+                    <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => {
+                            append({ contactId: "", mode: "PERCENT", value: "" });
+                        }}
+                    >
+                        Repartir con alguien
+                    </Button>
+                ) : (
+                    <p className="text-sm text-slate-600">
+                        Para repartir, agrega primero a alguien a{" "}
+                        <Link to="/personas" className="font-medium underline underline-offset-2">
+                            tus personas
+                        </Link>
+                        .
+                    </p>
+                )}
+                {fields.length > 0 && own !== null && (
+                    <p className="text-sm text-slate-600">
+                        Tu parte{" "}
+                        <strong className="text-slate-900 tabular-nums">
+                            {formatMoney(own, currency)}
+                        </strong>
+                    </p>
+                )}
+            </div>
+        </fieldset>
+    );
+}
+
+/**
  * A rate as the form writes it: decimal comma, no grouping, up to six
  * decimals.
  */
@@ -449,7 +645,9 @@ function formatRate(rate: number): string {
 function toFormValues(
     recurring: RecurringTransaction | undefined,
     accounts: Account[],
+    types: TransactionType[],
     items: TransactionItem[],
+    splits: RecurringSplit[],
     user: User,
 ): RecurringFormValues {
     if (!recurring) {
@@ -469,6 +667,8 @@ function toFormValues(
             ending: "NEVER",
             endDate: "",
             totalRepetitions: "",
+            shared: false,
+            splits: [],
         };
     }
 
@@ -492,6 +692,15 @@ function toFormValues(
         endDate: recurring.endDate === null ? "" : dayToText(recurring.endDate),
         totalRepetitions:
             recurring.totalRepetitions === null ? "" : String(recurring.totalRepetitions),
+        shared: types.find((type) => type.id === recurring.typeId)?.kind === "EXPENSE",
+        splits: splits.map((split) => ({
+            contactId: split.contactId,
+            mode: split.mode,
+            value:
+                split.mode === "FIXED"
+                    ? amountToText(split.value, recurring.currency)
+                    : String(split.value).replace(".", ","),
+        })),
     };
 }
 

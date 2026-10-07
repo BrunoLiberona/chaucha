@@ -6,6 +6,7 @@ import type { JSX } from "react";
 import Occurrences from "./Occurrences";
 import Recurring from "./Recurring";
 import { useAccounts } from "../stores/accounts";
+import { useContacts } from "../stores/contacts";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
@@ -30,6 +31,7 @@ const initialAccounts = useAccounts.getState();
 const initialTypes = useTransactionTypes.getState();
 const initialTransactions = useTransactions.getState();
 const initialSession = useSession.getState();
+const initialContacts = useContacts.getState();
 
 const stamps = {
     createdAt: "2026-01-01T12:00:00.000Z",
@@ -161,8 +163,35 @@ beforeEach(() => {
             anOccurrence("arriendo", "2026-12-05", "SKIPPED"),
             anOccurrence("sueldo", "2026-09-30", "PENDING"),
         ],
+        splits: [
+            {
+                ...stamps,
+                id: "arriendo-ana",
+                userId: "user-1",
+                recurringTransactionId: "arriendo",
+                contactId: "ana",
+                mode: "FIXED",
+                value: 150000,
+            },
+        ],
         load: vi.fn().mockResolvedValue(undefined),
         ...actions,
+    });
+    useContacts.setState(initialContacts, true);
+    useContacts.setState({
+        status: "ready",
+        contacts: [
+            {
+                ...stamps,
+                id: "ana",
+                userId: "user-1",
+                linkedUserId: null,
+                name: "Ana",
+                status: "NONE",
+                debtPermission: "NONE",
+            },
+        ],
+        load: vi.fn().mockResolvedValue(undefined),
     });
     useAccounts.setState(initialAccounts, true);
     useAccounts.setState({
@@ -268,6 +297,13 @@ describe("the occurrences", () => {
         expect(texts[1]).toContain("Atrasada");
         expect(texts[2]).toContain("05/11/2026");
         expect(texts[2]).toContain("Pendiente");
+    });
+
+    it("show the user's part and each person's of a shared one", () => {
+        renderAt("/recurrentes/instancias");
+
+        expect(rows()[1]).toHaveTextContent("Tu parte $300.000 · Ana $150.000");
+        expect(rows()[0]).not.toHaveTextContent("Tu parte");
     });
 
     it("pay a pending one through the transaction editor, and record an income one", () => {

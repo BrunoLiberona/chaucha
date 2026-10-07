@@ -3,7 +3,7 @@ import { derivedId, newId, now } from "../lib/id";
 import { DEFAULT_TYPES } from "../lib/transactionTypes";
 import type { TransactionType } from "../types";
 import { hasOwnBudget, moveBudgets, purgeBudgets } from "./budgets";
-import { countRecurringOfTypes, retypeRecurring } from "./recurring";
+import { countRecurringOfTypes, countSharedRecurringOfTypes, retypeRecurring } from "./recurring";
 import { countTransactionsOfTypes, hasOwnItems, retypeItems } from "./transactions";
 
 /**
@@ -201,7 +201,8 @@ async function activeChildren(typeId: string): Promise<TransactionType[]> {
  * Changing the kind also changes it on the children, and reclassifies every
  * past transaction of the type: the interface warns about that before saving.
  * A type with recurrences cannot become a transfer, which does not repeat
- * (decision 43).
+ * (decision 43), and one with shared recurrences cannot stop being an
+ * expense, the only kind that is shared.
  */
 export async function updateType(
     id: string,
@@ -214,6 +215,7 @@ export async function updateType(
         db.transactions,
         db.transactionItems,
         db.recurringTransactions,
+        db.recurringSplits,
     ];
     return db.transaction("rw", tables, async () => {
         const current = await requireType(id);
@@ -247,6 +249,13 @@ export async function updateType(
             if (input.kind === "TRANSFER" && (await countRecurringOfTypes(family)) > 0) {
                 throw new Error(
                     `${current.name} tiene transacciones recurrentes. Una recurrencia no puede ser un traspaso.`,
+                );
+            }
+
+            // Only expenses are shared with other people.
+            if (current.kind === "EXPENSE" && (await countSharedRecurringOfTypes(family)) > 0) {
+                throw new Error(
+                    `${current.name} tiene recurrencias repartidas con otras personas. Quita el reparto antes de que deje de ser un gasto.`,
                 );
             }
 
