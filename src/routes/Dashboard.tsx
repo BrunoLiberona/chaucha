@@ -6,6 +6,7 @@ import { monthFigures, type CategoryFigures } from "../lib/budget";
 import { formatMoney } from "../lib/money";
 import { addDays, addMonths } from "../lib/recurrence";
 import { currentYearMonth } from "../lib/transactionTypes";
+import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
@@ -16,7 +17,9 @@ import type { YearMonth } from "../types";
  * RF6: the month at a glance. Its budget against what was spent and is
  * committed, the income it expects, and each expense category with its own
  * figures, the ones over budget marked. A category opens its movements of
- * that month, and what it has committed opens its pending occurrences (RF7).
+ * that month, what it has committed opens its pending occurrences (RF7) and
+ * debts (RF9), and what it adjudicated to other people the debts born from
+ * it.
  */
 export default function Dashboard(): JSX.Element | null {
     const user = useSession((s) => s.user);
@@ -34,17 +37,23 @@ export default function Dashboard(): JSX.Element | null {
     const occurrences = useRecurring((s) => s.occurrences);
     const splits = useRecurring((s) => s.splits);
     const loadRecurring = useRecurring((s) => s.load);
+    const debtsStatus = useDebts((s) => s.status);
+    const debts = useDebts((s) => s.debts);
+    const loadDebts = useDebts((s) => s.load);
     const [searchParams, setSearchParams] = useSearchParams();
 
     useEffect(() => {
         void loadTransactions();
         void loadTypes();
         void loadRecurring();
-    }, [loadTransactions, loadTypes, loadRecurring]);
+        void loadDebts();
+    }, [loadTransactions, loadTypes, loadRecurring, loadDebts]);
 
     if (!user) return null;
 
-    const ready = [transactionsStatus, typesStatus, recurringStatus].every((s) => s === "ready");
+    const ready = [transactionsStatus, typesStatus, recurringStatus, debtsStatus].every(
+        (s) => s === "ready",
+    );
     const asked = searchParams.get("mes");
     const month: YearMonth =
         asked !== null && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked)
@@ -57,6 +66,7 @@ export default function Dashboard(): JSX.Element | null {
         monthBudgets,
         transactions,
         { recurring, occurrences, splits },
+        debts,
         user.timezone,
     );
     // The month's pending occurrences, by their due dates.
@@ -83,6 +93,7 @@ export default function Dashboard(): JSX.Element | null {
                             [
                                 ["/movimientos", "Movimientos"],
                                 ["/recurrentes", "Recurrentes"],
+                                ["/deudas", "Deudas"],
                                 ["/personas", "Personas"],
                                 ["/cuentas", "Cuentas"],
                                 ["/categorias", "Categorías"],
@@ -120,7 +131,15 @@ export default function Dashboard(): JSX.Element | null {
                             </h2>
                             <dl className="grid grid-cols-2 gap-4">
                                 <Figure label="Presupuestado" value={money(figures.planned)} />
-                                <Figure label="Gastado" value={money(figures.spent)} />
+                                <Figure
+                                    label="Gastado"
+                                    value={money(figures.spent)}
+                                    hint={
+                                        figures.adjudicated > 0
+                                            ? `Sin ${money(figures.adjudicated)} adjudicado a otros`
+                                            : undefined
+                                    }
+                                />
                                 <Figure
                                     label="Comprometido"
                                     value={money(figures.committed)}
@@ -253,8 +272,9 @@ function Progress({ used, planned }: { used: number; planned: number }): JSX.Ele
 }
 
 /**
- * A category of the month, linking to its movements, and to its pending
- * occurrences when it has something committed. A parent lists its
+ * A category of the month, linking to its movements, to its pending
+ * occurrences and payable debts when it has something committed, and to the
+ * debts born from it when it adjudicated part of its spending. A parent lists its
  * subcategories under it with their own figures, what they committed added
  * after what they spent.
  */
@@ -269,8 +289,9 @@ function CategoryRow({
     pendingOfMonth: string;
     money: (amount: number) => string;
 }): JSX.Element {
-    const { type, planned, spent, committed, over } = category;
+    const { type, planned, spent, adjudicated, committed, committedDebts, over } = category;
     const excess = spent + committed - (planned ?? 0);
+    const committedOccurrences = committed - committedDebts;
 
     return (
         <li className="px-6 py-4">
@@ -296,13 +317,33 @@ function CategoryRow({
                     <p className="text-sm font-medium text-red-700">Excedida por {money(excess)}</p>
                 )}
             </Link>
-            {committed > 0 && (
-                <Link
-                    to={`${pendingOfMonth}&categoria=${type.id}`}
-                    className="mt-1 inline-block text-sm text-slate-600 underline underline-offset-2 hover:text-slate-900"
-                >
-                    {money(committed)} comprometido
-                </Link>
+            {(committedOccurrences > 0 || committedDebts > 0 || adjudicated > 0) && (
+                <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-slate-600">
+                    {committedOccurrences > 0 && (
+                        <Link
+                            to={`${pendingOfMonth}&categoria=${type.id}`}
+                            className="underline underline-offset-2 hover:text-slate-900"
+                        >
+                            {money(committedOccurrences)} comprometido
+                        </Link>
+                    )}
+                    {committedDebts > 0 && (
+                        <Link
+                            to={`/deudas?tipo=en-contra&vence=${month}&categoria=${type.id}`}
+                            className="underline underline-offset-2 hover:text-slate-900"
+                        >
+                            {money(committedDebts)} en deudas por pagar
+                        </Link>
+                    )}
+                    {adjudicated > 0 && (
+                        <Link
+                            to={`/deudas?tipo=a-favor&estado=todas&origen=${month}&categoria=${type.id}`}
+                            className="underline underline-offset-2 hover:text-slate-900"
+                        >
+                            {money(adjudicated)} adjudicado a otros
+                        </Link>
+                    )}
+                </div>
             )}
             {category.children.length > 0 && (
                 <ul

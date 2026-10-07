@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
     accountSchema,
     credentialsSchema,
+    debtSchema,
     occurrenceSchema,
     onboardingSchema,
     profileSchema,
@@ -10,6 +11,7 @@ import {
     transactionTypeSchema,
     transferSchema,
     type AccountFormValues,
+    type DebtFormValues,
     type RecurringFormValues,
     type TransactionFormValues,
     type TransferFormValues,
@@ -334,7 +336,7 @@ describe("transactionSchema", () => {
         exchangeRate: "",
         direction: "OUT",
         split: false,
-        items: [{ id: "", name: "", typeId: "super", quantity: "1", amount: "25.990" }],
+        items: [{ id: "", name: "", typeId: "super", quantity: "1", amount: "25.990", shares: [] }],
     };
 
     it("turns the simple form into a single item named after the transaction", () => {
@@ -351,6 +353,7 @@ describe("transactionSchema", () => {
                     quantity: 1,
                     amount: -25990,
                     exchangeRate: 1,
+                    shares: [],
                 },
             ],
         });
@@ -365,7 +368,10 @@ describe("transactionSchema", () => {
     it("ignores rows the simple form hides, left over from a breakdown", () => {
         const parsed = transactionSchema.parse({
             ...simple,
-            items: [...simple.items, { id: "", name: "", typeId: "", quantity: "x", amount: "" }],
+            items: [
+                ...simple.items,
+                { id: "", name: "", typeId: "", quantity: "x", amount: "", shares: [] },
+            ],
         });
 
         expect(parsed.items).toHaveLength(1);
@@ -376,8 +382,22 @@ describe("transactionSchema", () => {
             ...simple,
             split: true,
             items: [
-                { id: "a", name: " Abarrotes ", typeId: "super", quantity: "3", amount: "18.000" },
-                { id: "", name: "Fruta", typeId: "feria", quantity: "1", amount: "6.000" },
+                {
+                    id: "a",
+                    name: " Abarrotes ",
+                    typeId: "super",
+                    quantity: "3",
+                    amount: "18.000",
+                    shares: [],
+                },
+                {
+                    id: "",
+                    name: "Fruta",
+                    typeId: "feria",
+                    quantity: "1",
+                    amount: "6.000",
+                    shares: [],
+                },
             ],
         });
 
@@ -394,8 +414,15 @@ describe("transactionSchema", () => {
             ...simple,
             split: true,
             items: [
-                { id: "", name: "Bien", typeId: "super", quantity: "1", amount: "1.000" },
-                { id: "", name: " ", typeId: "", quantity: "1,5", amount: "0" },
+                {
+                    id: "",
+                    name: "Bien",
+                    typeId: "super",
+                    quantity: "1",
+                    amount: "1.000",
+                    shares: [],
+                },
+                { id: "", name: " ", typeId: "", quantity: "1,5", amount: "0", shares: [] },
             ],
         });
 
@@ -438,6 +465,124 @@ describe("transactionSchema", () => {
 
     it("turns an empty account into none, which only a purged account's transaction has", () => {
         expect(transactionSchema.parse({ ...simple, accountId: "" }).accountId).toBeNull();
+    });
+
+    it("turns each part of a line into an amount, a percentage rounded to the currency", () => {
+        const parsed = transactionSchema.parse({
+            ...simple,
+            items: [
+                {
+                    ...simple.items[0],
+                    amount: "10.000",
+                    shares: [
+                        { id: "debt-1", contactId: "ana", mode: "PERCENT", value: "33,33" },
+                        { id: "", contactId: "beto", mode: "FIXED", value: "2.500" },
+                    ],
+                },
+            ],
+        });
+
+        expect(parsed.items[0].shares).toEqual([
+            { id: "debt-1", contactId: "ana", amount: 3333 },
+            { id: undefined, contactId: "beto", amount: 2500 },
+        ]);
+    });
+
+    it("refuses parts that add up to more than their line, on the line", () => {
+        const result = transactionSchema.safeParse({
+            ...simple,
+            items: [
+                {
+                    ...simple.items[0],
+                    amount: "10.000",
+                    shares: [
+                        { id: "", contactId: "ana", mode: "PERCENT", value: "60" },
+                        { id: "", contactId: "beto", mode: "FIXED", value: "5.000" },
+                    ],
+                },
+            ],
+        });
+
+        expect(result.error?.issues).toEqual([
+            expect.objectContaining({
+                path: ["items", 0, "shares"],
+                message: "Lo adjudicado no puede pasar del monto del ítem",
+            }),
+        ]);
+    });
+
+    it("reports each broken part on its own fields, and shares nothing coming in", () => {
+        const broken = {
+            ...simple,
+            items: [
+                {
+                    ...simple.items[0],
+                    shares: [{ id: "", contactId: "", mode: "PERCENT" as const, value: "120" }],
+                },
+            ],
+        };
+
+        expect(
+            transactionSchema.safeParse(broken).error?.issues.map((issue) => issue.path.join(".")),
+        ).toEqual(["items.0.shares.0.contactId", "items.0.shares.0.value"]);
+        expect(transactionSchema.parse({ ...broken, direction: "IN" }).items[0].shares).toEqual([]);
+    });
+});
+
+describe("debtSchema", () => {
+    const debt: DebtFormValues = {
+        direction: "PAYABLE",
+        name: " Dentista ",
+        contactId: "ana",
+        typeId: "salud",
+        currency: "CLP",
+        baseCurrency: "CLP",
+        exchangeRate: "",
+        amount: "20.000",
+        dueDate: "20/10/2026",
+    };
+
+    it("reads the amount positive, the due date as a day and the base currency at 1", () => {
+        expect(debtSchema.parse(debt)).toEqual({
+            direction: "PAYABLE",
+            name: "Dentista",
+            contactId: "ana",
+            typeId: "salud",
+            currency: "CLP",
+            amount: 20000,
+            exchangeRate: 1,
+            dueDate: "2026-10-20",
+        });
+    });
+
+    it("leaves the due date out when there is none, so it weighs on no month", () => {
+        expect(debtSchema.parse({ ...debt, dueDate: "  " }).dueDate).toBeNull();
+    });
+
+    it("asks for a rate only in a foreign currency", () => {
+        const dollars = { ...debt, currency: "USD", amount: "100" };
+
+        expect(debtSchema.safeParse(dollars).error?.issues[0].path).toEqual(["exchangeRate"]);
+        expect(debtSchema.parse({ ...dollars, exchangeRate: "950" }).exchangeRate).toBe(950);
+    });
+
+    it("reports a missing category, a zero amount and a day that does not exist", () => {
+        const result = debtSchema.safeParse({
+            ...debt,
+            typeId: "",
+            amount: "0",
+            dueDate: "31/09/2026",
+        });
+
+        expect(result.error?.issues.map((issue) => issue.path[0]).sort()).toEqual([
+            "amount",
+            "dueDate",
+            "typeId",
+        ]);
+    });
+
+    it("turns an empty person into none, which only a purged person's debt has", () => {
+        expect(debtSchema.parse({ ...debt, contactId: "" }).contactId).toBeNull();
     });
 });
 

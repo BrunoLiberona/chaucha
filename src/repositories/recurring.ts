@@ -7,6 +7,7 @@ import { latestRate, timestampToDay } from "../lib/transactions";
 import type { RecurringSplit, RecurringTransaction, ScheduledOccurrence, User } from "../types";
 import {
     createTransaction,
+    writeTables as transactionTables,
     type TransactionInput,
     type TransactionWithItems,
 } from "./transactions";
@@ -687,17 +688,25 @@ export async function editOccurrence(id: string, input: OccurrenceInput): Promis
  * Pays a pending occurrence with a transaction, which the user may have
  * changed from what the occurrence projected (RF7). The transaction and the
  * occurrence's new status are written as one.
+ *
+ * The parts of the payment adjudicated to other people become debts owed to
+ * the user, due on the occurrence's date (MODEL.md § RecurringSplit). The
+ * editor starts them from the recurrence's splits, resolved on what is
+ * actually paid, and the user may adjust them for this payment only.
  */
 export async function payOccurrence(
     id: string,
     input: TransactionInput,
 ): Promise<TransactionWithItems> {
-    return db.transaction("rw", [...writeTables(), db.transactions], async () => {
+    return db.transaction("rw", [...writeTables(), ...transactionTables()], async () => {
         const current = await requireOccurrence(id);
         if (current.status !== "PENDING") throw new Error("Solo se paga una instancia pendiente");
         const recurring = await requireRecurring(current.recurringTransactionId);
 
-        const transaction = await createTransaction(recurring.userId, input, id);
+        const transaction = await createTransaction(recurring.userId, input, {
+            scheduledOccurrenceId: id,
+            shareDueDate: current.date,
+        });
         await db.scheduledOccurrences.put({ ...current, status: "PAID", updatedAt: now() });
         await syncOccurrences(recurring);
         return transaction;

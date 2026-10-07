@@ -4,12 +4,14 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import Dashboard from "./Dashboard";
 import type { TransactionWithItems } from "../repositories/transactions";
+import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type {
     BudgetRule,
+    Debt,
     RecurringTransaction,
     ScheduledOccurrence,
     TransactionType,
@@ -26,6 +28,7 @@ const initialTransactions = useTransactions.getState();
 const initialTypes = useTransactionTypes.getState();
 const initialSession = useSession.getState();
 const initialRecurring = useRecurring.getState();
+const initialDebts = useDebts.getState();
 
 const stamps = {
     createdAt: "2026-01-01T12:00:00.000Z",
@@ -187,6 +190,8 @@ beforeEach(() => {
         ],
         load: vi.fn().mockResolvedValue(undefined),
     });
+    useDebts.setState(initialDebts, true);
+    useDebts.setState({ status: "ready", debts: [], load: vi.fn().mockResolvedValue(undefined) });
     useRecurring.setState(initialRecurring, true);
     useRecurring.setState({
         status: "ready",
@@ -342,6 +347,70 @@ describe("what is still to come", () => {
 
         expect(screen.getByRole("link", { name: /Salud/ })).toHaveTextContent(
             "Excedida por $10.000",
+        );
+    });
+});
+
+describe("the month with debts", () => {
+    /**
+     * A CLP debt with Ana in Salud, open.
+     */
+    function aDebt(id: string, overrides: Partial<Debt> = {}): Debt {
+        return {
+            ...stamps,
+            id,
+            userId: "user-1",
+            createdByUserId: "user-1",
+            contactId: "ana",
+            sharedId: null,
+            direction: "PAYABLE",
+            typeId: "salud",
+            name: id,
+            currency: "CLP",
+            amount: 25000,
+            paidAmount: 0,
+            exchangeRate: 1,
+            baseAmount: 25000,
+            paidBaseAmount: 0,
+            status: "OPEN",
+            approvalStatus: "AUTO",
+            dueDate: "2026-10-20",
+            paidAt: null,
+            originId: null,
+            originDebtId: null,
+            ...overrides,
+        };
+    }
+
+    it("commits a payable debt due in the month, linked to the debts that make it up", () => {
+        useDebts.setState({ debts: [aDebt("dentista")] });
+        renderAt();
+
+        expect(figure("Comprometido")).toBe("$25.000");
+        expect(screen.getByRole("link", { name: "$25.000 en deudas por pagar" })).toHaveAttribute(
+            "href",
+            "/deudas?tipo=en-contra&vence=2026-10&categoria=salud",
+        );
+    });
+
+    it("takes what was adjudicated out of what was spent, and explains it", () => {
+        useDebts.setState({
+            debts: [
+                aDebt("farmacia-ana", {
+                    direction: "RECEIVABLE",
+                    originId: "farmacia-0",
+                    amount: 10000,
+                    baseAmount: 10000,
+                }),
+            ],
+        });
+        renderAt();
+
+        expect(figure("Gastado")).toBe("$200.000");
+        expect(screen.getByText("Sin $10.000 adjudicado a otros")).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "$10.000 adjudicado a otros" })).toHaveAttribute(
+            "href",
+            "/deudas?tipo=a-favor&estado=todas&origen=2026-10&categoria=salud",
         );
     });
 });

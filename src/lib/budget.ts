@@ -4,6 +4,7 @@ import { timestampToDay } from "./transactions";
 import type {
     Budget,
     BudgetRule,
+    Debt,
     RecurringSplit,
     RecurringTransaction,
     ScheduledOccurrence,
@@ -21,9 +22,14 @@ export interface CategoryFigures {
     type: TransactionType;
     /** Null when neither it nor any child has a budget that month. */
     planned: number | null;
+    /** The user's own part: what was adjudicated to other people is already out. */
     spent: number;
-    /** Pending occurrences of recurrences (RF7); payable debts join with RF9. */
+    /** What the month's movements gave other people, taken out of `spent` (RF9). */
+    adjudicated: number;
+    /** Pending occurrences of recurrences (RF7) and payable debts due in the month (RF9). */
     committed: number;
+    /** The part of `committed` that is payable debts. */
+    committedDebts: number;
     available: number;
     /** Spent plus committed beyond the budget, a missing budget counting as zero. */
     over: boolean;
@@ -34,6 +40,7 @@ export interface CategoryFigures {
 export interface MonthFigures {
     planned: number;
     spent: number;
+    adjudicated: number;
     committed: number;
     available: number;
     /** Income registered in the month. */
@@ -65,6 +72,15 @@ export interface MonthFigures {
  * not at all. An expense commits only the user's own part: what its splits
  * give other people is left out (decision 15), so the figure does not change
  * once it is paid and their debts are born (RF9).
+ *
+ * Debts weigh by their direction (RF9). A payable one still owed commits
+ * what is left of it in the month it is due, never below zero when it was
+ * overpaid; one without a due date weighs on no month. A receivable one born
+ * from an item takes its amount out of what that item spent, in the item's
+ * month: cancelled or deleted, only what was collected stays out (decision
+ * 50). That is why collecting a receivable debt counts in no budget, though
+ * it does move the account's balance. `debts` holds deleted ones too, to
+ * recognize their payments.
  */
 export function monthFigures(
     yearMonth: YearMonth,
@@ -77,15 +93,28 @@ export function monthFigures(
         occurrences: ScheduledOccurrence[];
         splits: RecurringSplit[];
     },
+    debts: Debt[],
     timezone: string,
 ): MonthFigures {
-    // What each type spent and received in the month, from live movements
-    // that are not transfer legs.
-    const spentOf = new Map<string, number>();
-    let income = 0;
     const kindOf = new Map(types.map((type) => [type.id, type.kind]));
+    const debtById = new Map(debts.map((debt) => [debt.id, debt]));
+    const debtsOfItem = new Map<string, Debt[]>();
+    for (const debt of debts) {
+        if (debt.originId === null) continue;
+        debtsOfItem.set(debt.originId, [...(debtsOfItem.get(debt.originId) ?? []), debt]);
+    }
+
+    // What each type spent and received in the month, from live movements
+    // that neither are transfer legs nor collect a receivable debt, and what
+    // their items gave other people.
+    const spentOf = new Map<string, number>();
+    const adjudicatedOf = new Map<string, number>();
+    let income = 0;
     for (const transaction of transactions) {
         if (transaction.deletedAt || transaction.transferId !== null) continue;
+        if (transaction.paidDebtId !== null) {
+            if (debtById.get(transaction.paidDebtId)?.direction === "RECEIVABLE") continue;
+        }
         if (!timestampToDay(transaction.timestamp, timezone).startsWith(yearMonth)) continue;
         for (const item of transaction.items) {
             if (item.deletedAt) continue;
@@ -95,7 +124,38 @@ export function monthFigures(
             } else if (kind === "INCOME") {
                 income += item.baseAmount;
             }
+
+            for (const debt of debtsOfItem.get(item.id) ?? []) {
+                if (debt.direction !== "RECEIVABLE" || kindOf.get(debt.typeId) !== "EXPENSE") {
+                    continue;
+                }
+                if (debt.approvalStatus === "PENDING" || debt.approvalStatus === "REJECTED") {
+                    continue;
+                }
+                const share =
+                    debt.deletedAt || debt.status === "CANCELLED"
+                        ? debt.paidBaseAmount
+                        : debt.baseAmount;
+                spentOf.set(debt.typeId, (spentOf.get(debt.typeId) ?? 0) - share);
+                adjudicatedOf.set(debt.typeId, (adjudicatedOf.get(debt.typeId) ?? 0) + share);
+            }
         }
+    }
+
+    // What each type owes in the month: the payable debts still open that
+    // are due in it, and not pending approval.
+    const committedDebtsOf = new Map<string, number>();
+    for (const debt of debts) {
+        if (debt.deletedAt || debt.direction !== "PAYABLE") continue;
+        if (debt.status !== "OPEN" && debt.status !== "PARTIALLY_PAID") continue;
+        if (debt.approvalStatus === "PENDING" || debt.approvalStatus === "REJECTED") continue;
+        if (!debt.dueDate?.startsWith(yearMonth)) continue;
+        if (kindOf.get(debt.typeId) !== "EXPENSE") continue;
+        committedDebtsOf.set(
+            debt.typeId,
+            (committedDebtsOf.get(debt.typeId) ?? 0) +
+                Math.max(0, debt.baseAmount - debt.paidBaseAmount),
+        );
     }
 
     // What each type has committed in the month, and the income still
@@ -130,7 +190,16 @@ export function monthFigures(
 
     // Each expense type's own figures. A deleted type keeps its budget up to
     // the month it was deleted in, and not after (decision 37).
-    const own = new Map<string, { planned: number | null; spent: number; committed: number }>();
+    const own = new Map<
+        string,
+        {
+            planned: number | null;
+            spent: number;
+            adjudicated: number;
+            committed: number;
+            committedDebts: number;
+        }
+    >();
     for (const type of types) {
         if (type.kind !== "EXPENSE") continue;
         const deletedIn = type.deletedAt
@@ -140,10 +209,13 @@ export function monthFigures(
             deletedIn !== null && deletedIn < yearMonth
                 ? null
                 : plannedBudget(type.id, yearMonth, rules, monthBudgets);
+        const committedDebts = committedDebtsOf.get(type.id) ?? 0;
         own.set(type.id, {
             planned,
             spent: spentOf.get(type.id) ?? 0,
-            committed: committedOf.get(type.id) ?? 0,
+            adjudicated: adjudicatedOf.get(type.id) ?? 0,
+            committed: (committedOf.get(type.id) ?? 0) + committedDebts,
+            committedDebts,
         });
     }
 
@@ -156,10 +228,17 @@ export function monthFigures(
             .filter((child) => child.parentId === type.id && own.has(child.id))
             .map(figuresOf)
             .filter((child) => child !== null);
-        const mine = own.get(type.id) ?? { planned: null, spent: 0, committed: 0 };
+        const mine = own.get(type.id) ?? {
+            planned: null,
+            spent: 0,
+            adjudicated: 0,
+            committed: 0,
+            committedDebts: 0,
+        };
         if (
             mine.planned === null &&
             mine.spent === 0 &&
+            mine.adjudicated === 0 &&
             mine.committed === 0 &&
             children.length === 0
         ) {
@@ -171,12 +250,22 @@ export function monthFigures(
             ? null
             : budgets.reduce<number>((sum, value) => sum + (value ?? 0), 0);
         const spent = children.reduce((sum, child) => sum + child.spent, mine.spent);
+        const adjudicated = children.reduce(
+            (sum, child) => sum + child.adjudicated,
+            mine.adjudicated,
+        );
         const committed = children.reduce((sum, child) => sum + child.committed, mine.committed);
+        const committedDebts = children.reduce(
+            (sum, child) => sum + child.committedDebts,
+            mine.committedDebts,
+        );
         return {
             type,
             planned,
             spent,
+            adjudicated,
             committed,
+            committedDebts,
             available: (planned ?? 0) - spent - committed,
             over: spent + committed > (planned ?? 0),
             children: children.sort(byLargest),
@@ -192,16 +281,19 @@ export function monthFigures(
     // The month's totals, each type counted once through its own figures.
     let planned = 0;
     let spent = 0;
+    let adjudicated = 0;
     let committed = 0;
     for (const figures of own.values()) {
         planned += figures.planned ?? 0;
         spent += figures.spent;
+        adjudicated += figures.adjudicated;
         committed += figures.committed;
     }
     const expectedIncome = income + pendingIncome;
     return {
         planned,
         spent,
+        adjudicated,
         committed,
         available: planned - spent - committed,
         income,

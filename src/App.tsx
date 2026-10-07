@@ -7,6 +7,8 @@ import Accounts from "./routes/Accounts";
 import ContactEditor from "./routes/ContactEditor";
 import Contacts from "./routes/Contacts";
 import Dashboard from "./routes/Dashboard";
+import DebtEditor from "./routes/DebtEditor";
+import Debts from "./routes/Debts";
 import ForgotPassword from "./routes/ForgotPassword";
 import Occurrences from "./routes/Occurrences";
 import Onboarding from "./routes/Onboarding";
@@ -243,6 +245,30 @@ function App(): JSX.Element {
                     element={
                         <RequireUser>
                             <RecurringEditor />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/deudas"
+                    element={
+                        <RequireUser>
+                            <Debts />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/deudas/nueva"
+                    element={
+                        <RequireUser>
+                            <DebtEditor />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/deudas/:id"
+                    element={
+                        <RequireUser>
+                            <DebtEditor />
                         </RequireUser>
                     }
                 />

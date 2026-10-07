@@ -1,6 +1,13 @@
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
-import { useFieldArray, useForm, useWatch, type UseFormSetValue } from "react-hook-form";
+import {
+    useFieldArray,
+    useForm,
+    useWatch,
+    type Control,
+    type FieldErrors,
+    type UseFormSetValue,
+} from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
@@ -14,7 +21,15 @@ import {
     Select,
 } from "../components/form";
 import { dayToText } from "../lib/dates";
-import { amountToText, formatAmountInput, formatMoney, parseAmount } from "../lib/money";
+import { remaining } from "../lib/debts";
+import {
+    amountToText,
+    formatAmountInput,
+    formatMoney,
+    parseAmount,
+    parsePercent,
+} from "../lib/money";
+import { occurrenceShares } from "../lib/recurrence";
 import {
     transactionSchema,
     type TransactionFormValues,
@@ -24,12 +39,17 @@ import { dayToTimestamp, hasBreakdown, timestampToDay } from "../lib/transaction
 import { TYPE_KIND_LABELS, selectableTypes, typeLabel } from "../lib/transactionTypes";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
+import { useContacts } from "../stores/contacts";
+import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type {
     Account,
+    Contact,
+    Debt,
+    RecurringSplit,
     RecurringTransaction,
     ScheduledOccurrence,
     TransactionType,
@@ -38,25 +58,31 @@ import type {
 } from "../types";
 
 /**
- * An occurrence about to be paid, with its recurrence (RF7).
+ * An occurrence about to be paid, with its recurrence and splits (RF7).
  */
 interface Payable {
     occurrence: ScheduledOccurrence;
     recurring: RecurringTransaction;
+    splits: RecurringSplit[];
 }
 
 /**
  * RF4: registering a transaction (`/movimientos/nueva`), or editing and
- * deleting one (`/movimientos/:id`).
+ * deleting one (`/movimientos/:id`). Each item may be shared with people of
+ * the circle, which makes debts owed to the user.
  *
  * RF7: paying an occurrence of a recurrence (`/movimientos/nueva?instancia=`)
- * starts from what it projected, and the user can change anything before
- * saving.
+ * starts from what it projected, its splits included, and the user can change
+ * anything before saving.
+ *
+ * RF9: paying a debt (`/movimientos/nueva?deuda=`) starts from what is still
+ * owed, from an account in the debt's currency.
  */
 export default function TransactionEditor(): JSX.Element | null {
     const { id } = useParams();
     const [searchParams] = useSearchParams();
     const occurrenceId = id ? null : searchParams.get("instancia");
+    const debtId = id ? null : searchParams.get("deuda");
     const user = useSession((s) => s.user);
     const transactionsStatus = useTransactions((s) => s.status);
     const transactions = useTransactions((s) => s.transactions);
@@ -70,22 +96,37 @@ export default function TransactionEditor(): JSX.Element | null {
     const recurringStatus = useRecurring((s) => s.status);
     const recurringList = useRecurring((s) => s.recurring);
     const occurrences = useRecurring((s) => s.occurrences);
+    const splits = useRecurring((s) => s.splits);
     const loadRecurring = useRecurring((s) => s.load);
+    const contactsStatus = useContacts((s) => s.status);
+    const contacts = useContacts((s) => s.contacts);
+    const loadContacts = useContacts((s) => s.load);
+    const debtsStatus = useDebts((s) => s.status);
+    const debts = useDebts((s) => s.debts);
+    const loadDebts = useDebts((s) => s.load);
 
     // The recurrences are read for the occurrence being paid, or the one an
-    // existing transaction paid.
+    // existing transaction paid; the people and debts for what its items
+    // share, and the debt it pays.
     useEffect(() => {
         void loadTransactions();
         void loadAccounts();
         void loadTypes();
         void loadRecurring();
-    }, [loadTransactions, loadAccounts, loadTypes, loadRecurring]);
+        void loadContacts();
+        void loadDebts();
+    }, [loadTransactions, loadAccounts, loadTypes, loadRecurring, loadContacts, loadDebts]);
 
     if (!user) return null;
 
-    const ready = [transactionsStatus, accountsStatus, typesStatus, recurringStatus].every(
-        (s) => s === "ready",
-    );
+    const ready = [
+        transactionsStatus,
+        accountsStatus,
+        typesStatus,
+        recurringStatus,
+        contactsStatus,
+        debtsStatus,
+    ].every((s) => s === "ready");
     const transaction = transactions.find((candidate) => candidate.id === id);
     const hasAccounts = accounts.some((account) => !account.deletedAt);
 
@@ -98,8 +139,30 @@ export default function TransactionEditor(): JSX.Element | null {
     );
     const payable: Payable | undefined =
         occurrenceId !== null && occurrence?.status === "PENDING" && recurring
-            ? { occurrence, recurring }
+            ? {
+                  occurrence,
+                  recurring,
+                  splits: splits.filter((split) => split.recurringTransactionId === recurring.id),
+              }
             : undefined;
+
+    // The debt this transaction pays, or paid: a new payment needs one still
+    // owed, with a person, and an account in its currency.
+    const debt = debts.find(
+        (candidate) => candidate.id === (debtId ?? transaction?.paidDebtId) && !candidate.deletedAt,
+    );
+    const owed =
+        debtId !== null &&
+        debt !== undefined &&
+        (debt.status === "OPEN" || debt.status === "PARTIALLY_PAID") &&
+        debt.contactId !== null
+            ? debt
+            : undefined;
+    const debtAccounts = (debt ? accounts : []).filter(
+        (account) =>
+            (!account.deletedAt || account.id === transaction?.accountId) &&
+            account.currency === debt?.currency,
+    );
 
     // A leg of a transfer is edited through its transfer (RF5).
     if (transaction?.transferId) {
@@ -115,10 +178,14 @@ export default function TransactionEditor(): JSX.Element | null {
                             ? "Editar transacción"
                             : occurrenceId
                               ? "Pagar instancia"
-                              : "Nueva transacción"}
+                              : debtId
+                                ? debt?.direction === "RECEIVABLE"
+                                    ? "Cobrar deuda"
+                                    : "Pagar deuda"
+                                : "Nueva transacción"}
                     </h1>
                     <Link
-                        to="/movimientos"
+                        to={debtId ? `/deudas/${debtId}` : "/movimientos"}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver
@@ -158,6 +225,50 @@ export default function TransactionEditor(): JSX.Element | null {
                     </Alert>
                 )}
 
+                {ready && debtId && !owed && (
+                    <Alert tone="info">
+                        {debt?.contactId === null
+                            ? "Esa deuda no tiene persona: asígnale una antes de pagarla."
+                            : "Esa deuda ya no está pendiente."}{" "}
+                        <Link to="/deudas" className="font-medium underline underline-offset-2">
+                            Ver tus deudas
+                        </Link>
+                    </Alert>
+                )}
+
+                {ready && owed && debtAccounts.length === 0 && (
+                    <Alert tone="info">
+                        Para pagar esta deuda necesitas una cuenta en {owed.currency}.{" "}
+                        <Link
+                            to="/cuentas/nueva"
+                            className="font-medium underline underline-offset-2"
+                        >
+                            Crear una cuenta
+                        </Link>
+                    </Alert>
+                )}
+
+                {ready && debt && (owed ?? transaction) && (
+                    <Alert tone="info">
+                        {owed
+                            ? debt.direction === "PAYABLE"
+                                ? "Pago de la deuda"
+                                : "Cobro de la deuda"
+                            : debt.direction === "PAYABLE"
+                              ? "Pagó la deuda"
+                              : "Cobró la deuda"}{" "}
+                        <Link
+                            to={`/deudas/${debt.id}`}
+                            className="font-medium underline underline-offset-2"
+                        >
+                            {debt.name}
+                        </Link>
+                        {owed &&
+                            `, de la que ${owed.direction === "PAYABLE" ? "debes" : "te deben"} ${formatMoney(remaining(owed), owed.currency)}`}
+                        .
+                    </Alert>
+                )}
+
                 {ready && !id && !hasAccounts && (
                     <Alert tone="info">
                         Para registrar una transacción necesitas una cuenta.{" "}
@@ -170,20 +281,41 @@ export default function TransactionEditor(): JSX.Element | null {
                     </Alert>
                 )}
 
-                {ready && (transaction ?? (!id && hasAccounts && (!occurrenceId || payable))) && (
-                    <>
-                        {/* Keyed so that moving between transactions starts a fresh form. */}
-                        <TransactionForm
-                            key={transaction?.id ?? occurrenceId ?? "new"}
-                            transaction={transaction}
-                            payable={payable}
-                            accounts={accounts}
-                            types={types}
-                            user={user}
-                        />
-                        {transaction && <DeleteTransaction transaction={transaction} />}
-                    </>
-                )}
+                {ready &&
+                    (transaction ??
+                        (!id &&
+                            hasAccounts &&
+                            (!occurrenceId || payable) &&
+                            (!debtId || (owed && debtAccounts.length > 0)))) && (
+                        <>
+                            {/* Keyed so that moving between transactions starts a fresh form. */}
+                            <TransactionForm
+                                key={transaction?.id ?? occurrenceId ?? debtId ?? "new"}
+                                transaction={transaction}
+                                payable={payable}
+                                debt={owed ?? (transaction?.paidDebtId ? debt : undefined)}
+                                accounts={debt ? debtAccounts : accounts}
+                                types={types}
+                                contacts={contacts}
+                                debts={debts}
+                                user={user}
+                            />
+                            {transaction && (
+                                <DeleteTransaction
+                                    transaction={transaction}
+                                    shared={
+                                        debts.filter(
+                                            (candidate) =>
+                                                !candidate.deletedAt &&
+                                                transaction.items.some(
+                                                    (item) => item.id === candidate.originId,
+                                                ),
+                                        ).length
+                                    }
+                                />
+                            )}
+                        </>
+                    )}
             </div>
         </div>
     );
@@ -197,23 +329,30 @@ export default function TransactionEditor(): JSX.Element | null {
 function TransactionForm({
     transaction,
     payable,
+    debt,
     accounts,
     types,
+    contacts,
+    debts,
     user,
 }: {
     transaction: TransactionWithItems | undefined;
     payable: Payable | undefined;
+    debt: Debt | undefined;
     accounts: Account[];
     types: TransactionType[];
+    contacts: Contact[];
+    debts: Debt[];
     user: User;
 }): JSX.Element {
     const navigate = useNavigate();
     const create = useTransactions((s) => s.create);
     const update = useTransactions((s) => s.update);
     const pay = useRecurring((s) => s.pay);
+    const payDebt = useDebts((s) => s.pay);
     const [failure, setFailure] = useState<string | null>(null);
 
-    const initial = toFormValues(transaction, payable, accounts, types, user);
+    const initial = toFormValues(transaction, payable, debt, accounts, types, debts, user);
     const {
         register,
         handleSubmit,
@@ -271,12 +410,27 @@ function TransactionForm({
             transaction && values.day === timestampToDay(transaction.timestamp, user.timezone)
                 ? transaction.timestamp
                 : dayToTimestamp(values.day, user.timezone);
-        const input = { ...values, timestamp };
+        // A line that can no longer be shared leaves its people, whatever the
+        // hidden rows still hold.
+        const input = {
+            ...values,
+            timestamp,
+            items: values.items.map((item, index) => ({
+                ...item,
+                shares: shareable(index) ? item.shares : [],
+            })),
+        };
         try {
             if (payable) {
                 // Back to the occurrences, where the next one to pay is.
                 await pay(payable.occurrence.id, input);
                 await navigate("/recurrentes/instancias");
+                return;
+            }
+            if (debt && !transaction) {
+                // Back to the debt, which shows what is left.
+                await payDebt(debt.id, input);
+                await navigate(`/deudas/${debt.id}`);
                 return;
             }
             if (transaction) await update(transaction.id, input);
@@ -286,6 +440,15 @@ function TransactionForm({
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo guardar");
         }
+    }
+
+    /**
+     * Whether a line can be shared with other people: an expense leaving the
+     * account that is not itself paying a debt (RF4, RF9).
+     */
+    function shareable(index: number): boolean {
+        const kind = types.find((type) => type.id === items[index]?.typeId)?.kind;
+        return !debt && direction === "OUT" && kind === "EXPENSE";
     }
 
     // What the breakdown adds up to, as typed so far.
@@ -415,6 +578,15 @@ function TransactionForm({
                                         </Field>
                                     </div>
                                 </div>
+                                {shareable(index) && (
+                                    <SharesFieldset
+                                        index={index}
+                                        control={control}
+                                        errors={errors}
+                                        contacts={contacts}
+                                        currency={currency}
+                                    />
+                                )}
                                 {fields.length > 1 && (
                                     <Button
                                         type="button"
@@ -482,6 +654,15 @@ function TransactionForm({
                                 />
                             </Field>
                         </div>
+                        {shareable(0) && (
+                            <SharesFieldset
+                                index={0}
+                                control={control}
+                                errors={errors}
+                                contacts={contacts}
+                                currency={currency}
+                            />
+                        )}
                         <Button
                             type="button"
                             variant="ghost"
@@ -518,9 +699,11 @@ function TransactionForm({
                         ? "Guardando…"
                         : transaction
                           ? "Guardar cambios"
-                          : payable
+                          : payable || debt?.direction === "PAYABLE"
                             ? "Registrar pago"
-                            : "Registrar transacción"}
+                            : debt
+                              ? "Registrar cobro"
+                              : "Registrar transacción"}
                 </Button>
             </form>
         </Card>
@@ -581,6 +764,160 @@ function TypeSelect({
 }
 
 /**
+ * Who else a line is partly for (RF4), as a fixed amount or a percentage of
+ * it, and what that leaves as the user's own part. Each part becomes a debt
+ * owed to the user, which only the user's part counts in the budget. People
+ * are the active ones, plus any deleted one the line already shared with.
+ */
+function SharesFieldset({
+    index,
+    control,
+    errors,
+    contacts,
+    currency,
+}: {
+    index: number;
+    control: Control<TransactionFormValues, unknown, TransactionValues>;
+    errors: FieldErrors<TransactionFormValues>;
+    contacts: Contact[];
+    currency: string;
+}): JSX.Element {
+    const name = `items.${String(index)}.shares` as `items.${number}.shares`;
+    const { fields, append, remove } = useFieldArray({ control, name });
+    const [amount, rows] = useWatch({
+        control,
+        name: [`items.${String(index)}.amount` as `items.${number}.amount`, name],
+    });
+    const options = contacts.filter(
+        (contact) => !contact.deletedAt || rows.some((row) => row.contactId === contact.id),
+    );
+
+    // The user's own part, once everything typed reads as a value.
+    const line = parseAmount(amount, currency);
+    const parts = rows.map((row) =>
+        row.mode === "PERCENT" ? parsePercent(row.value) : parseAmount(row.value, currency),
+    );
+    const own =
+        "value" in line && parts.every((part) => "value" in part)
+            ? line.value -
+              rows.reduce((sum, row, position) => {
+                  const part = parts[position];
+                  const value = "value" in part ? part.value : 0;
+                  return sum + (row.mode === "PERCENT" ? (line.value * value) / 100 : value);
+              }, 0)
+            : null;
+
+    /**
+     * The form path of one field of one part.
+     */
+    function shareField(
+        position: number,
+        field: "contactId" | "mode" | "value",
+    ): `items.${number}.shares.${number}.${typeof field}` {
+        return `${name}.${String(position)}.${field}` as `items.${number}.shares.${number}.${typeof field}`;
+    }
+
+    return (
+        <fieldset className="space-y-3">
+            <legend className="mb-1.5 text-sm font-medium text-slate-700">Adjudicar</legend>
+            {fields.map((field, position) => (
+                <div
+                    key={field.id}
+                    role="group"
+                    aria-label={`Parte ${String(position + 1)}`}
+                    className="grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-3"
+                >
+                    <Field
+                        label="Persona"
+                        error={errors.items?.[index]?.shares?.[position]?.contactId?.message}
+                    >
+                        <Select {...control.register(shareField(position, "contactId"))}>
+                            <option value="">Elige una persona</option>
+                            {options.map((contact) => (
+                                <option key={contact.id} value={contact.id}>
+                                    {contact.name}
+                                    {contact.deletedAt ? " (eliminada)" : ""}
+                                </option>
+                            ))}
+                        </Select>
+                    </Field>
+                    <Field label="Cómo">
+                        <Select {...control.register(shareField(position, "mode"))}>
+                            <option value="FIXED">Monto fijo</option>
+                            <option value="PERCENT">Porcentaje</option>
+                        </Select>
+                    </Field>
+                    <Field
+                        label={
+                            rows[position]?.mode === "PERCENT"
+                                ? "Porcentaje"
+                                : `Monto (${currency})`
+                        }
+                        error={errors.items?.[index]?.shares?.[position]?.value?.message}
+                    >
+                        {rows[position]?.mode === "PERCENT" ? (
+                            <Input
+                                {...control.register(shareField(position, "value"))}
+                                inputMode="decimal"
+                                autoComplete="off"
+                            />
+                        ) : (
+                            <AmountInput
+                                {...control.register(shareField(position, "value"))}
+                                currency={currency}
+                            />
+                        )}
+                    </Field>
+                    <div className="sm:col-span-3">
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => {
+                                remove(position);
+                            }}
+                        >
+                            Quitar
+                        </Button>
+                    </div>
+                </div>
+            ))}
+            {errors.items?.[index]?.shares?.message && (
+                <p className="text-sm text-red-700">{errors.items[index].shares.message}</p>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                {options.some((contact) => !contact.deletedAt) ? (
+                    <Button
+                        type="button"
+                        variant="secondary"
+                        onClick={() => {
+                            append({ id: "", contactId: "", mode: "FIXED", value: "" });
+                        }}
+                    >
+                        Adjudicar a alguien
+                    </Button>
+                ) : (
+                    <p className="text-sm text-slate-600">
+                        Para adjudicar parte de un gasto, agrega primero a alguien a{" "}
+                        <Link to="/personas" className="font-medium underline underline-offset-2">
+                            tus personas
+                        </Link>
+                        .
+                    </p>
+                )}
+                {fields.length > 0 && own !== null && (
+                    <p className="text-sm text-slate-600">
+                        Tu parte{" "}
+                        <strong className="text-slate-900 tabular-nums">
+                            {formatMoney(own, currency)}
+                        </strong>
+                    </p>
+                )}
+            </div>
+        </fieldset>
+    );
+}
+
+/**
  * The form path of one field of one line, typed as React Hook Form expects it.
  */
 function itemField<F extends keyof TransactionFormValues["items"][number]>(
@@ -595,22 +932,59 @@ function itemField<F extends keyof TransactionFormValues["items"][number]>(
  * the usual case when splitting a purchase.
  */
 function blankItem(typeId: string): TransactionFormValues["items"][number] {
-    return { id: "", name: "", typeId, quantity: "1", amount: "" };
+    return { id: "", name: "", typeId, quantity: "1", amount: "", shares: [] };
+}
+
+/**
+ * A rate as the form writes it: decimal comma, no grouping, up to six
+ * decimals.
+ */
+function formatRate(rate: number): string {
+    return new Intl.NumberFormat("es-CL", {
+        maximumFractionDigits: 6,
+        useGrouping: false,
+    }).format(rate);
 }
 
 /**
  * The form's starting text: the transaction as stored, what an occurrence
- * being paid projected, or a blank one for today on the first active account.
- * A breakdown shows as such when there is more than one line, or when its only
- * line differs from the transaction.
+ * being paid projected with its splits, what is left of a debt being paid, or
+ * a blank one for today on the first active account. A breakdown shows as
+ * such when there is more than one line, or when its only line differs from
+ * the transaction.
  */
 function toFormValues(
     transaction: TransactionWithItems | undefined,
     payable: Payable | undefined,
+    debt: Debt | undefined,
     accounts: Account[],
     types: TransactionType[],
+    debts: Debt[],
     user: User,
 ): TransactionFormValues {
+    if (debt && !transaction) {
+        // Out of the account for a debt the user owes, into it for one owed
+        // to them, in the debt's category and for what is left.
+        const account = accounts.find((candidate) => !candidate.deletedAt);
+        return {
+            name: debt.name,
+            day: dayToText(timestampToDay(new Date().toISOString(), user.timezone)),
+            accountId: account?.id ?? "",
+            currency: debt.currency,
+            baseCurrency: user.baseCurrency,
+            exchangeRate: debt.currency === user.baseCurrency ? "" : formatRate(debt.exchangeRate),
+            direction: debt.direction === "PAYABLE" ? "OUT" : "IN",
+            split: false,
+            items: [
+                {
+                    ...blankItem(debt.typeId),
+                    name: debt.name,
+                    amount: amountToText(remaining(debt), debt.currency),
+                },
+            ],
+        };
+    }
+
     if (payable) {
         // On its account while it is active, signed by its category's kind.
         const { occurrence, recurring } = payable;
@@ -626,13 +1000,7 @@ function toFormValues(
             accountId: account?.id ?? "",
             currency,
             baseCurrency: user.baseCurrency,
-            exchangeRate:
-                currency === user.baseCurrency
-                    ? ""
-                    : new Intl.NumberFormat("es-CL", {
-                          maximumFractionDigits: 6,
-                          useGrouping: false,
-                      }).format(occurrence.exchangeRate),
+            exchangeRate: currency === user.baseCurrency ? "" : formatRate(occurrence.exchangeRate),
             direction: kind === "INCOME" ? "IN" : "OUT",
             split: false,
             items: [
@@ -642,6 +1010,31 @@ function toFormValues(
                     typeId: recurring.typeId,
                     quantity: "1",
                     amount: amountToText(occurrence.amount, currency),
+                    // The splits as agreed, a fixed part already scaled to
+                    // the occurrence when they ask for more (decision 49),
+                    // and a percentage left as one, so it follows what is
+                    // actually paid.
+                    shares:
+                        kind === "EXPENSE"
+                            ? occurrenceShares(occurrence, payable.splits).map((share) => {
+                                  const split = payable.splits.find(
+                                      (candidate) => candidate.contactId === share.contactId,
+                                  );
+                                  return split?.mode === "PERCENT"
+                                      ? {
+                                            id: "",
+                                            contactId: share.contactId,
+                                            mode: "PERCENT" as const,
+                                            value: String(split.value).replace(".", ","),
+                                        }
+                                      : {
+                                            id: "",
+                                            contactId: share.contactId,
+                                            mode: "FIXED" as const,
+                                            value: amountToText(share.amount, currency),
+                                        };
+                              })
+                            : [],
                 },
             ],
         };
@@ -671,13 +1064,7 @@ function toFormValues(
         accountId: transaction.accountId ?? "",
         currency: first.currency,
         baseCurrency: user.baseCurrency,
-        exchangeRate:
-            first.currency === user.baseCurrency
-                ? ""
-                : new Intl.NumberFormat("es-CL", {
-                      maximumFractionDigits: 6,
-                      useGrouping: false,
-                  }).format(first.exchangeRate),
+        exchangeRate: first.currency === user.baseCurrency ? "" : formatRate(first.exchangeRate),
         direction: total > 0 ? "IN" : "OUT",
         split: hasBreakdown(transaction),
         items: transaction.items.map((item) => ({
@@ -686,15 +1073,31 @@ function toFormValues(
             typeId: item.typeId,
             quantity: String(item.quantity),
             amount: amountToText(Math.abs(item.amount), item.currency),
+            // Each part as the amount it became.
+            shares: debts
+                .filter((candidate) => candidate.originId === item.id && !candidate.deletedAt)
+                .map((candidate) => ({
+                    id: candidate.id,
+                    contactId: candidate.contactId ?? "",
+                    mode: "FIXED" as const,
+                    value: amountToText(candidate.amount, candidate.currency),
+                })),
         })),
     };
 }
 
 /**
  * Deletion, behind a confirmation: unlike accounts and categories, a deleted
- * transaction cannot be restored.
+ * transaction cannot be restored. The debts adjudicated from its items go
+ * with it, and the confirmation says how many.
  */
-function DeleteTransaction({ transaction }: { transaction: TransactionWithItems }): JSX.Element {
+function DeleteTransaction({
+    transaction,
+    shared,
+}: {
+    transaction: TransactionWithItems;
+    shared: number;
+}): JSX.Element {
     const navigate = useNavigate();
     const remove = useTransactions((s) => s.remove);
     const [confirming, setConfirming] = useState(false);
@@ -721,7 +1124,10 @@ function DeleteTransaction({ transaction }: { transaction: TransactionWithItems 
             {confirming ? (
                 <div className="space-y-3">
                     <p className="text-sm text-slate-700">
-                        ¿Eliminar <strong>{transaction.name}</strong>? No se puede deshacer.
+                        ¿Eliminar <strong>{transaction.name}</strong>?
+                        {shared > 0 &&
+                            ` Se ${shared === 1 ? "elimina la deuda adjudicada" : `eliminan las ${String(shared)} deudas adjudicadas`} desde ella, aunque sus cobros se conservan.`}{" "}
+                        No se puede deshacer.
                     </p>
                     <div className="flex gap-2">
                         <Button onClick={() => void confirm()}>Eliminar</Button>

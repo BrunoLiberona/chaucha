@@ -3,6 +3,7 @@ import { derivedId, newId, now } from "../lib/id";
 import { DEFAULT_TYPES } from "../lib/transactionTypes";
 import type { TransactionType } from "../types";
 import { hasOwnBudget, moveBudgets, purgeBudgets } from "./budgets";
+import { countDebtsOfTypes, retypeDebts } from "./debts";
 import { countRecurringOfTypes, countSharedRecurringOfTypes, retypeRecurring } from "./recurring";
 import { countTransactionsOfTypes, hasOwnItems, retypeItems } from "./transactions";
 
@@ -112,6 +113,7 @@ export async function createType(
             db.transactions,
             db.transactionItems,
             db.recurringTransactions,
+            db.debts,
         ],
         async () => {
             const handover = await checkParent(type, null);
@@ -174,15 +176,16 @@ async function checkParent(
 }
 
 /**
- * Hands a leaf's budget, items and recurrences over to its first child
- * (decisions 27 and 31): the leaf becomes a parent, whose figures are the sum
- * of its children's, and anything left on it would count in no leaf. Runs
- * inside the caller's transaction.
+ * Hands a leaf's budget, items, recurrences and debts over to its first
+ * child (decisions 27 and 31): the leaf becomes a parent, whose figures are
+ * the sum of its children's, and anything left on it would count in no leaf.
+ * Runs inside the caller's transaction.
  */
 async function handOver(parentId: string, childId: string, timestamp: string): Promise<void> {
     await moveBudgets(parentId, childId);
     await retypeItems(parentId, childId, timestamp);
     await retypeRecurring(parentId, childId, timestamp);
+    await retypeDebts(parentId, childId, timestamp);
 }
 
 /**
@@ -201,8 +204,8 @@ async function activeChildren(typeId: string): Promise<TransactionType[]> {
  * Changing the kind also changes it on the children, and reclassifies every
  * past transaction of the type: the interface warns about that before saving.
  * A type with recurrences cannot become a transfer, which does not repeat
- * (decision 43), and one with shared recurrences cannot stop being an
- * expense, the only kind that is shared.
+ * (decision 43), and one with shared recurrences or with debts cannot stop
+ * being an expense, the only kind that is shared or owed.
  */
 export async function updateType(
     id: string,
@@ -216,6 +219,7 @@ export async function updateType(
         db.transactionItems,
         db.recurringTransactions,
         db.recurringSplits,
+        db.debts,
     ];
     return db.transaction("rw", tables, async () => {
         const current = await requireType(id);
@@ -256,6 +260,13 @@ export async function updateType(
             if (current.kind === "EXPENSE" && (await countSharedRecurringOfTypes(family)) > 0) {
                 throw new Error(
                     `${current.name} tiene recurrencias repartidas con otras personas. Quita el reparto antes de que deje de ser un gasto.`,
+                );
+            }
+
+            // Only expenses are owed.
+            if (current.kind === "EXPENSE" && (await countDebtsOfTypes(family)) > 0) {
+                throw new Error(
+                    `${current.name} tiene deudas. Cámbiales la categoría antes de que deje de ser un gasto.`,
                 );
             }
 
@@ -352,15 +363,14 @@ export async function restoreType(id: string): Promise<TransactionType> {
 }
 
 /**
- * What purging a deleted type will reassign, and where to. Debts arrive with
- * RF9; until then there are none to count.
+ * What purging a deleted type will reassign, and where to.
  */
 export async function purgePreview(id: string): Promise<PurgePreview> {
     const type = await requireType(id);
     return {
         wildcard: await wildcardFor(type),
         transactions: await countTransactionsOfTypes([id]),
-        debts: 0,
+        debts: await countDebtsOfTypes([id]),
         recurring: await countRecurringOfTypes([id]),
     };
 }
@@ -379,7 +389,7 @@ async function wildcardFor(type: TransactionType): Promise<TransactionType> {
 /**
  * Physical deletion of a type already deleted logically. Its budgets are
  * deleted with it, and its items go to the wildcard of its kind (decision 13).
- * So do its recurrences; debts join with RF9.
+ * So do its recurrences and its debts.
  *
  * Requiring the logical deletion first is what makes it a two-step decision,
  * since this one cannot be undone.
@@ -392,6 +402,7 @@ export async function purgeType(id: string): Promise<void> {
         db.transactions,
         db.transactionItems,
         db.recurringTransactions,
+        db.debts,
     ];
     await db.transaction("rw", tables, async () => {
         const current = await requireType(id);
@@ -405,6 +416,7 @@ export async function purgeType(id: string): Promise<void> {
         const wildcard = await wildcardFor(current);
         await retypeItems(id, wildcard.id, timestamp);
         await retypeRecurring(id, wildcard.id, timestamp);
+        await retypeDebts(id, wildcard.id, timestamp);
         await purgeBudgets(id);
         await db.transactionTypes.delete(id);
     });

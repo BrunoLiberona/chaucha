@@ -3,17 +3,19 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Alert, Button, Card, Field, Input } from "../components/form";
 import { dayToText } from "../lib/dates";
+import { DEBT_DIRECTION_LABELS, remaining } from "../lib/debts";
 import { formatMoney } from "../lib/money";
 import { projectedShares } from "../lib/recurrence";
 import { useContacts } from "../stores/contacts";
+import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
-import type { Contact } from "../types";
+import type { Contact, Debt } from "../types";
 
 /**
- * RF8: one person of the circle (`/personas/:id`). Their name, what the
- * recurrences shared with them will owe them occurrence by occurrence (RF7),
- * and deleting them.
+ * RF8: one person of the circle (`/personas/:id`). Their name, the debts with
+ * them still open (RF9), what the recurrences shared with them will owe them
+ * occurrence by occurrence (RF7), and deleting them.
  */
 export default function ContactEditor(): JSX.Element | null {
     const { id } = useParams();
@@ -26,15 +28,19 @@ export default function ContactEditor(): JSX.Element | null {
     const occurrences = useRecurring((s) => s.occurrences);
     const splits = useRecurring((s) => s.splits);
     const loadRecurring = useRecurring((s) => s.load);
+    const debtsStatus = useDebts((s) => s.status);
+    const debts = useDebts((s) => s.debts);
+    const loadDebts = useDebts((s) => s.load);
 
     useEffect(() => {
         void load();
         void loadRecurring();
-    }, [load, loadRecurring]);
+        void loadDebts();
+    }, [load, loadRecurring, loadDebts]);
 
     if (!user) return null;
 
-    const ready = status === "ready" && recurringStatus === "ready";
+    const ready = status === "ready" && recurringStatus === "ready" && debtsStatus === "ready";
     const contact = contacts.find((candidate) => candidate.id === id && !candidate.deletedAt);
     const projected = contact ? projectedShares(contact.id, recurring, occurrences, splits) : [];
     const total = projected.reduce((sum, { share }) => sum + share.baseAmount, 0);
@@ -74,6 +80,17 @@ export default function ContactEditor(): JSX.Element | null {
                     <>
                         {/* Keyed so that moving between people starts a fresh form. */}
                         <RenameContact key={contact.id} contact={contact} />
+
+                        <ContactDebts
+                            contact={contact}
+                            debts={debts.filter(
+                                (debt) =>
+                                    debt.contactId === contact.id &&
+                                    !debt.deletedAt &&
+                                    (debt.status === "OPEN" || debt.status === "PARTIALLY_PAID"),
+                            )}
+                            baseCurrency={user.baseCurrency}
+                        />
 
                         <Card
                             title="Te deberá por recurrencias"
@@ -120,6 +137,78 @@ export default function ContactEditor(): JSX.Element | null {
                 )}
             </div>
         </div>
+    );
+}
+
+/**
+ * The debts with the person still open, and the balance they leave in the
+ * base currency: what they owe the user minus what the user owes them.
+ */
+function ContactDebts({
+    contact,
+    debts,
+    baseCurrency,
+}: {
+    contact: Contact;
+    debts: Debt[];
+    baseCurrency: string;
+}): JSX.Element {
+    const balance = debts.reduce(
+        (sum, debt) =>
+            sum + (debt.direction === "RECEIVABLE" ? 1 : -1) * remaining(debt) * debt.exchangeRate,
+        0,
+    );
+
+    return (
+        <Card title="Deudas">
+            {debts.length === 0 ? (
+                <p className="text-sm text-slate-600">No tienen deudas pendientes.</p>
+            ) : (
+                <>
+                    <ul
+                        aria-label="Deudas pendientes"
+                        className="divide-y divide-slate-100 text-sm"
+                    >
+                        {debts.map((debt) => (
+                            <li key={debt.id}>
+                                <Link
+                                    to={`/deudas/${debt.id}`}
+                                    className="flex justify-between gap-3 py-2 text-slate-700 hover:text-slate-900"
+                                >
+                                    <span>
+                                        {DEBT_DIRECTION_LABELS[debt.direction]} · {debt.name}
+                                        {debt.dueDate && ` · vence ${dayToText(debt.dueDate)}`}
+                                    </span>
+                                    <span className="shrink-0 text-slate-900 tabular-nums">
+                                        {formatMoney(remaining(debt), debt.currency)}
+                                    </span>
+                                </Link>
+                            </li>
+                        ))}
+                    </ul>
+                    <p className="mt-3 border-t border-slate-100 pt-3 text-sm text-slate-600">
+                        {balance >= 0 ? "Te debe" : "Le debes"}{" "}
+                        <strong className="text-slate-900 tabular-nums">
+                            {formatMoney(Math.abs(balance), baseCurrency)}
+                        </strong>
+                    </p>
+                </>
+            )}
+            <div className="mt-3 flex flex-wrap gap-3 text-sm">
+                <Link
+                    to={`/deudas/nueva?persona=${contact.id}`}
+                    className="font-medium text-slate-900 underline underline-offset-2"
+                >
+                    Nueva deuda
+                </Link>
+                <Link
+                    to={`/deudas?persona=${contact.id}&estado=todas`}
+                    className="text-slate-600 underline underline-offset-2 hover:text-slate-900"
+                >
+                    Ver todas sus deudas
+                </Link>
+            </div>
+        </Card>
     );
 }
 
