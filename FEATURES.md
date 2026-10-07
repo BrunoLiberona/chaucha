@@ -81,7 +81,8 @@ Tres notas sobre el orden:
     - [x] **Purgado de traspasos** (2026-10-02, con RF5): purgar una cuenta pone en null su lado del `Transfer` y deja las dos patas, la suya sin cuenta. En Postgres lo hacen las claves compuestas con `on delete set null (from_account_id)` y `(to_account_id)`. Lo cubren `transfers.test.ts`, `rls_transfers.test.sql` y el último caso de `e2e/rf5-local.spec.ts`.
     - [ ] **Facturación:** los días de facturación y de pago se guardan, pero revisar montos por período y pagarla requieren `CreditStatement`. El traspaso con que se paga ya existe desde RF5.
     - [x] **Seguir contando en el presupuesto** (2026-10-03, con RF6): las cifras del mes no miran la cuenta, así que las transacciones de una cuenta eliminada o purgada siguen sumando en su mes. Lo cubre `budget.test.ts`.
-    - [ ] **Efectos de eliminar en otras entidades:** borrar facturaciones (RF4) y pausar recurrencias y ahorros (RF7, RF10) se prueban al implementar esas entidades.
+    - [x] **Pausar recurrencias al eliminar** (2026-10-06, con RF7): eliminar la cuenta pausa sus recurrencias y quita sus instancias pendientes desde hoy, y reanudarlas exige una cuenta activa; purgarla además las deja sin cuenta. En Postgres, la clave compuesta pone la cuenta en null y un trigger pausa la recurrencia. Lo cubren `recurring.test.ts`, `rls_recurring.test.sql` y el segundo caso de `e2e/rf7-local.spec.ts`.
+    - [ ] **Otros efectos de eliminar:** borrar facturaciones (RF4) y pausar ahorros (RF10) se prueban al implementar esas entidades.
     - [ ] **Sincronización:** las cuentas viven solo en el dispositivo hasta RF12. La tabla y su RLS ya existen en Supabase, pero nada las sube todavía. Una prueba manual con sesión iniciada encontró que las cuentas desaparecían al recargar: cada recarga vuelve a adoptar la sesión, y eso vaciaba la réplica aunque el usuario fuera el mismo. Corregido: solo se vacía si la sesión es de otro usuario, y lo cubre `sync.test.ts`. Las pruebas manuales con cuenta quedan para después de RF12.
 
 ## RF3: Gestionar Tipos de Transacción
@@ -113,7 +114,8 @@ Tres notas sobre el orden:
     - [x] **Políticas RLS** (2026-09-28): `supabase/tests/rls_transaction_types.test.sql` (pgTAP) pasa 23 de 23 contra el stack local, con `0004_transaction_types.sql` aplicada. Comprueba que nadie pueda crear tipos a nombre de otro, colgar un tipo de uno ajeno, poner presupuesto a un tipo ajeno ni mover uno propio a él, ver, editar o purgar lo de otro; que haya un solo comodín por naturaleza y no se pueda eliminar; y que purgar un padre deje a su hija como raíz con su presupuesto, y purgar un tipo se lleve el suyo. Se comprobó que una clave de padre no compuesta hace fallar 2 pruebas.
     - [x] **Políticas RLS contra el proyecto real** (2026-09-28): con `0004_transaction_types.sql` aplicada, `supabase test db --linked` pasa 23 de 23 en `rls_transaction_types`, 16 de 16 en `rls_accounts` y 12 de 12 en `rls_users`.
     - [x] **Reasignación de transacciones al purgar** (2026-09-29, con RF4): purgar pasa los ítems del tipo al comodín de su naturaleza, también los borrados, y el aviso cuenta las transacciones vivas. En navegador, purgar Mascotas avisa "1 transacción" y la deja en Otros. En Postgres, la clave del tipo impide purgar un tipo con ítems sin reasignarlos antes.
-    - [ ] **Reasignación de deudas y recurrencias:** sus conteos son 0 hasta RF9 y RF7, que agregan cada uno su tabla a `purgePreview` y a `purgeType`.
+    - [x] **Reasignación de recurrencias** (2026-10-06, con RF7): purgar un tipo pasa sus recurrencias, también las eliminadas, al comodín de su naturaleza, y el aviso las cuenta. Cuando una hoja recibe su primera subcategoría, sus recurrencias pasan a ella como sus ítems, y un tipo con recurrencias no puede pasar a ser traspaso. En Postgres, la clave del tipo impide purgarlo sin reasignar antes sus recurrencias. Lo cubren `recurring.test.ts` y `rls_recurring.test.sql`.
+    - [ ] **Reasignación de deudas:** su conteo es 0 hasta RF9, que agrega su tabla a `purgePreview` y a `purgeType`.
     - [x] **Clasificación histórica al eliminar** (2026-09-29, con RF4): la lista de movimientos sigue mostrando el tipo eliminado, marcado "(eliminada)", y el editor lo conserva en la transacción que ya lo tenía.
     - [x] **Meses cerrados al eliminar** (2026-10-03, con RF6): un tipo eliminado conserva su presupuesto hasta el mes en que se eliminó y sus gastos siguen en su mes (decisión 37). Lo cubre `budget.test.ts`.
     - [x] **Aviso de reclasificación con conteo** (2026-09-29, con RF4): el aviso dice cuántas transacciones del tipo y de sus subcategorías cambian de naturaleza.
@@ -187,7 +189,7 @@ Tres notas sobre el orden:
     - [x] Al sumar el presupuesto general y los gastos por categoría, contabilizar únicamente los tipos hoja para no duplicar los montos de los tipos padre.
     - [x] Advertir cuando un tipo supere su presupuesto, considerando gastado más comprometido.
     - [ ] Mostrar el resumen de ahorros, visualizando cuanto componen del presupuesto restante del mes. Los ahorros se contabilizan a nivel de mes y no consumen el presupuesto de ninguna categoría en particular.
-    - [ ] Mostrar el ingreso esperado del mes, combinando las recurrencias de tipo Ingreso aún pendientes con los ingresos ya registrados.
+    - [x] Mostrar el ingreso esperado del mes, combinando las recurrencias de tipo Ingreso aún pendientes con los ingresos ya registrados.
     - [x] Mostrar cuánto queda del ingreso esperado del mes tras descontar lo gastado y lo comprometido.
     - [ ] Mostrar atajos para analizar gastos en períodos en específico en tarjetas de crédito, pudiendo comparar con una cuenta en específico para ver si lo abonado en la cuenta calza con lo gastado en la tarjeta (para abonar lo gastado en una cuota progresivamente en otra cuenta).
     - [x] El filtro por cuenta debe contemplar las transacciones de cuentas eliminadas y las que quedaron sin cuenta tras un purgado, de modo que no desaparezcan de los listados.
@@ -198,9 +200,10 @@ Tres notas sobre el orden:
 
     - [x] **Suite automatizada** (2026-10-03): 35 pruebas nuevas de Vitest (536 en total), sobre las cifras del mes, los filtros y su paso por la URL, el selector de mes, el resumen, la lista filtrada y la vuelta al mes de la transacción al guardar. Se comprobó que las reglas clave hacen fallar su prueba si se rompen: dejar fuera las patas de traspaso, el mes en la zona del usuario, el presupuesto de un tipo eliminado solo hasta su mes, el gasto sin presupuesto como excedido, los totales sobre cada tipo una vez, las subcategorías dentro del filtro de su padre, "Sin cuenta" en el filtro de cuenta, el monto sin signo, el nombre sin tildes y las dos patas de un traspaso cuando pasa una.
     - [x] **Camino local en navegador** (2026-10-03): 2 casos de Playwright en `e2e/rf6-local.spec.ts`. Un presupuesto de Mascotas excedido por un gasto, una categoría sin presupuesto marcada como excedida y un sueldo fuera de las categorías, con los totales del mes, el disponible negativo y lo que queda del ingreso, y el paso del resumen a los movimientos de la categoría; y la lista que vuelve al mes de una compra pasada, cambia de mes, y filtra por nombre sin tildes y por monto, con los filtros intactos tras recargar. Consola sin errores ni advertencias. Los 24 casos de RF1 a RF5 siguen pasando: al de bienvenida de RF1 la moneda y la zona se le comprueban ahora en Ajustes, porque el resumen ya no las muestra, y los de RF4 y RF5 esperan volver a `/movimientos?mes=`.
-    - [ ] **Comprometido y parte propia:** las fórmulas ya dejan su lugar, pero valen 0 hasta que existan las deudas en contra (RF9) y las instancias recurrentes (RF7). Lo adjudicado y su detalle por tipo llegan con RF9, que además saca de `gastado` los pagos de deudas a favor.
+    - [x] **Comprometido por instancias recurrentes** (2026-10-06, con RF7): las instancias pendientes de una recurrencia de gasto cuentan como comprometido de su categoría en el mes de su fecha, y una categoría que solo tiene comprometido aparece en el resumen. Las pagadas cuentan por su transacción y las omitidas no cuentan. El comprometido de cada categoría lleva a sus instancias pendientes del mes. Lo cubren `budget.test.ts`, `Dashboard.test.tsx` y el primer caso de `e2e/rf7-local.spec.ts`.
+    - [ ] **Comprometido por deudas y parte propia:** las deudas en contra (RF9) todavía no existen, y el reparto de las recurrencias vale 0 hasta RF8 y RF9. Lo adjudicado y su detalle por tipo llegan con RF9, que además saca de `gastado` los pagos de deudas a favor.
     - [ ] **Ahorros del mes:** llegan con RF10.
-    - [ ] **Ingreso esperado:** hoy es solo el ingreso registrado. Las recurrencias de ingreso pendientes llegan con RF7.
+    - [x] **Ingreso esperado** (2026-10-06, con RF7): suma lo recibido y lo que esperan las instancias pendientes de recurrencias de ingreso del mes, y "Queda del ingreso" se calcula sobre él. Lo cubren `budget.test.ts`, `Dashboard.test.tsx` y el primer caso de `e2e/rf7-local.spec.ts`.
     - [ ] **Atajos de tarjeta de crédito:** requieren `CreditStatement`. Mientras tanto, el filtro por cuenta y rango de fechas permite revisarlo a mano.
 
 ## RF7: Gestionar Transacciones Recurrentes
@@ -209,23 +212,33 @@ Tres notas sobre el orden:
 
 - Criterios de Aceptación:
 
-    - [ ] Registro de transacción recurrente, con propiedades ya mencionadas.
-    - [ ] Editar una transacción recurrente ya creada.
-    - [ ] Eliminar una transacción recurrente, manteniendo las transacciones ya realizadas.
-    - [ ] Pausar y reanudar una transacción recurrente sin eliminarla, dejando de generar instancias mientras esté pausada.
-    - [ ] Ver las transacciones recurrentes pendientes y las futuras, con filtros de fecha, estado y otras propiedades.
-    - [ ] Las instancias futuras se proyectan hasta 12 meses hacia adelante, de modo que las recurrencias anuales sean visibles con anticipación.
-    - [ ] Cada instancia de una recurrencia tiene su propio estado: pendiente, pagada u omitida.
-    - [ ] Omitir una instancia puntual sin afectar las siguientes ni el conteo de repeticiones totales.
-    - [ ] Editar el monto o la fecha de una instancia puntual sin modificar la definición de la recurrencia.
-    - [ ] Marcar como pagada una instancia, añadiendo una transacción a la cual se le puedan editar sus propiedades, tal como se describe en RF4.
-    - [ ] Las instancias pendientes de un mes cuentan como monto comprometido contra el presupuesto de su tipo, según lo descrito en RF6.
-    - [ ] Las recurrencias de tipo Ingreso también proyectan instancias, y sus montos pendientes conforman el ingreso esperado del mes en vez de consumir presupuesto.
+    - [x] Registro de transacción recurrente, con propiedades ya mencionadas.
+    - [x] Editar una transacción recurrente ya creada.
+    - [x] Eliminar una transacción recurrente, manteniendo las transacciones ya realizadas.
+    - [x] Pausar y reanudar una transacción recurrente sin eliminarla, dejando de generar instancias mientras esté pausada.
+    - [x] Ver las transacciones recurrentes pendientes y las futuras, con filtros de fecha, estado y otras propiedades.
+    - [x] Las instancias futuras se proyectan hasta 12 meses hacia adelante, de modo que las recurrencias anuales sean visibles con anticipación.
+    - [x] Cada instancia de una recurrencia tiene su propio estado: pendiente, pagada u omitida.
+    - [x] Omitir una instancia puntual sin afectar las siguientes ni el conteo de repeticiones totales.
+    - [x] Editar el monto o la fecha de una instancia puntual sin modificar la definición de la recurrencia.
+    - [x] Marcar como pagada una instancia, añadiendo una transacción a la cual se le puedan editar sus propiedades, tal como se describe en RF4.
+    - [x] Las instancias pendientes de un mes cuentan como monto comprometido contra el presupuesto de su tipo, según lo descrito en RF6.
+    - [x] Las recurrencias de tipo Ingreso también proyectan instancias, y sus montos pendientes conforman el ingreso esperado del mes en vez de consumir presupuesto.
     - [ ] Definir un reparto por defecto de una recurrencia de tipo Gasto hacia personas del círculo, como monto fijo o como porcentaje del monto de cada instancia.
     - [ ] Al marcar una instancia como pagada, generar automáticamente una deuda a favor por cada reparto, heredando el tipo de la recurrencia y con fecha límite en la fecha de la instancia.
     - [ ] Las instancias pendientes de una recurrencia con reparto cuentan como comprometido solo por la parte no adjudicada.
     - [ ] Ver lo que las instancias futuras van a generar de deuda por persona, sin que esas deudas existan todavía como registros.
     - [ ] Editar o eliminar un reparto afecta solo a las instancias que se paguen desde entonces; las deudas ya generadas no se modifican.
+
+- Verificación:
+
+    - [x] **Suite automatizada** (2026-10-06): 92 pruebas nuevas de Vitest (628 en total), sobre el calendario, la migración de la réplica de la versión 6 a la 7, el repositorio con `fake-indexeddb`, el store, los esquemas de los dos formularios, los filtros de instancias y su paso por la URL, las cifras del mes, y las tres pantallas nuevas más el pago desde el editor de transacciones. Se comprobó que las reglas clave hacen fallar su prueba si se rompen: no pisar la fecha ni el monto de una instancia editada a mano al editar la recurrencia, omitir lo que pasó durante la pausa al reanudar, contar como comprometido solo lo pendiente, volver a dejar pendiente la instancia cuya transacción se borra, y conservar al pausar las instancias editadas a mano.
+    - [x] **Camino local en navegador** (2026-10-06): 2 casos de Playwright en `e2e/rf7-local.spec.ts`, con el reloj fijo. Un arriendo de 3 cuotas y un sueldo: la lista muestra la cuota atrasada y la próxima, el resumen muestra el comprometido, el ingreso esperado y lo que queda; pagar la cuota atrasada desde lo pendiente del mes, por otro monto, y omitir la siguiente sin mover la tercera, todo intacto tras recargar y con el pago contado como gastado. Y una recurrencia que se pausa al eliminar su cuenta, que no se reanuda sin otra y vuelve a proyectar con la nueva. Consola sin errores ni advertencias. Los 26 casos de RF1 a RF6 siguen pasando; al de RF6 se le cambió "Ingresos del mes" por "Ingreso esperado".
+    - [x] **Políticas RLS** (2026-10-06): `supabase/tests/rls_recurring.test.sql` (pgTAP) pasa 27 de 27 contra el stack local, con `0008_recurring.sql` aplicada, y las 6 suites 126 de 126. Comprueba que nadie pueda crear, ver, editar, omitir ni borrar recurrencias o instancias de otro, ni colgar una recurrencia de una cuenta o categoría ajena, ni una instancia de una recurrencia ajena, ni pagar con una transacción una instancia ajena; que una fecha del calendario tenga una sola instancia, que el monto sea positivo y que no termine por fecha y por repeticiones a la vez; que la instancia y su pago se escriban juntos; que purgar la cuenta deje la recurrencia sin cuenta y pausada; que un tipo no se purgue sin reasignar antes sus recurrencias, y que borrar una recurrencia del todo deje su pago como manual. Se comprobó que una clave de cuenta no compuesta y quitar el trigger de pausa hacen fallar 3 pruebas.
+    - [x] **Políticas RLS contra el proyecto real** (2026-10-06): con `0008_recurring.sql` aplicada, `supabase test db --linked` pasa 27 de 27 en `rls_recurring`, y las 6 suites 126 de 126.
+    - [ ] **Prueba manual:** pendiente, en modo local.
+    - [ ] **Reparto:** los cinco últimos criterios necesitan `Contact` (RF8) y `Debt` (RF9). Mientras tanto, `reparto(o)` vale 0 en el comprometido.
+    - [ ] **Sincronización:** las recurrencias e instancias viven solo en el dispositivo hasta RF12. Para entonces quedan pendientes tratar el choque del `UNIQUE (recurringTransactionId, scheduledDate)` como resultado esperado (`ON CONFLICT DO NOTHING`), y que `PAID` le gane a `SKIPPED` y a `PENDING`.
 
 ## RF8: Gestionar Personas
 
@@ -314,6 +327,8 @@ Tres notas sobre el orden:
     - [ ] **Presupuestos y totales en moneda base:** no hay presupuestos ni totales consolidados hasta RF3 y RF6.
     - [x] **Transacciones en la moneda de una cuenta extranjera** (2026-09-29, con RF4): en una cuenta cuya moneda no es la base, el formulario pide el tipo de cambio y el ítem guarda el monto base congelado a esa tasa; editar la tasa lo recalcula. Lo cubren `transactions.test.ts`, `TransactionEditor.test.tsx` y `rls_transactions.test.sql` (la columna generada de Postgres).
     - [ ] **Moneda distinta a la de la cuenta y tasa precargada:** hoy la moneda de la transacción es siempre la de su cuenta, y la tasa se escribe cada vez. Elegir otra moneda y precargar la última tasa usada quedan para RF11.
+    - [x] **Proyección de recurrencias en moneda extranjera** (2026-10-06, con RF7): sus instancias pendientes se proyectan con la última tasa ingresada para esa moneda, y se vuelven a proyectar cuando se ingresa una más nueva; las pagadas no cambian. Sin ninguna tasa conocida, la recurrencia pide una de referencia (decisión 44). Al pagar, la transacción precarga la tasa proyectada y vale la que quede escrita. Lo cubren `recurring.test.ts` y `RecurringEditor.test.tsx`.
+    - [ ] **Proyección de ahorros en moneda extranjera:** llega con RF10.
 
 ## RF12: Sincronizar Datos entre Dispositivos
 

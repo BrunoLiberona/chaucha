@@ -4,7 +4,9 @@ import { Link, useSearchParams } from "react-router-dom";
 import { MonthPicker } from "../components/monthPicker";
 import { monthFigures, type CategoryFigures } from "../lib/budget";
 import { formatMoney } from "../lib/money";
+import { addDays, addMonths } from "../lib/recurrence";
 import { currentYearMonth } from "../lib/transactionTypes";
+import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
@@ -12,9 +14,9 @@ import type { YearMonth } from "../types";
 
 /**
  * RF6: the month at a glance. Its budget against what was spent and is
- * committed, the income it had, and each expense category with its own
+ * committed, the income it expects, and each expense category with its own
  * figures, the ones over budget marked. A category opens its movements of
- * that month.
+ * that month, and what it has committed opens its pending occurrences (RF7).
  */
 export default function Dashboard(): JSX.Element | null {
     const user = useSession((s) => s.user);
@@ -27,22 +29,37 @@ export default function Dashboard(): JSX.Element | null {
     const rules = useTransactionTypes((s) => s.rules);
     const monthBudgets = useTransactionTypes((s) => s.monthBudgets);
     const loadTypes = useTransactionTypes((s) => s.load);
+    const recurringStatus = useRecurring((s) => s.status);
+    const recurring = useRecurring((s) => s.recurring);
+    const occurrences = useRecurring((s) => s.occurrences);
+    const loadRecurring = useRecurring((s) => s.load);
     const [searchParams, setSearchParams] = useSearchParams();
 
     useEffect(() => {
         void loadTransactions();
         void loadTypes();
-    }, [loadTransactions, loadTypes]);
+        void loadRecurring();
+    }, [loadTransactions, loadTypes, loadRecurring]);
 
     if (!user) return null;
 
-    const ready = transactionsStatus === "ready" && typesStatus === "ready";
+    const ready = [transactionsStatus, typesStatus, recurringStatus].every((s) => s === "ready");
     const asked = searchParams.get("mes");
     const month: YearMonth =
         asked !== null && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked)
             ? asked
             : currentYearMonth(user.timezone);
-    const figures = monthFigures(month, types, rules, monthBudgets, transactions, user.timezone);
+    const figures = monthFigures(
+        month,
+        types,
+        rules,
+        monthBudgets,
+        transactions,
+        { recurring, occurrences },
+        user.timezone,
+    );
+    // The month's pending occurrences, by their due dates.
+    const pendingOfMonth = `/recurrentes/instancias?desde=${month}-01&hasta=${addDays(addMonths(`${month}-01`, 1), -1)}`;
     // A shortfall reads "-$27.000": the Chilean format would put the minus
     // after the currency sign.
     const money = (amount: number): string =>
@@ -64,6 +81,7 @@ export default function Dashboard(): JSX.Element | null {
                         {(
                             [
                                 ["/movimientos", "Movimientos"],
+                                ["/recurrentes", "Recurrentes"],
                                 ["/cuentas", "Cuentas"],
                                 ["/categorias", "Categorías"],
                                 ["/ajustes", "Ajustes"],
@@ -117,7 +135,15 @@ export default function Dashboard(): JSX.Element | null {
                                 planned={figures.planned}
                             />
                             <dl className="grid grid-cols-2 gap-4 border-t border-slate-100 pt-4">
-                                <Figure label="Ingresos del mes" value={money(figures.income)} />
+                                <Figure
+                                    label="Ingreso esperado"
+                                    value={money(figures.expectedIncome)}
+                                    hint={
+                                        figures.pendingIncome > 0
+                                            ? `${money(figures.income)} recibido, ${money(figures.pendingIncome)} por recibir`
+                                            : undefined
+                                    }
+                                />
                                 <Figure
                                     label="Queda del ingreso"
                                     value={money(figures.incomeLeft)}
@@ -125,6 +151,14 @@ export default function Dashboard(): JSX.Element | null {
                                     alert={figures.incomeLeft < 0}
                                 />
                             </dl>
+                            {(figures.committed > 0 || figures.pendingIncome > 0) && (
+                                <Link
+                                    to={pendingOfMonth}
+                                    className="inline-block text-sm font-medium text-slate-600 underline underline-offset-2 hover:text-slate-900"
+                                >
+                                    Ver lo pendiente del mes
+                                </Link>
+                            )}
                         </section>
 
                         <section
@@ -155,6 +189,7 @@ export default function Dashboard(): JSX.Element | null {
                                             key={category.type.id}
                                             category={category}
                                             month={month}
+                                            pendingOfMonth={pendingOfMonth}
                                             money={money}
                                         />
                                     ))}
@@ -216,16 +251,20 @@ function Progress({ used, planned }: { used: number; planned: number }): JSX.Ele
 }
 
 /**
- * A category of the month, linking to its movements. A parent lists its
- * subcategories under it with their own figures.
+ * A category of the month, linking to its movements, and to its pending
+ * occurrences when it has something committed. A parent lists its
+ * subcategories under it with their own figures, what they committed added
+ * after what they spent.
  */
 function CategoryRow({
     category,
     month,
+    pendingOfMonth,
     money,
 }: {
     category: CategoryFigures;
     month: YearMonth;
+    pendingOfMonth: string;
     money: (amount: number) => string;
 }): JSX.Element {
     const { type, planned, spent, committed, over } = category;
@@ -255,6 +294,14 @@ function CategoryRow({
                     <p className="text-sm font-medium text-red-700">Excedida por {money(excess)}</p>
                 )}
             </Link>
+            {committed > 0 && (
+                <Link
+                    to={`${pendingOfMonth}&categoria=${type.id}`}
+                    className="mt-1 inline-block text-sm text-slate-600 underline underline-offset-2 hover:text-slate-900"
+                >
+                    {money(committed)} comprometido
+                </Link>
+            )}
             {category.children.length > 0 && (
                 <ul
                     aria-label={`Subcategorías de ${type.name}`}
@@ -276,6 +323,7 @@ function CategoryRow({
                                     }`}
                                 >
                                     {money(child.spent)}
+                                    {child.committed > 0 && ` + ${money(child.committed)}`}
                                     {child.planned === null
                                         ? " · sin presupuesto"
                                         : ` de ${money(child.planned)}`}

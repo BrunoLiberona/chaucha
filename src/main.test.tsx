@@ -45,11 +45,15 @@ describe("on startup", () => {
         );
 
         // Loading the module takes several ticks, so wait for the moment that
-        // matters instead of guessing how many.
+        // matters instead of guessing how many. It imports every screen, which
+        // under the whole suite's load can take longer than the default second.
         const starting = import("./main");
-        await vi.waitFor(() => {
-            expect(getSession).toHaveBeenCalled();
-        });
+        await vi.waitFor(
+            () => {
+                expect(getSession).toHaveBeenCalled();
+            },
+            { timeout: 5000 },
+        );
 
         expect(render).not.toHaveBeenCalled();
 

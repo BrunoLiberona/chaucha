@@ -3,6 +3,8 @@ import type {
     Account,
     Budget,
     BudgetRule,
+    RecurringTransaction,
+    ScheduledOccurrence,
     Transaction,
     TransactionItem,
     TransactionType,
@@ -27,6 +29,8 @@ class AppDatabase extends Dexie {
     transactions!: EntityTable<Transaction, "id">;
     transactionItems!: EntityTable<TransactionItem, "id">;
     transfers!: EntityTable<Transfer, "id">;
+    recurringTransactions!: EntityTable<RecurringTransaction, "id">;
+    scheduledOccurrences!: EntityTable<ScheduledOccurrence, "id">;
 
     constructor() {
         super("payments-app");
@@ -78,6 +82,15 @@ class AppDatabase extends Dexie {
         this.version(6).stores({
             transfers: "id, userId, fromAccountId, toAccountId, updatedAt",
             transactions: "id, userId, accountId, transferId, updatedAt",
+        });
+
+        // RF7. A recurrence's account and type are indexed for purging them,
+        // its occurrences by recurrence, and a transaction's
+        // `scheduledOccurrenceId` to find what paid an occurrence.
+        this.version(7).stores({
+            recurringTransactions: "id, userId, accountId, typeId, updatedAt",
+            scheduledOccurrences: "id, userId, recurringTransactionId, updatedAt",
+            transactions: "id, userId, accountId, transferId, scheduledOccurrenceId, updatedAt",
         });
     }
 }

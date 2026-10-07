@@ -6,10 +6,17 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import TransactionEditor from "./TransactionEditor";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
+import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
-import type { Account, TransactionType, User } from "../types";
+import type {
+    Account,
+    RecurringTransaction,
+    ScheduledOccurrence,
+    TransactionType,
+    User,
+} from "../types";
 
 /**
  * RF4 in the form: a simple transaction hides its single item, a breakdown
@@ -21,6 +28,7 @@ const initialTransactions = useTransactions.getState();
 const initialAccounts = useAccounts.getState();
 const initialTypes = useTransactionTypes.getState();
 const initialSession = useSession.getState();
+const initialRecurring = useRecurring.getState();
 
 const stamps = {
     createdAt: "2026-09-27T12:00:00.000Z",
@@ -138,6 +146,47 @@ const compra = aTransaction("compra", "Compra grande", [
 ]);
 const cafe = aTransaction("cafe", "Café", [["Café", "kiosco", 1, -2500]], { accountId: "closed" });
 
+// The rent, due on 5 October with one occurrence pending and one paid.
+const rent: RecurringTransaction = {
+    ...stamps,
+    id: "arriendo",
+    userId: "user-1",
+    accountId: "rut",
+    typeId: "casa-otros",
+    name: "Arriendo",
+    currency: "CLP",
+    amount: 450000,
+    recurrence: "MONTHLY",
+    startDate: "2026-09-05",
+    endDate: null,
+    totalRepetitions: null,
+    referenceRate: null,
+    status: "ACTIVE",
+};
+
+/**
+ * An occurrence of the rent, moved to another day if told so.
+ */
+function anOccurrence(
+    slot: string,
+    status: ScheduledOccurrence["status"],
+    date = slot,
+): ScheduledOccurrence {
+    return {
+        ...stamps,
+        id: `arriendo-${slot}`,
+        userId: "user-1",
+        recurringTransactionId: "arriendo",
+        scheduledDate: slot,
+        date,
+        amount: 450000,
+        exchangeRate: 1,
+        baseAmount: 450000,
+        status,
+        edited: date !== slot,
+    };
+}
+
 let actions: Record<string, Mock>;
 
 beforeEach(() => {
@@ -149,6 +198,7 @@ beforeEach(() => {
         create: vi.fn().mockResolvedValue(undefined),
         update: vi.fn().mockResolvedValue(undefined),
         remove: vi.fn().mockResolvedValue(undefined),
+        pay: vi.fn().mockResolvedValue(undefined),
     };
 
     useSession.setState(initialSession, true);
@@ -172,6 +222,17 @@ beforeEach(() => {
         types: [mercaderia, supermercado, feria, casa, casaOtros, sueldo, kiosco],
         load: vi.fn().mockResolvedValue(undefined),
     });
+    useRecurring.setState(initialRecurring, true);
+    useRecurring.setState({
+        status: "ready",
+        recurring: [rent],
+        occurrences: [
+            anOccurrence("2026-09-05", "PAID"),
+            anOccurrence("2026-10-05", "PENDING", "2026-10-03"),
+        ],
+        load: vi.fn().mockResolvedValue(undefined),
+        pay: actions.pay,
+    });
 });
 
 afterEach(() => {
@@ -186,6 +247,7 @@ function renderAt(path: string): void {
         <MemoryRouter initialEntries={[path]}>
             <Routes>
                 <Route path="/movimientos" element={<List />} />
+                <Route path="/recurrentes/instancias" element={<p>Lista de instancias</p>} />
                 <Route path="/movimientos/nueva" element={<TransactionEditor />} />
                 <Route path="/movimientos/:id" element={<TransactionEditor />} />
             </Routes>
@@ -468,5 +530,49 @@ describe("an existing transaction", () => {
         renderAt("/movimientos/nada");
 
         expect(screen.getByText(/no existe o fue eliminada/)).toBeInTheDocument();
+    });
+});
+
+describe("paying an occurrence", () => {
+    it("starts from what the occurrence projected, on its own day", () => {
+        renderAt("/movimientos/nueva?instancia=arriendo-2026-10-05");
+
+        expect(screen.getByRole("heading", { name: "Pagar instancia" })).toBeInTheDocument();
+        expect(screen.getByText(/Pago de la instancia del 05\/10\/2026/)).toBeInTheDocument();
+        expect(screen.getByLabelText("Nombre")).toHaveValue("Arriendo");
+        expect(screen.getByLabelText("Fecha")).toHaveValue("03/10/2026");
+        expect(screen.getByLabelText("Cuenta")).toHaveValue("rut");
+        expect(screen.getByLabelText("Categoría")).toHaveValue("casa-otros");
+        expect(screen.getByLabelText("Monto (CLP)")).toHaveValue("450.000");
+        expect(screen.getByRole("radio", { name: "Sale de la cuenta" })).toBeChecked();
+    });
+
+    it("pays it with what the user changed, and goes back to the occurrences", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva?instancia=arriendo-2026-10-05");
+
+        const amount = screen.getByLabelText("Monto (CLP)");
+        await events.clear(amount);
+        await events.type(amount, "452000");
+        await events.click(screen.getByRole("button", { name: "Registrar pago" }));
+
+        expect(actions.pay).toHaveBeenCalledWith(
+            "arriendo-2026-10-05",
+            expect.objectContaining({
+                name: "Arriendo",
+                accountId: "rut",
+                timestamp: "2026-10-03T15:00:00.000Z",
+                items: [expect.objectContaining({ typeId: "casa-otros", amount: -452000 })],
+            }),
+        );
+        expect(actions.create).not.toHaveBeenCalled();
+        expect(await screen.findByText("Lista de instancias")).toBeInTheDocument();
+    });
+
+    it("does not pay an occurrence that is no longer pending", () => {
+        renderAt("/movimientos/nueva?instancia=arriendo-2026-09-05");
+
+        expect(screen.getByText(/ya no está pendiente/)).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Registrar pago" })).not.toBeInTheDocument();
     });
 });

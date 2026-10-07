@@ -1,11 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { monthFigures, type CategoryFigures } from "./budget";
-import type { BudgetRule, Transaction, TransactionItem, TransactionType } from "../types";
+import type {
+    BudgetRule,
+    RecurringTransaction,
+    ScheduledOccurrence,
+    Transaction,
+    TransactionItem,
+    TransactionType,
+} from "../types";
 
 /**
  * RF6's figures. What matters is that each peso lands in exactly one place:
  * in its month where the user lives, in its leaf and its parent, once in the
- * month's totals, and never when it only moved between accounts.
+ * month's totals, and never when it only moved between accounts. RF7 adds
+ * what is still to come: pending occurrences, committed or expected.
  */
 
 const stamps = {
@@ -77,6 +85,53 @@ function aTransaction(
     };
 }
 
+/**
+ * A monthly CLP recurrence in a category, active.
+ */
+function aRecurrence(id: string, typeId: string, amount: number): RecurringTransaction {
+    return {
+        ...stamps,
+        id,
+        userId: "user-1",
+        accountId: "rut",
+        typeId,
+        name: id,
+        currency: "CLP",
+        amount,
+        recurrence: "MONTHLY",
+        startDate: "2026-10-05",
+        endDate: null,
+        totalRepetitions: null,
+        referenceRate: null,
+        status: "ACTIVE",
+    };
+}
+
+/**
+ * An occurrence of a recurrence due on a day, pending unless told otherwise.
+ */
+function anOccurrence(
+    recurringId: string,
+    date: string,
+    baseAmount: number,
+    overrides: Partial<ScheduledOccurrence> = {},
+): ScheduledOccurrence {
+    return {
+        ...stamps,
+        id: `${recurringId}-${date}`,
+        userId: "user-1",
+        recurringTransactionId: recurringId,
+        scheduledDate: date,
+        date,
+        amount: baseAmount,
+        exchangeRate: 1,
+        baseAmount,
+        status: "PENDING",
+        edited: false,
+        ...overrides,
+    };
+}
+
 const types = [
     aType("mercaderia", { name: "Mercadería" }),
     aType("super", { name: "Supermercado", parentId: "mercaderia" }),
@@ -108,7 +163,15 @@ const transactions = [
  * The month's figures with the shared fixtures.
  */
 function figures(yearMonth: string): ReturnType<typeof monthFigures> {
-    return monthFigures(yearMonth, types, rules, [], transactions, "America/Santiago");
+    return monthFigures(
+        yearMonth,
+        types,
+        rules,
+        [],
+        transactions,
+        { recurring: [], occurrences: [] },
+        "America/Santiago",
+    );
 }
 
 /**
@@ -162,6 +225,7 @@ describe("monthFigures", () => {
         const month = figures("2026-10");
 
         expect(month.income).toBe(900000);
+        expect(month.expectedIncome).toBe(900000);
         expect(month.incomeLeft).toBe(700000);
         expect(month.categories.map((figures) => figures.type.id)).not.toContain("sueldo");
         expect(month.categories.map((figures) => figures.type.id)).not.toContain("traspaso");
@@ -204,5 +268,89 @@ describe("monthFigures", () => {
         const ids = figures("2026-10").categories.map((figures) => figures.type.id);
 
         expect(ids).toEqual(["mercaderia", "salud"]);
+    });
+});
+
+describe("monthFigures with recurrences", () => {
+    const recurring = [
+        aRecurrence("feria-semanal", "feria", 15000),
+        aRecurrence("isapre", "salud", 80000),
+        aRecurrence("sueldo-mensual", "sueldo", 1500000),
+        aRecurrence("borrada", "salud", 1000),
+    ];
+    const occurrences = [
+        anOccurrence("feria-semanal", "2026-10-17", 15000),
+        anOccurrence("feria-semanal", "2026-10-24", 15000, { status: "PAID" }),
+        anOccurrence("feria-semanal", "2026-10-31", 15000, { status: "SKIPPED" }),
+        anOccurrence("feria-semanal", "2026-11-07", 15000),
+        anOccurrence("isapre", "2026-10-28", 80000),
+        anOccurrence("isapre", "2026-10-29", 80000, { deletedAt: october }),
+        anOccurrence("sueldo-mensual", "2026-10-30", 1500000),
+        anOccurrence("sueldo-mensual", "2026-09-30", 1500000, { status: "PAID" }),
+        // Of a recurrence no longer in the list: deleted.
+        anOccurrence("otra", "2026-10-15", 5000),
+    ];
+
+    /**
+     * The month's figures with the shared fixtures and these recurrences.
+     */
+    function withRecurrences(yearMonth: string): ReturnType<typeof monthFigures> {
+        return monthFigures(
+            yearMonth,
+            types,
+            rules,
+            [],
+            transactions,
+            { recurring, occurrences },
+            "America/Santiago",
+        );
+    }
+
+    it("commits only the pending occurrences due in the month to their category", () => {
+        const { categories } = withRecurrences("2026-10");
+
+        expect(category(categories, "feria")).toMatchObject({
+            spent: 60000,
+            committed: 15000,
+            available: -25000,
+        });
+        expect(category(categories, "salud")).toMatchObject({
+            spent: 30000,
+            committed: 80000,
+            available: -110000,
+            over: true,
+        });
+        expect(category(categories, "mercaderia").committed).toBe(15000);
+    });
+
+    it("adds each commitment once to the month's totals, and to no other month", () => {
+        expect(withRecurrences("2026-10")).toMatchObject({
+            committed: 95000,
+            available: 250000 - 200000 - 95000,
+        });
+        expect(withRecurrences("2026-11").committed).toBe(15000);
+    });
+
+    it("expects the pending income on top of what was received, and leaves it out of every budget", () => {
+        const month = withRecurrences("2026-10");
+
+        expect(month).toMatchObject({
+            income: 900000,
+            pendingIncome: 1500000,
+            expectedIncome: 2400000,
+            incomeLeft: 2400000 - 200000 - 95000,
+        });
+        expect(month.categories.map((figures) => figures.type.id)).not.toContain("sueldo");
+    });
+
+    it("shows a category that only has commitments that month", () => {
+        const { categories } = withRecurrences("2026-11");
+
+        expect(category(categories, "feria")).toMatchObject({
+            spent: 0,
+            committed: 15000,
+            over: false,
+        });
+        expect(categories.map((figures) => figures.type.id)).not.toContain("salud");
     });
 });

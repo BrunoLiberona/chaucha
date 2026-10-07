@@ -3,6 +3,8 @@ import { timestampToDay } from "./transactions";
 import type {
     Budget,
     BudgetRule,
+    RecurringTransaction,
+    ScheduledOccurrence,
     Transaction,
     TransactionItem,
     TransactionType,
@@ -18,7 +20,7 @@ export interface CategoryFigures {
     /** Null when neither it nor any child has a budget that month. */
     planned: number | null;
     spent: number;
-    /** Pending payable debts (RF9) and recurring instances (RF7); zero until then. */
+    /** Pending occurrences of recurrences (RF7); payable debts join with RF9. */
     committed: number;
     available: number;
     /** Spent plus committed beyond the budget, a missing budget counting as zero. */
@@ -32,9 +34,13 @@ export interface MonthFigures {
     spent: number;
     committed: number;
     available: number;
-    /** Income registered in the month; RF7 adds the pending recurring income. */
+    /** Income registered in the month. */
     income: number;
-    /** What the income leaves after what was spent and committed. */
+    /** Income still expected from pending occurrences of recurrences (RF7). */
+    pendingIncome: number;
+    /** What was received plus what is still expected, which does not jump when it arrives. */
+    expectedIncome: number;
+    /** What the expected income leaves after what was spent and committed. */
     incomeLeft: number;
     /** Root categories with a budget or movement that month. */
     categories: CategoryFigures[];
@@ -50,6 +56,11 @@ export interface MonthFigures {
  * Each type adds up only its own items and budget, and a parent adds its
  * children on top: items and budgets live on leaves (decisions 1 and 31), so
  * nothing is counted twice.
+ *
+ * Pending occurrences of recurrences weigh in their month by their due date
+ * (RF7): an expense's as committed to its category, an income's as expected
+ * income. Paid ones count through their transaction instead, and skipped ones
+ * not at all.
  */
 export function monthFigures(
     yearMonth: YearMonth,
@@ -57,6 +68,7 @@ export function monthFigures(
     rules: BudgetRule[],
     monthBudgets: Budget[],
     transactions: (Transaction & { items: TransactionItem[] })[],
+    scheduled: { recurring: RecurringTransaction[]; occurrences: ScheduledOccurrence[] },
     timezone: string,
 ): MonthFigures {
     // What each type spent and received in the month, from live movements
@@ -78,9 +90,32 @@ export function monthFigures(
         }
     }
 
+    // What each type has committed in the month, and the income still
+    // expected, from the pending occurrences due in it.
+    const committedOf = new Map<string, number>();
+    let pendingIncome = 0;
+    const recurringById = new Map(
+        scheduled.recurring.map((recurring) => [recurring.id, recurring]),
+    );
+    for (const occurrence of scheduled.occurrences) {
+        if (occurrence.deletedAt || occurrence.status !== "PENDING") continue;
+        if (!occurrence.date.startsWith(yearMonth)) continue;
+        const recurring = recurringById.get(occurrence.recurringTransactionId);
+        if (!recurring) continue;
+        const kind = kindOf.get(recurring.typeId);
+        if (kind === "EXPENSE") {
+            committedOf.set(
+                recurring.typeId,
+                (committedOf.get(recurring.typeId) ?? 0) + occurrence.baseAmount,
+            );
+        } else if (kind === "INCOME") {
+            pendingIncome += occurrence.baseAmount;
+        }
+    }
+
     // Each expense type's own figures. A deleted type keeps its budget up to
     // the month it was deleted in, and not after (decision 37).
-    const own = new Map<string, { planned: number | null; spent: number }>();
+    const own = new Map<string, { planned: number | null; spent: number; committed: number }>();
     for (const type of types) {
         if (type.kind !== "EXPENSE") continue;
         const deletedIn = type.deletedAt
@@ -90,7 +125,11 @@ export function monthFigures(
             deletedIn !== null && deletedIn < yearMonth
                 ? null
                 : plannedBudget(type.id, yearMonth, rules, monthBudgets);
-        own.set(type.id, { planned, spent: spentOf.get(type.id) ?? 0 });
+        own.set(type.id, {
+            planned,
+            spent: spentOf.get(type.id) ?? 0,
+            committed: committedOf.get(type.id) ?? 0,
+        });
     }
 
     /**
@@ -102,15 +141,22 @@ export function monthFigures(
             .filter((child) => child.parentId === type.id && own.has(child.id))
             .map(figuresOf)
             .filter((child) => child !== null);
-        const mine = own.get(type.id) ?? { planned: null, spent: 0 };
-        if (mine.planned === null && mine.spent === 0 && children.length === 0) return null;
+        const mine = own.get(type.id) ?? { planned: null, spent: 0, committed: 0 };
+        if (
+            mine.planned === null &&
+            mine.spent === 0 &&
+            mine.committed === 0 &&
+            children.length === 0
+        ) {
+            return null;
+        }
 
         const budgets = [mine.planned, ...children.map((child) => child.planned)];
         const planned = budgets.every((value) => value === null)
             ? null
             : budgets.reduce<number>((sum, value) => sum + (value ?? 0), 0);
         const spent = children.reduce((sum, child) => sum + child.spent, mine.spent);
-        const committed = children.reduce((sum, child) => sum + child.committed, 0);
+        const committed = children.reduce((sum, child) => sum + child.committed, mine.committed);
         return {
             type,
             planned,
@@ -131,29 +177,33 @@ export function monthFigures(
     // The month's totals, each type counted once through its own figures.
     let planned = 0;
     let spent = 0;
+    let committed = 0;
     for (const figures of own.values()) {
         planned += figures.planned ?? 0;
         spent += figures.spent;
+        committed += figures.committed;
     }
-    const committed = 0;
+    const expectedIncome = income + pendingIncome;
     return {
         planned,
         spent,
         committed,
         available: planned - spent - committed,
         income,
-        incomeLeft: income - spent - committed,
+        pendingIncome,
+        expectedIncome,
+        incomeLeft: expectedIncome - spent - committed,
         categories,
     };
 }
 
 /**
- * Orders categories by how much they spent, then by budget, then by name, so
- * where the money went shows first.
+ * Orders categories by how much they spent and have committed, then by
+ * budget, then by name, so where the money goes shows first.
  */
 function byLargest(a: CategoryFigures, b: CategoryFigures): number {
     return (
-        b.spent - a.spent ||
+        b.spent + b.committed - (a.spent + a.committed) ||
         (b.planned ?? 0) - (a.planned ?? 0) ||
         a.type.name.localeCompare(b.type.name, "es")
     );
