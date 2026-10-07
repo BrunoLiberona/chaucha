@@ -64,6 +64,11 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 42 | Borrar la transacción que pagó una instancia la deja pendiente de nuevo | Si no, la instancia quedaría pagada sin nada que lo respalde. Si la recurrencia ya se eliminó, la instancia se va con ella |
 | 43 | Solo se repiten gastos e ingresos, y el monto de la recurrencia va en positivo | La naturaleza de la categoría pone el signo al pagar (decisión 30). Un tipo con recurrencias no puede pasar a ser traspaso: el traspaso recurrente es el ahorro de RF10 |
 | 44 | Una recurrencia en moneda extranjera guarda una tasa de referencia | `RecurringTransaction.referenceRate` proyecta mientras el usuario no haya ingresado ninguna tasa para esa moneda, y desde entonces manda la última ingresada (decisión 16). La interfaz la pide solo si no hay ninguna, pero se guarda siempre, para que la proyección nunca se quede sin tasa |
+| 45 | El dueño de un `Contact` es `userId`, no `ownerId` | Igual que en las demás entidades: la política RLS `userId = current_user_id()`, los índices y los repositorios usan el mismo nombre. `linkedUserId` sigue siendo la cuenta de la App con que se vincula |
+| 46 | Eliminar una persona deja vigentes sus repartos; purgarla se los lleva | Eliminarla la saca de los selectores, pero lo acordado no cambió: sus repartos siguen descontándose del comprometido, y el aviso dice cuántas recurrencias comparte. Purgarla borra sus repartos en cascada, y la confirmación los cuenta: esa parte vuelve a ser del usuario |
+| 47 | Una deuda abierta que llega después de purgar a su persona queda sin persona | Como las cuentas purgadas (decisión 23): al sincronizar, `contactId` queda en null en vez de rechazarse. La interfaz la muestra como "Sin persona (purgada)" y pide asignarle otra antes de pagarla. Se aplica con RF12 |
+| 48 | `RecurringSplit` repite el `userId` de su recurrencia, y su id se deriva de la recurrencia y la persona | Claves compuestas hacia la recurrencia y la persona, que impiden repartir con alguien de otro círculo, y una política RLS directa. Dos dispositivos que reparten con la misma persona escriben la misma fila (decisión 25) |
+| 49 | Cuando los repartos piden más que la instancia, cada uno se reduce en proporción | La parte propia nunca queda negativa, y lo que se proyecta por persona suma exactamente la instancia. Con montos fijos que se pasan, o fijos y porcentajes que juntos se pasan, nadie se queda con todo por estar primero |
 
 ---
 
@@ -92,18 +97,22 @@ Mientras `uid` sea null el usuario es puramente local: no hay `auth.uid()` con e
 
 ```
 Contact
-  ownerId: User [FK]
+  userId: User [FK]               // el dueño (decisión 45)
   linkedUserId: User? [FK]        // null = contacto sin cuenta en la App
   name: String                    // nombre local, siempre presente
   status: ConnectionStatus
   debtPermission: DebtPermission
 ```
 
-`UNIQUE (ownerId, linkedUserId)`
+`UNIQUE (userId, linkedUserId)`
 
 RF8 permite añadir personas *"pudiendo"* asociarlas a una cuenta existente: el vínculo es opcional, y por eso `linkedUserId` es nullable y `name` siempre está presente.
 
 `debtPermission` tiene tres estados y no dos, porque RF8 distingue entre no tener permiso, requerir revisión manual, y adjudicar automáticamente.
+
+Hasta RF12 una persona es solo un nombre: `linkedUserId` es null y `status` y `debtPermission` valen `NONE`. Vincularla, las solicitudes y los permisos necesitan que la otra persona vea algo en la nube.
+
+Eliminarla es un borrado lógico (decisión 6) que deja vigentes sus repartos; purgarla se los lleva (decisión 46).
 
 ### TransactionType
 
@@ -429,6 +438,7 @@ Las recurrencias de `kind = INCOME` también proyectan ocurrencias, y alimentan 
 
 ```
 RecurringSplit
+  userId: User [FK]       // el de su recurrencia (decisión 48)
   recurringTransactionId: RecurringTransaction [FK]
   contactId: Contact [FK]
   mode: SplitMode         // FIXED | PERCENT
@@ -450,7 +460,7 @@ Editar o eliminar un reparto afecta solo a las instancias que se paguen después
 Restricciones:
 
 - `value > 0`. Con `PERCENT`, además `value <= 100`, y la suma de los repartos de una recurrencia no puede pasar de 100.
-- Con `FIXED`, la suma de los repartos se acota al monto de la instancia al resolverla; el usuario nunca queda con una parte propia negativa.
+- Con `FIXED`, la suma de los repartos se acota al monto de la instancia al resolverla; el usuario nunca queda con una parte propia negativa. Cuando se pasan, cada parte se reduce en proporción (decisión 49).
 - Solo para recurrencias de `kind = EXPENSE`. El reparto describe un gasto pagado de la cuenta propia que en parte es de otro; para el caso inverso —lo paga la otra persona y el usuario le debe su parte— no hay recurrencia propia que repartir, y hoy se registra como deudas en contra sueltas.
 
 ### SavingSchedule
@@ -624,6 +634,7 @@ Los comodines no se pueden purgar, porque no habría a dónde reasignar sus prop
 |---|---|---|
 | `Debt` (abierta) | `contactId` | bloquea el purgado — una deuda viva sin contraparte no significa nada |
 | `Debt` (saldada) | `contactId` | `SET NULL` |
+| `RecurringSplit` | `contactId` | `CASCADE` — una parte de nadie no significa nada (decisión 46) |
 
 Si el contacto tenía `linkedUserId`, purgarlo rompe la conexión, lo que hay que propagar al otro lado: la fila espejo de la contraparte queda sin vínculo y debe notificarse.
 
@@ -655,7 +666,7 @@ El purgado borra filas físicamente, y un dispositivo desconectado puede haber c
 
 - **`TransactionType`**: se reasignan al comodín de su misma naturaleza (decisión 13). Hay que conservar a qué comodín se reasignó cada tipo purgado el tiempo suficiente para aplicarla a lo que llegue tarde. Ese mismo registro evita que un predeterminado purgado reaparezca: un dispositivo cuya réplica todavía no tiene tipos los crea con los mismos ids derivados (decisiones 25 y 26), y al sincronizar debe descartar los que ya se purgaron.
 - **`Account`**: se ponen en null, igual que al purgar (decisión 23). Una transacción creada sin conexión en una cuenta que otro dispositivo purgó queda sin cuenta, como las que ya existían. No hace falta recordar nada: el destino es siempre null.
-- **`Contact`**: el purgado se bloquea si hay deudas abiertas, pero una deuda nueva puede llegar después de purgar. Queda por decidir al implementar RF8.
+- **`Contact`**: el purgado se bloquea si hay deudas abiertas, pero una deuda nueva puede llegar después de purgar. Queda sin persona, igual que una transacción de una cuenta purgada, y la interfaz pide asignarle otra antes de pagarla (decisión 47).
 
 La regla de purgado no es solo una operación puntual: también se aplica a lo que llega tarde.
 
@@ -696,9 +707,10 @@ comprometido(T, M)  = Σ MAX(0, Debt.baseAmount - Debt.paidBaseAmount)
                               typeId de su recurrencia = T,
                               y date cae en M
 
-reparto(o)          = Σ RecurringSplit de la recurrencia de o        // en moneda base
-                        FIXED   → value × o.exchangeRate
-                        PERCENT → o.baseAmount × value / 100
+reparto(o)          = MIN(o.baseAmount,                              // en moneda base (decisión 49)
+                          Σ RecurringSplit de la recurrencia de o
+                            FIXED   → value × o.exchangeRate
+                            PERCENT → o.baseAmount × value / 100)
 
 disponible(T, M)    = presupuestado - gastado - comprometido
 ```

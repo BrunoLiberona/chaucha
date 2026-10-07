@@ -201,7 +201,8 @@ Tres notas sobre el orden:
     - [x] **Suite automatizada** (2026-10-03): 35 pruebas nuevas de Vitest (536 en total), sobre las cifras del mes, los filtros y su paso por la URL, el selector de mes, el resumen, la lista filtrada y la vuelta al mes de la transacción al guardar. Se comprobó que las reglas clave hacen fallar su prueba si se rompen: dejar fuera las patas de traspaso, el mes en la zona del usuario, el presupuesto de un tipo eliminado solo hasta su mes, el gasto sin presupuesto como excedido, los totales sobre cada tipo una vez, las subcategorías dentro del filtro de su padre, "Sin cuenta" en el filtro de cuenta, el monto sin signo, el nombre sin tildes y las dos patas de un traspaso cuando pasa una.
     - [x] **Camino local en navegador** (2026-10-03): 2 casos de Playwright en `e2e/rf6-local.spec.ts`. Un presupuesto de Mascotas excedido por un gasto, una categoría sin presupuesto marcada como excedida y un sueldo fuera de las categorías, con los totales del mes, el disponible negativo y lo que queda del ingreso, y el paso del resumen a los movimientos de la categoría; y la lista que vuelve al mes de una compra pasada, cambia de mes, y filtra por nombre sin tildes y por monto, con los filtros intactos tras recargar. Consola sin errores ni advertencias. Los 24 casos de RF1 a RF5 siguen pasando: al de bienvenida de RF1 la moneda y la zona se le comprueban ahora en Ajustes, porque el resumen ya no las muestra, y los de RF4 y RF5 esperan volver a `/movimientos?mes=`.
     - [x] **Comprometido por instancias recurrentes** (2026-10-06, con RF7): las instancias pendientes de una recurrencia de gasto cuentan como comprometido de su categoría en el mes de su fecha, y una categoría que solo tiene comprometido aparece en el resumen. Las pagadas cuentan por su transacción y las omitidas no cuentan. El comprometido de cada categoría lleva a sus instancias pendientes del mes. Lo cubren `budget.test.ts`, `Dashboard.test.tsx` y el primer caso de `e2e/rf7-local.spec.ts`.
-    - [ ] **Comprometido por deudas y parte propia:** las deudas en contra (RF9) todavía no existen, y el reparto de las recurrencias vale 0 hasta RF8 y RF9. Lo adjudicado y su detalle por tipo llegan con RF9, que además saca de `gastado` los pagos de deudas a favor.
+    - [x] **Parte propia de lo comprometido** (2026-10-07, con RF8): una instancia pendiente de una recurrencia repartida compromete solo la parte del usuario, y nunca menos de cero cuando los repartos se pasan. Lo cubren `budget.test.ts`, `recurrence.test.ts` y `e2e/rf8-local.spec.ts`.
+    - [ ] **Comprometido por deudas y lo adjudicado:** las deudas en contra (RF9) todavía no existen. Lo adjudicado y su detalle por tipo llegan con RF9, que además saca de `gastado` los pagos de deudas a favor.
     - [ ] **Ahorros del mes:** llegan con RF10.
     - [x] **Ingreso esperado** (2026-10-06, con RF7): suma lo recibido y lo que esperan las instancias pendientes de recurrencias de ingreso del mes, y "Queda del ingreso" se calcula sobre él. Lo cubren `budget.test.ts`, `Dashboard.test.tsx` y el primer caso de `e2e/rf7-local.spec.ts`.
     - [ ] **Atajos de tarjeta de crédito:** requieren `CreditStatement`. Mientras tanto, el filtro por cuenta y rango de fechas permite revisarlo a mano.
@@ -224,10 +225,10 @@ Tres notas sobre el orden:
     - [x] Marcar como pagada una instancia, añadiendo una transacción a la cual se le puedan editar sus propiedades, tal como se describe en RF4.
     - [x] Las instancias pendientes de un mes cuentan como monto comprometido contra el presupuesto de su tipo, según lo descrito en RF6.
     - [x] Las recurrencias de tipo Ingreso también proyectan instancias, y sus montos pendientes conforman el ingreso esperado del mes en vez de consumir presupuesto.
-    - [ ] Definir un reparto por defecto de una recurrencia de tipo Gasto hacia personas del círculo, como monto fijo o como porcentaje del monto de cada instancia.
+    - [x] Definir un reparto por defecto de una recurrencia de tipo Gasto hacia personas del círculo, como monto fijo o como porcentaje del monto de cada instancia.
     - [ ] Al marcar una instancia como pagada, generar automáticamente una deuda a favor por cada reparto, heredando el tipo de la recurrencia y con fecha límite en la fecha de la instancia.
-    - [ ] Las instancias pendientes de una recurrencia con reparto cuentan como comprometido solo por la parte no adjudicada.
-    - [ ] Ver lo que las instancias futuras van a generar de deuda por persona, sin que esas deudas existan todavía como registros.
+    - [x] Las instancias pendientes de una recurrencia con reparto cuentan como comprometido solo por la parte no adjudicada.
+    - [x] Ver lo que las instancias futuras van a generar de deuda por persona, sin que esas deudas existan todavía como registros.
     - [ ] Editar o eliminar un reparto afecta solo a las instancias que se paguen desde entonces; las deudas ya generadas no se modifican.
 
 - Verificación:
@@ -237,7 +238,8 @@ Tres notas sobre el orden:
     - [x] **Políticas RLS** (2026-10-06): `supabase/tests/rls_recurring.test.sql` (pgTAP) pasa 27 de 27 contra el stack local, con `0008_recurring.sql` aplicada, y las 6 suites 126 de 126. Comprueba que nadie pueda crear, ver, editar, omitir ni borrar recurrencias o instancias de otro, ni colgar una recurrencia de una cuenta o categoría ajena, ni una instancia de una recurrencia ajena, ni pagar con una transacción una instancia ajena; que una fecha del calendario tenga una sola instancia, que el monto sea positivo y que no termine por fecha y por repeticiones a la vez; que la instancia y su pago se escriban juntos; que purgar la cuenta deje la recurrencia sin cuenta y pausada; que un tipo no se purgue sin reasignar antes sus recurrencias, y que borrar una recurrencia del todo deje su pago como manual. Se comprobó que una clave de cuenta no compuesta y quitar el trigger de pausa hacen fallar 3 pruebas.
     - [x] **Políticas RLS contra el proyecto real** (2026-10-06): con `0008_recurring.sql` aplicada, `supabase test db --linked` pasa 27 de 27 en `rls_recurring`, y las 6 suites 126 de 126.
     - [ ] **Prueba manual:** pendiente, en modo local.
-    - [ ] **Reparto:** los cinco últimos criterios necesitan `Contact` (RF8) y `Debt` (RF9). Mientras tanto, `reparto(o)` vale 0 en el comprometido.
+    - [x] **Reparto** (2026-10-07, con RF8): una recurrencia de gasto se reparte con personas del círculo por monto fijo o porcentaje, una vez por persona y sin pasar de 100 en porcentajes; el editor muestra la parte propia, el comprometido descuenta lo de los demás, la lista de instancias muestra la parte de cada uno, y cada persona ve lo que le tocará instancia por instancia. Lo cubren `recurring.test.ts`, `recurrence.test.ts`, `budget.test.ts`, `RecurringEditor.test.tsx`, `Occurrences.test.tsx`, `Contacts.test.tsx`, `rls_contacts.test.sql` y `e2e/rf8-local.spec.ts`.
+    - [ ] **Deudas del reparto:** generar la deuda a favor al pagar una instancia, y que editar un reparto no toque las deudas ya generadas, necesitan `Debt` (RF9).
     - [ ] **Sincronización:** las recurrencias e instancias viven solo en el dispositivo hasta RF12. Para entonces quedan pendientes tratar el choque del `UNIQUE (recurringTransactionId, scheduledDate)` como resultado esperado (`ON CONFLICT DO NOTHING`), y que `PAID` le gane a `SKIPPED` y a `PENDING`.
 
 ## RF8: Gestionar Personas
@@ -246,15 +248,26 @@ Tres notas sobre el orden:
 
 - Criterios de Aceptación:
 
-    - [ ] Añadir personas al círculo que no tengan cuenta en la App, registrando solo un nombre, pudiendo vincularlas a una cuenta más adelante.
+    - [x] Añadir personas al círculo que no tengan cuenta en la App, registrando solo un nombre, pudiendo vincularlas a una cuenta más adelante.
     - [ ] Añadir personas al círculo, pudiendo asociarlo a una cuenta existente en la App (enviando solicitud de conexión).
-    - [ ] Eliminar personas del círculo. La eliminación es lógica: la persona deja de aparecer en selectores, pero su nombre sigue siendo visible en las deudas históricas que la referencian.
+    - [x] Eliminar personas del círculo. La eliminación es lógica: la persona deja de aparecer en selectores, pero su nombre sigue siendo visible en las deudas históricas que la referencian.
     - [ ] Purgar definitivamente una persona eliminada, solo si no tiene deudas abiertas. Sus deudas ya saldadas se conservan sin persona asociada.
     - [ ] Al purgar una persona vinculada a una cuenta de la App, la conexión se rompe y se notifica a la contraparte.
     - [ ] Aceptar/Rechazar solicitudes de conexión, dando permisos para adjudicar deudas/transacciones automáticamente o con revisión manual.
     - [ ] El permiso de adjudicación de deudas debe tener tres estados: sin permiso, con revisión manual, y automático.
     - [ ] Cuando el permiso es con revisión manual, las deudas adjudicadas por la contraparte quedan pendientes de aprobación y no afectan ningún presupuesto hasta ser aceptadas.
     - [ ] Cuando el permiso es con revisión manual, toda edición que aumente lo adeudado (subir el monto o invertir la dirección de la deuda) vuelve a dejarla pendiente de aprobación. El resto de las ediciones se aplican directamente.
+
+- Verificación:
+
+    - [x] **Suite automatizada** (2026-10-07): 40 pruebas nuevas de Vitest (668 en total), sobre la migración de la réplica de la versión 7 a la 8, los repositorios de personas y de repartos con `fake-indexeddb`, el store de personas, la lectura de porcentajes y del reparto en el formulario, el cálculo de la parte de cada persona y de lo que se le proyecta, el comprometido con reparto, y las pantallas de personas, del editor de recurrencias y de las instancias. Se comprobó que las reglas clave hacen fallar su prueba si se rompen: descontar del comprometido la parte de los demás, reducir en proporción los repartos que se pasan, borrar los repartos al purgar a la persona, dejar como lápida el reparto de quien sale, y no aceptar una persona eliminada en un reparto nuevo. De paso, la prueba del esquema de la réplica ahora fija también los índices de las tablas de RF7, que se habían quedado fuera.
+    - [x] **Camino local en navegador** (2026-10-07): 1 caso de Playwright en `e2e/rf8-local.spec.ts`, con el reloj fijo. Dos personas, una Isapre repartida mitad con una y monto fijo con la otra, con la parte propia en el editor; el resumen compromete solo esa parte, la instancia muestra la de cada uno y la persona ve lo que le tocará; eliminarla mantiene su parte y purgarla, tras el aviso, la devuelve al usuario, todo intacto tras recargar. Consola sin errores ni advertencias. Los 28 casos de RF1 a RF7 siguen pasando.
+    - [x] **Políticas RLS** (2026-10-07): `supabase/tests/rls_contacts.test.sql` (pgTAP) pasa 20 de 20 contra el stack local, con `0009_contacts.sql` aplicada, y las 7 suites 146 de 146. Comprueba que nadie pueda ver, agregar, renombrar ni purgar personas del círculo de otro, ni ver o cambiar sus repartos; que una persona tenga nombre y el permiso uno de sus tres estados; que un porcentaje no pase de 100 y una persona tenga una sola parte por recurrencia; que no se pueda repartir con alguien de otro círculo ni colgar un reparto de una recurrencia ajena; y que purgar a la persona o borrar la recurrencia se lleve sus repartos. Se comprobó que una clave de persona no compuesta hace fallar 2 pruebas.
+    - [ ] **Políticas RLS contra el proyecto real:** falta aplicar `0009_contacts.sql` en el proyecto alojado y correr `supabase test db --linked`.
+    - [ ] **Prueba manual:** pendiente, en modo local.
+    - [ ] **Nombre en las deudas históricas y purgado con deudas:** el nombre de una persona eliminada se conserva, pero las deudas que lo muestran, el bloqueo del purgado con deudas abiertas y las saldadas sin persona llegan con RF9.
+    - [ ] **Conexiones entre usuarios:** vincular a una cuenta de la App, las solicitudes, aceptarlas o rechazarlas, los tres permisos, la revisión manual y el aviso al purgar necesitan que la otra persona vea algo en la nube, y llegan con RF12. Hasta entonces `linkedUserId` es null y `status` y `debtPermission` valen `NONE`.
+    - [ ] **Sincronización:** las personas y los repartos viven solo en el dispositivo hasta RF12, incluida la deuda abierta que llega para una persona ya purgada (decisión 47).
 
 ## RF9: Gestionar Deudas
 
