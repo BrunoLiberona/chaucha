@@ -1,4 +1,11 @@
-import type { OccurrenceStatus, Recurrence, RecurringTransaction, ScheduleStatus } from "../types";
+import type {
+    OccurrenceStatus,
+    Recurrence,
+    RecurringSplit,
+    RecurringTransaction,
+    ScheduledOccurrence,
+    ScheduleStatus,
+} from "../types";
 
 export const RECURRENCE_LABELS: Record<Recurrence, string> = {
     DAILY: "Diaria",
@@ -105,4 +112,68 @@ export function addMonths(day: string, months: number): string {
     return new Date(Date.UTC(targetYear, targetMonth, Math.min(date, lastDay)))
         .toISOString()
         .slice(0, 10);
+}
+
+/**
+ * One person's part of an occurrence, in the recurrence's currency and in the
+ * base one.
+ */
+export interface Share {
+    contactId: string;
+    amount: number;
+    baseAmount: number;
+}
+
+/**
+ * What each person of a recurrence's splits gets of one occurrence (RF7): a
+ * fixed amount in the recurrence's currency, or a percentage of the
+ * occurrence. When together they ask for more than the occurrence, each is
+ * scaled down in proportion, so the user's own part is never negative and
+ * the shares still add up to the occurrence (decision 49).
+ */
+export function occurrenceShares(
+    occurrence: Pick<ScheduledOccurrence, "amount" | "exchangeRate">,
+    splits: Pick<RecurringSplit, "contactId" | "mode" | "value" | "deletedAt">[],
+): Share[] {
+    const asked = splits
+        .filter((split) => !split.deletedAt)
+        .map((split) => ({
+            contactId: split.contactId,
+            amount: split.mode === "FIXED" ? split.value : (occurrence.amount * split.value) / 100,
+        }));
+    const total = asked.reduce((sum, share) => sum + share.amount, 0);
+    const scale = total > occurrence.amount ? occurrence.amount / total : 1;
+    return asked.map((share) => ({
+        contactId: share.contactId,
+        amount: share.amount * scale,
+        baseAmount: share.amount * scale * occurrence.exchangeRate,
+    }));
+}
+
+/**
+ * What a person will be owed by the pending occurrences of the recurrences
+ * shared with them, occurrence by occurrence and by due date (RF7). Nothing
+ * here exists as a debt yet: debts are born only when an occurrence is paid
+ * (MODEL.md § RecurringSplit).
+ */
+export function projectedShares(
+    contactId: string,
+    recurring: RecurringTransaction[],
+    occurrences: ScheduledOccurrence[],
+    splits: RecurringSplit[],
+): { occurrence: ScheduledOccurrence; recurring: RecurringTransaction; share: Share }[] {
+    const recurringById = new Map(recurring.map((candidate) => [candidate.id, candidate]));
+    return occurrences
+        .filter((occurrence) => occurrence.status === "PENDING" && !occurrence.deletedAt)
+        .flatMap((occurrence) => {
+            const parent = recurringById.get(occurrence.recurringTransactionId);
+            const ofParent = splits.filter(
+                (split) => split.recurringTransactionId === occurrence.recurringTransactionId,
+            );
+            const share = occurrenceShares(occurrence, ofParent).find(
+                (candidate) => candidate.contactId === contactId,
+            );
+            return parent && share ? [{ occurrence, recurring: parent, share }] : [];
+        })
+        .sort((a, b) => a.occurrence.date.localeCompare(b.occurrence.date));
 }

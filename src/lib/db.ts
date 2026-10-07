@@ -3,6 +3,8 @@ import type {
     Account,
     Budget,
     BudgetRule,
+    Contact,
+    RecurringSplit,
     RecurringTransaction,
     ScheduledOccurrence,
     Transaction,
@@ -31,6 +33,8 @@ class AppDatabase extends Dexie {
     transfers!: EntityTable<Transfer, "id">;
     recurringTransactions!: EntityTable<RecurringTransaction, "id">;
     scheduledOccurrences!: EntityTable<ScheduledOccurrence, "id">;
+    contacts!: EntityTable<Contact, "id">;
+    recurringSplits!: EntityTable<RecurringSplit, "id">;
 
     constructor() {
         super("payments-app");
@@ -91,6 +95,13 @@ class AppDatabase extends Dexie {
             recurringTransactions: "id, userId, accountId, typeId, updatedAt",
             scheduledOccurrences: "id, userId, recurringTransactionId, updatedAt",
             transactions: "id, userId, accountId, transferId, scheduledOccurrenceId, updatedAt",
+        });
+
+        // RF8. The splits of a recurrence are indexed by recurrence, to read
+        // and replace them with it, and by person, to purge a person's.
+        this.version(8).stores({
+            contacts: "id, userId, updatedAt",
+            recurringSplits: "id, userId, recurringTransactionId, contactId, updatedAt",
         });
     }
 }

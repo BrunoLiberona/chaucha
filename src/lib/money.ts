@@ -38,7 +38,20 @@ export function parseRate(text: string): ParsedAmount {
 }
 
 /**
- * The reading shared by amounts and rates, with at most `allowed` decimals.
+ * Reads a percentage, written like an amount: above zero, at most 100, and
+ * with up to two decimals.
+ */
+export function parsePercent(text: string): ParsedAmount {
+    const parsed = parseDecimal(text, 2, "Un porcentaje admite hasta 2 decimales");
+    if ("value" in parsed && (parsed.value <= 0 || parsed.value > 100)) {
+        return { error: "Un porcentaje va entre 0 y 100" };
+    }
+    return parsed;
+}
+
+/**
+ * The reading shared by amounts, rates and percentages, with at most
+ * `allowed` decimals.
  */
 function parseDecimal(text: string, allowed: number, tooManyDecimals: string): ParsedAmount {
     // Spaces and the currency sign carry no information.

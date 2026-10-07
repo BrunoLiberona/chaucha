@@ -2,12 +2,12 @@ import { create } from "zustand";
 import * as repository from "../repositories/recurring";
 import type { OccurrenceInput, RecurringInput } from "../repositories/recurring";
 import type { TransactionInput, TransactionWithItems } from "../repositories/transactions";
-import type { RecurringTransaction, ScheduledOccurrence } from "../types";
+import type { RecurringSplit, RecurringTransaction, ScheduledOccurrence } from "../types";
 import { useSession } from "./session";
 
 /**
- * The user's recurring transactions and their occurrences (RF7), and the
- * actions that change them. Loading also materializes what is missing up to
+ * The user's recurring transactions with their occurrences and splits (RF7,
+ * RF8), and the actions that change them. Loading also materializes what is missing up to
  * the horizon (decision 9), so opening any screen that reads them keeps the
  * calendar current.
  *
@@ -21,6 +21,8 @@ interface RecurringState {
     recurring: RecurringTransaction[];
     /** Live occurrences by date, the paid and skipped ones of deleted recurrences included. */
     occurrences: ScheduledOccurrence[];
+    /** Live splits of every recurrence. */
+    splits: RecurringSplit[];
 
     load: () => Promise<void>;
     create: (input: RecurringInput) => Promise<RecurringTransaction>;
@@ -51,22 +53,24 @@ export const useRecurring = create<RecurringState>((set) => {
      */
     async function refresh(): Promise<void> {
         const userId = currentUserId();
-        const [recurring, occurrences] = await Promise.all([
+        const [recurring, occurrences, splits] = await Promise.all([
             repository.listRecurring(userId),
             repository.listOccurrences(userId),
+            repository.listSplits(userId),
         ]);
-        set({ recurring, occurrences, status: "ready" });
+        set({ recurring, occurrences, splits, status: "ready" });
     }
 
     return {
         status: "idle",
         recurring: [],
         occurrences: [],
+        splits: [],
 
         async load() {
             // Emptied first: after signing out and in, the previous user's list
             // must not flash on screen while the new one loads.
-            set({ status: "loading", recurring: [], occurrences: [] });
+            set({ status: "loading", recurring: [], occurrences: [], splits: [] });
             await repository.ensureOccurrences(currentUserId());
             await refresh();
         },

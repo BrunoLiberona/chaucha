@@ -1,0 +1,256 @@
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import ContactEditor from "./ContactEditor";
+import Contacts from "./Contacts";
+import { useContacts } from "../stores/contacts";
+import { useRecurring } from "../stores/recurring";
+import { useSession } from "../stores/session";
+import type {
+    Contact,
+    RecurringSplit,
+    RecurringTransaction,
+    ScheduledOccurrence,
+    User,
+} from "../types";
+
+/**
+ * RF8 on screen: the circle with what each person will be owed, adding,
+ * renaming, deleting with a word on what stays in force, and purging with a
+ * word on what goes. The store's actions are spies; the store itself is real.
+ */
+
+const initialContacts = useContacts.getState();
+const initialRecurring = useRecurring.getState();
+const initialSession = useSession.getState();
+
+const stamps = {
+    createdAt: "2026-01-01T12:00:00.000Z",
+    updatedAt: "2026-01-01T12:00:00.000Z",
+    deletedAt: null,
+};
+
+const user: User = {
+    ...stamps,
+    id: "user-1",
+    name: "Bruno",
+    baseCurrency: "CLP",
+    timezone: "America/Santiago",
+    uid: null,
+    email: null,
+};
+
+/**
+ * A person of the circle.
+ */
+function aContact(id: string, name: string, overrides: Partial<Contact> = {}): Contact {
+    return {
+        ...stamps,
+        id,
+        name,
+        userId: "user-1",
+        linkedUserId: null,
+        status: "NONE",
+        debtPermission: "NONE",
+        ...overrides,
+    };
+}
+
+const isapre: RecurringTransaction = {
+    ...stamps,
+    id: "isapre",
+    userId: "user-1",
+    accountId: "rut",
+    typeId: "salud",
+    name: "Isapre",
+    currency: "CLP",
+    amount: 80000,
+    recurrence: "MONTHLY",
+    startDate: "2026-10-28",
+    endDate: null,
+    totalRepetitions: null,
+    referenceRate: null,
+    status: "ACTIVE",
+};
+
+/**
+ * An occurrence of the Isapre, pending unless told otherwise.
+ */
+function anOccurrence(
+    date: string,
+    status: ScheduledOccurrence["status"] = "PENDING",
+): ScheduledOccurrence {
+    return {
+        ...stamps,
+        id: `isapre-${date}`,
+        userId: "user-1",
+        recurringTransactionId: "isapre",
+        scheduledDate: date,
+        date,
+        amount: 80000,
+        exchangeRate: 1,
+        baseAmount: 80000,
+        status,
+        edited: false,
+    };
+}
+
+const half: RecurringSplit = {
+    ...stamps,
+    id: "isapre-ana",
+    userId: "user-1",
+    recurringTransactionId: "isapre",
+    contactId: "ana",
+    mode: "PERCENT",
+    value: 50,
+};
+
+let actions: Record<string, Mock>;
+
+beforeEach(() => {
+    actions = {
+        create: vi.fn().mockResolvedValue(undefined),
+        update: vi.fn().mockResolvedValue(undefined),
+        remove: vi.fn().mockResolvedValue(undefined),
+        restore: vi.fn().mockResolvedValue(undefined),
+        purge: vi.fn().mockResolvedValue(undefined),
+        purgePreview: vi.fn().mockResolvedValue({ splits: 2 }),
+    };
+
+    useSession.setState(initialSession, true);
+    useSession.setState({ status: "ready", user });
+    useContacts.setState(initialContacts, true);
+    useContacts.setState({
+        status: "ready",
+        contacts: [
+            aContact("ana", "Ana"),
+            aContact("beto", "Beto"),
+            aContact("carla", "Carla", { deletedAt: "2026-10-01T12:00:00.000Z" }),
+        ],
+        load: vi.fn().mockResolvedValue(undefined),
+        ...actions,
+    });
+    useRecurring.setState(initialRecurring, true);
+    useRecurring.setState({
+        status: "ready",
+        recurring: [isapre],
+        occurrences: [
+            anOccurrence("2026-09-28", "PAID"),
+            anOccurrence("2026-10-28"),
+            anOccurrence("2026-11-28"),
+        ],
+        splits: [half],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+});
+
+afterEach(() => {
+    vi.useRealTimers();
+});
+
+/**
+ * Renders the people screens at a path.
+ */
+function renderAt(path: string): void {
+    render(
+        <MemoryRouter initialEntries={[path]}>
+            <Routes>
+                <Route path="/personas" element={<Contacts />} />
+                <Route path="/personas/:id" element={<ContactEditor />} />
+            </Routes>
+        </MemoryRouter>,
+    );
+}
+
+describe("the circle", () => {
+    it("lists active people with what the shared recurrences will owe them", () => {
+        renderAt("/personas");
+
+        expect(screen.getByRole("link", { name: /Ana/ })).toHaveTextContent("Te deberá $80.000");
+        expect(screen.getByRole("link", { name: /Beto/ })).not.toHaveTextContent("Te deberá");
+        expect(screen.queryByRole("link", { name: /Carla/ })).not.toBeInTheDocument();
+    });
+
+    it("adds someone with just a name", async () => {
+        const events = userEvent.setup();
+        renderAt("/personas");
+
+        await events.type(screen.getByLabelText("Nombre de la persona"), "Daniela");
+        await events.click(screen.getByRole("button", { name: "Agregar persona" }));
+
+        expect(actions.create).toHaveBeenCalledWith({ name: "Daniela" });
+        expect(screen.getByLabelText("Nombre de la persona")).toHaveValue("");
+    });
+
+    it("purges a deleted person after saying their splits go with them", async () => {
+        const events = userEvent.setup();
+        renderAt("/personas");
+
+        const deleted = screen.getByRole("heading", { name: "Eliminadas" }).closest("section");
+        if (!deleted) throw new Error("No deleted section");
+        await events.click(within(deleted).getByRole("button", { name: "Purgar" }));
+        expect(
+            await within(deleted).findByText(/Se quita su parte de 2 recurrencias/),
+        ).toBeInTheDocument();
+        expect(actions.purge).not.toHaveBeenCalled();
+
+        const confirmation = within(deleted).getByText(/para siempre/).parentElement;
+        if (!confirmation) throw new Error("No confirmation");
+        await events.click(within(confirmation).getByRole("button", { name: "Purgar" }));
+        expect(actions.purge).toHaveBeenCalledWith("carla");
+    });
+
+    it("restores a deleted person", async () => {
+        const events = userEvent.setup();
+        renderAt("/personas");
+
+        await events.click(screen.getByRole("button", { name: "Restaurar" }));
+
+        expect(actions.restore).toHaveBeenCalledWith("carla");
+    });
+});
+
+describe("a person", () => {
+    it("shows what each pending shared occurrence will owe them, and the total", () => {
+        renderAt("/personas/ana");
+
+        const list = screen.getByRole("list", { name: "Instancias compartidas" });
+        expect(
+            within(list)
+                .getAllByRole("listitem")
+                .map((item) => item.textContent),
+        ).toEqual(["28/10/2026 · Isapre$40.000", "28/11/2026 · Isapre$40.000"]);
+        expect(screen.getByText(/En total/)).toHaveTextContent("$80.000");
+    });
+
+    it("is renamed", async () => {
+        const events = userEvent.setup();
+        renderAt("/personas/ana");
+
+        const name = screen.getByLabelText("Nombre");
+        await events.clear(name);
+        await events.type(name, "Ana María");
+        await events.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+        expect(actions.update).toHaveBeenCalledWith("ana", { name: "Ana María" });
+        expect(await screen.findByText("Guardado")).toBeInTheDocument();
+    });
+
+    it("is deleted after a word on the splits that stay in force", async () => {
+        const events = userEvent.setup();
+        renderAt("/personas/ana");
+
+        await events.click(screen.getByRole("button", { name: "Eliminar persona" }));
+        expect(screen.getByText(/Comparte 1 recurrencia contigo/)).toBeInTheDocument();
+        await events.click(screen.getByRole("button", { name: "Eliminar" }));
+
+        expect(actions.remove).toHaveBeenCalledWith("ana");
+    });
+
+    it("tells when they do not exist or were deleted", () => {
+        renderAt("/personas/carla");
+
+        expect(screen.getByText(/no existe o fue eliminada/)).toBeInTheDocument();
+    });
+});

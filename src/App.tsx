@@ -4,6 +4,8 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-route
 import { onAuthChange } from "./services/auth";
 import AccountEditor from "./routes/AccountEditor";
 import Accounts from "./routes/Accounts";
+import ContactEditor from "./routes/ContactEditor";
+import Contacts from "./routes/Contacts";
 import Dashboard from "./routes/Dashboard";
 import ForgotPassword from "./routes/ForgotPassword";
 import Occurrences from "./routes/Occurrences";
@@ -241,6 +243,22 @@ function App(): JSX.Element {
                     element={
                         <RequireUser>
                             <RecurringEditor />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/personas"
+                    element={
+                        <RequireUser>
+                            <Contacts />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/personas/:id"
+                    element={
+                        <RequireUser>
+                            <ContactEditor />
                         </RequireUser>
                     }
                 />

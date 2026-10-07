@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isCreditType } from "./accounts";
 import { parseDay } from "./dates";
-import { parseAmount, parseRate } from "./money";
+import { parseAmount, parsePercent, parseRate } from "./money";
 
 /** RF1: a name is required to use the application. */
 export const profileSchema = z.object({
@@ -375,6 +375,10 @@ export type TransferValues = z.output<typeof transferSchema>;
  * and only the chosen way is read. The rate is asked only when the account is
  * in a foreign currency the user never entered a rate for (decision 44). An
  * account is "" only on a recurrence whose account was purged.
+ *
+ * Each split is a person and their part, a fixed amount in the recurrence's
+ * currency or a percentage. Only an expense is split, which the form says
+ * through `shared`: the splits of an income are ignored whatever it holds.
  */
 export const recurringSchema = z
     .object({
@@ -395,13 +399,21 @@ export const recurringSchema = z
         ending: z.enum(["NEVER", "DATE", "COUNT"]),
         endDate: z.string(),
         totalRepetitions: z.string(),
+        shared: z.boolean(),
+        splits: z.array(
+            z.object({
+                contactId: z.string(),
+                mode: z.enum(["FIXED", "PERCENT"]),
+                value: z.string(),
+            }),
+        ),
     })
     .transform((values, ctx) => {
         /**
          * Reports a problem on one field.
          */
-        function issue(field: string, message: string): void {
-            ctx.addIssue({ code: "custom", path: [field], message });
+        function issue(field: string | (string | number)[], message: string): void {
+            ctx.addIssue({ code: "custom", path: Array.isArray(field) ? field : [field], message });
         }
 
         // The category and the amount.
@@ -437,6 +449,21 @@ export const recurringSchema = z
             else referenceRate = parsed.value;
         }
 
+        // Each person's part, reported on its own row.
+        const splits = (values.shared ? values.splits : []).map((split, index) => {
+            if (split.contactId === "") issue(["splits", index, "contactId"], "Elige una persona");
+            const parsed =
+                split.mode === "PERCENT"
+                    ? parsePercent(split.value)
+                    : parseAmount(split.value, values.currency);
+            let value = 0;
+            if ("error" in parsed) issue(["splits", index, "value"], parsed.error);
+            else if (parsed.value <= 0) {
+                issue(["splits", index, "value"], "Ingresa un monto mayor que cero");
+            } else value = parsed.value;
+            return { contactId: split.contactId, mode: split.mode, value };
+        });
+
         return {
             name: values.name,
             accountId: values.accountId === "" ? null : values.accountId,
@@ -447,6 +474,7 @@ export const recurringSchema = z
             endDate,
             totalRepetitions,
             referenceRate,
+            splits,
         };
     });
 

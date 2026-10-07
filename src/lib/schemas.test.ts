@@ -536,6 +536,8 @@ describe("recurringSchema", () => {
         ending: "NEVER",
         endDate: "",
         totalRepetitions: "",
+        shared: false,
+        splits: [],
     };
 
     /**
@@ -560,6 +562,40 @@ describe("recurringSchema", () => {
             endDate: null,
             totalRepetitions: null,
             referenceRate: null,
+            splits: [],
+        });
+    });
+
+    it("reads each person's part, a fixed amount in the currency or a percentage", () => {
+        const shared = {
+            ...rent,
+            shared: true,
+            splits: [
+                { contactId: "ana", mode: "FIXED" as const, value: "150.000" },
+                { contactId: "beto", mode: "PERCENT" as const, value: "12,5" },
+            ],
+        };
+
+        expect(recurringSchema.parse(shared).splits).toEqual([
+            { contactId: "ana", mode: "FIXED", value: 150000 },
+            { contactId: "beto", mode: "PERCENT", value: 12.5 },
+        ]);
+        expect(recurringSchema.parse({ ...shared, shared: false }).splits).toEqual([]);
+    });
+
+    it("reports a missing person and a percentage past 100 on their own row", () => {
+        expect(
+            errors({
+                ...rent,
+                shared: true,
+                splits: [
+                    { contactId: "", mode: "FIXED", value: "1.000" },
+                    { contactId: "beto", mode: "PERCENT", value: "120" },
+                ],
+            }),
+        ).toEqual({
+            "splits.0.contactId": "Elige una persona",
+            "splits.1.value": "Un porcentaje va entre 0 y 100",
         });
     });
 

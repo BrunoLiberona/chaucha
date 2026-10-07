@@ -5,6 +5,7 @@ import {
     formatAmountInput,
     formatMoney,
     parseAmount,
+    parsePercent,
     parseRate,
 } from "./money";
 
@@ -149,5 +150,20 @@ describe("parseRate", () => {
 
     it("rejects the same ambiguous dots amounts do", () => {
         expect(parseRate("950.25")).toHaveProperty("error");
+    });
+});
+
+describe("parsePercent", () => {
+    it("reads a percentage with a decimal comma, up to two decimals", () => {
+        expect(parsePercent("12,5")).toEqual({ value: 12.5 });
+        expect(parsePercent("100")).toEqual({ value: 100 });
+        expect(parsePercent("33,333")).toEqual({
+            error: "Un porcentaje admite hasta 2 decimales",
+        });
+    });
+
+    it("refuses nothing and more than the whole", () => {
+        expect(parsePercent("0")).toEqual({ error: "Un porcentaje va entre 0 y 100" });
+        expect(parsePercent("100,5")).toEqual({ error: "Un porcentaje va entre 0 y 100" });
     });
 });

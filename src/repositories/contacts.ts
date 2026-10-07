@@ -1,0 +1,139 @@
+import { db } from "../lib/db";
+import { newId, now } from "../lib/id";
+import type { Contact } from "../types";
+
+/**
+ * Everything about a person the user decides. Linking them to an account of
+ * the App, and what that allows, arrives with RF12.
+ */
+export type ContactInput = Pick<Contact, "name">;
+
+/**
+ * What purging a person takes with them, for the confirmation: the splits of
+ * recurrences they had a part in. Their debts join with RF9.
+ */
+export interface ContactPurgePreview {
+    splits: number;
+}
+
+/**
+ * Every person of the user's circle, deleted ones included: what they took
+ * part in keeps showing their name (RF8). Alphabetical, as pickers show them.
+ */
+export async function listContacts(userId: string): Promise<Contact[]> {
+    const contacts = await db.contacts.where("userId").equals(userId).toArray();
+    return contacts.sort((a, b) => a.name.localeCompare(b.name, "es"));
+}
+
+/**
+ * Adds a person with just a name (RF8). With no account of the App behind
+ * them, there is nothing to connect or ask permission for yet.
+ */
+export async function createContact(userId: string, input: ContactInput): Promise<Contact> {
+    const timestamp = now();
+    const contact: Contact = {
+        id: newId(),
+        userId,
+        linkedUserId: null,
+        name: checkName(input.name),
+        status: "NONE",
+        debtPermission: "NONE",
+        createdAt: timestamp,
+        updatedAt: timestamp,
+        deletedAt: null,
+    };
+    await db.contacts.add(contact);
+    return contact;
+}
+
+/**
+ * A person's name, trimmed, failing when there is none or it is too long.
+ */
+function checkName(name: string): string {
+    const trimmed = name.trim();
+    if (trimmed === "") throw new Error("Ponle un nombre a la persona");
+    if (trimmed.length > 60) throw new Error("Máximo 60 caracteres");
+    return trimmed;
+}
+
+/**
+ * Renames a person. A deleted one is restored first, like a category.
+ */
+export async function updateContact(id: string, input: ContactInput): Promise<Contact> {
+    const current = await requireContact(id);
+    if (current.deletedAt) throw new Error("La persona está eliminada: restáurala para editarla");
+
+    const updated: Contact = { ...current, name: checkName(input.name), updatedAt: now() };
+    await db.contacts.put(updated);
+    return updated;
+}
+
+/**
+ * Looks a person up, failing when they do not exist.
+ */
+async function requireContact(id: string): Promise<Contact> {
+    const contact = await db.contacts.get(id);
+    if (!contact) throw new Error(`No existe la persona ${id}`);
+    return contact;
+}
+
+/**
+ * Logical deletion (decision 6): the person leaves pickers, but keeps their
+ * name wherever they already were. Their splits stay in force, since what
+ * was agreed did not change (decision 46).
+ */
+export async function deleteContact(id: string): Promise<Contact> {
+    const current = await requireContact(id);
+    if (current.deletedAt) return current;
+
+    const timestamp = now();
+    const deleted: Contact = { ...current, deletedAt: timestamp, updatedAt: timestamp };
+    await db.contacts.put(deleted);
+    return deleted;
+}
+
+/**
+ * Undoes a logical deletion.
+ */
+export async function restoreContact(id: string): Promise<Contact> {
+    const current = await requireContact(id);
+    const restored: Contact = { ...current, deletedAt: null, updatedAt: now() };
+    await db.contacts.put(restored);
+    return restored;
+}
+
+/**
+ * How many live splits a person has, which is what purging them removes and
+ * what deleting them warns about.
+ */
+export async function countSplitsOf(id: string): Promise<number> {
+    const splits = await db.recurringSplits.where("contactId").equals(id).toArray();
+    return splits.filter((split) => !split.deletedAt).length;
+}
+
+/**
+ * What purging a deleted person will take with them.
+ */
+export async function contactPurgePreview(id: string): Promise<ContactPurgePreview> {
+    await requireContact(id);
+    return { splits: await countSplitsOf(id) };
+}
+
+/**
+ * Physical deletion of a person already deleted logically. Their splits go
+ * with them, since a part of nobody means nothing (decision 46). Blocking it
+ * while they have open debts, and leaving the settled ones without a person,
+ * arrive with RF9.
+ *
+ * Requiring the logical deletion first is what makes it a two-step decision,
+ * since this one cannot be undone.
+ */
+export async function purgeContact(id: string): Promise<void> {
+    await db.transaction("rw", db.contacts, db.recurringSplits, async () => {
+        const current = await requireContact(id);
+        if (!current.deletedAt) throw new Error("Solo se puede purgar una persona ya eliminada");
+
+        await db.recurringSplits.where("contactId").equals(id).delete();
+        await db.contacts.delete(id);
+    });
+}

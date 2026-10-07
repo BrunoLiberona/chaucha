@@ -3,9 +3,10 @@
  *
  * Entities are added as their RF is implemented; today `User` (RF1), `Account`
  * (RF2), `TransactionType` with its budgets (RF3), `Transaction` with its
- * items (RF4), `Transfer` (RF5) and the recurring transactions with their
- * occurrences (RF7) exist. The enumerations are complete
- * because they are the shared vocabulary of the whole model.
+ * items (RF4), `Transfer` (RF5), the recurring transactions with their
+ * occurrences (RF7), and the people of the user's circle with the splits of
+ * those recurrences (RF8) exist. The enumerations are complete because they
+ * are the shared vocabulary of the whole model.
  */
 
 // Conventions (MODEL.md § Convenciones)
@@ -270,6 +271,38 @@ export interface ScheduledOccurrence extends Entity {
     baseAmount: number;
     status: OccurrenceStatus;
     edited: boolean;
+}
+
+/**
+ * RF8. A person of the user's circle. `name` is the user's own name for them
+ * and is always there; `linkedUserId` ties them to an account of the App, and
+ * stays null until connections arrive with RF12, as do `status` and
+ * `debtPermission`, which start at `NONE`.
+ *
+ * The owner is `userId`, as in every other entity, rather than MODEL.md's
+ * original `ownerId` (decision 45).
+ */
+export interface Contact extends Entity {
+    userId: string;
+    linkedUserId: string | null;
+    name: string;
+    status: ConnectionStatus;
+    debtPermission: DebtPermission;
+}
+
+/**
+ * RF7, with RF8. The part of each occurrence of an expense recurrence that is
+ * someone else's: a fixed amount in the recurrence's currency, or a
+ * percentage of the occurrence. At most one per person and recurrence, with
+ * an id derived from both (decision 48), and `userId` repeating the
+ * recurrence's.
+ */
+export interface RecurringSplit extends Entity {
+    userId: string;
+    recurringTransactionId: string;
+    contactId: string;
+    mode: SplitMode;
+    value: number;
 }
 
 /** Where a transaction came from (RF4); derived from its references, never stored. */
