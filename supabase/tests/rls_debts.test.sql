@@ -430,7 +430,7 @@ select is(
 -- Deleting a user takes everything along, open debts and their people included.
 -- Deferred again, as in production: the cascade reaches the categories before
 -- the items that use them.
-reset role;
+set local role postgres;
 set constraints all deferred;
 delete from public.users where id = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 
