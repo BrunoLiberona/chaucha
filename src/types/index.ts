@@ -4,9 +4,10 @@
  * Entities are added as their RF is implemented; today `User` (RF1), `Account`
  * (RF2), `TransactionType` with its budgets (RF3), `Transaction` with its
  * items (RF4), `Transfer` (RF5), the recurring transactions with their
- * occurrences (RF7), and the people of the user's circle with the splits of
- * those recurrences (RF8) exist. The enumerations are complete because they
- * are the shared vocabulary of the whole model.
+ * occurrences (RF7), the people of the user's circle with the splits of
+ * those recurrences (RF8), and the debts with them (RF9) exist. The
+ * enumerations are complete because they are the shared vocabulary of the
+ * whole model.
  */
 
 // Conventions (MODEL.md § Convenciones)
@@ -161,8 +162,8 @@ export interface Budget extends Entity {
  *
  * The last three references are the origin, and at most one is set (see
  * `transactionOrigin`). `statementId` is not an origin: a card purchase that
- * came from a recurrence has both. Only `transferId` has an entity behind it
- * yet (RF5, RF7); the rest arrive with RF2's statements, RF9 and RF10.
+ * came from a recurrence has both. `statementId` waits for RF2's statements,
+ * and the saving origin of `scheduledOccurrenceId` for RF10.
  */
 export interface Transaction extends Entity {
     userId: string;
@@ -303,6 +304,49 @@ export interface RecurringSplit extends Entity {
     contactId: string;
     mode: SplitMode;
     value: number;
+}
+
+/**
+ * RF9. Money owed to the user (`RECEIVABLE`) or by the user (`PAYABLE`) by a
+ * person of their circle, in a category and a currency. `amount` is positive;
+ * `exchangeRate` is frozen when the debt is created, or inherited from the
+ * item it was born from, so `baseAmount` cancels that item's part exactly
+ * (MODEL.md § Debt).
+ *
+ * `paidAmount` is derived from the transactions whose `paidDebtId` points
+ * here, never edited as a counter (decision 17); `status` follows it, except
+ * `CANCELLED`, which the user sets. Both are a cache the repository rewrites
+ * whenever a payment changes. `paidBaseAmount` is `paidAmount * exchangeRate`.
+ *
+ * `contactId` is null only after the person was purged. `dueDate` is a day,
+ * `YYYY-MM-DD`, or null for a debt that weighs on no month. `originId` is the
+ * item it was adjudicated from (RF4, RF7), and `originDebtId` the overpaid
+ * debt it reverses.
+ *
+ * `createdByUserId`, `sharedId` and `approvalStatus` describe debts shared
+ * with a linked person, which arrive with RF12: until then the user created
+ * every debt, none is shared, and all are `AUTO`.
+ */
+export interface Debt extends Entity {
+    userId: string;
+    createdByUserId: string;
+    contactId: string | null;
+    sharedId: string | null;
+    direction: DebtDirection;
+    typeId: string;
+    name: string;
+    currency: Currency;
+    amount: number;
+    paidAmount: number;
+    exchangeRate: number;
+    baseAmount: number;
+    paidBaseAmount: number;
+    status: DebtStatus;
+    approvalStatus: ApprovalStatus;
+    dueDate: string | null;
+    paidAt: string | null;
+    originId: string | null;
+    originDebtId: string | null;
 }
 
 /** Where a transaction came from (RF4); derived from its references, never stored. */

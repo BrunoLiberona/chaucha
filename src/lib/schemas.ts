@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { isCreditType } from "./accounts";
 import { parseDay } from "./dates";
-import { parseAmount, parsePercent, parseRate } from "./money";
+import { currencyDecimals, parseAmount, parsePercent, parseRate } from "./money";
 
 /** RF1: a name is required to use the application. */
 export const profileSchema = z.object({
@@ -180,6 +180,11 @@ export type TransactionTypeValues = z.output<typeof transactionTypeSchema>;
  * they differ. `accountId` is "" only for a transaction whose account was
  * purged, and comes out as null. `day` is typed as DD/MM/AAAA and comes out
  * as `YYYY-MM-DD`.
+ *
+ * Each line may be shared with people of the circle (RF4, RF9), each part a
+ * fixed amount or a percentage of the line, which comes out as an amount
+ * rounded to the currency. Only money that leaves the account is shared, and
+ * the parts cannot add up to more than the line.
  */
 export const transactionSchema = z
     .object({
@@ -203,6 +208,14 @@ export const transactionSchema = z
                     typeId: z.string(),
                     quantity: z.string(),
                     amount: z.string(),
+                    shares: z.array(
+                        z.object({
+                            id: z.string(),
+                            contactId: z.string(),
+                            mode: z.enum(["FIXED", "PERCENT"]),
+                            value: z.string(),
+                        }),
+                    ),
                 }),
             )
             .min(1, "Agrega al menos un ítem"),
@@ -254,6 +267,45 @@ export const transactionSchema = z
             else if (parsed.value <= 0) issue("amount", "Ingresa un monto mayor que cero");
             else amount = sign * parsed.value;
 
+            // The parts of other people, as amounts of the line.
+            const scale = 10 ** currencyDecimals(values.currency);
+            const shares = (values.direction === "OUT" ? item.shares : []).map(
+                (share, position) => {
+                    /**
+                     * Reports a problem on one field of this part.
+                     */
+                    function shareIssue(field: string, message: string): void {
+                        ctx.addIssue({
+                            code: "custom",
+                            path: ["items", index, "shares", position, field],
+                            message,
+                        });
+                    }
+
+                    if (share.contactId === "") shareIssue("contactId", "Elige una persona");
+                    const value =
+                        share.mode === "PERCENT"
+                            ? parsePercent(share.value)
+                            : parseAmount(share.value, values.currency);
+                    let shareAmount = 0;
+                    if ("error" in value) shareIssue("value", value.error);
+                    else if (value.value <= 0)
+                        shareIssue("value", "Ingresa un monto mayor que cero");
+                    else if (share.mode === "FIXED") shareAmount = value.value;
+                    else
+                        shareAmount =
+                            Math.round((Math.abs(amount) * value.value * scale) / 100) / scale;
+                    return {
+                        id: share.id === "" ? undefined : share.id,
+                        contactId: share.contactId,
+                        amount: shareAmount,
+                    };
+                },
+            );
+            if (shares.reduce((sum, share) => sum + share.amount, 0) > Math.abs(amount) + 1e-9) {
+                issue("shares", "Lo adjudicado no puede pasar del monto del ítem");
+            }
+
             return {
                 id: item.id === "" ? undefined : item.id,
                 name,
@@ -262,6 +314,7 @@ export const transactionSchema = z
                 quantity,
                 amount,
                 exchangeRate,
+                shares,
             };
         });
 
@@ -503,6 +556,73 @@ export const occurrenceSchema = z
 
 export type OccurrenceFormValues = z.input<typeof occurrenceSchema>;
 export type OccurrenceValues = z.output<typeof occurrenceSchema>;
+
+/**
+ * RF9. The amount is typed positive and `direction` says who owes whom. The
+ * rate is asked only for a currency other than the base one, and frozen when
+ * the debt is created. The due date is optional: a debt without one weighs on
+ * no month. A person is "" only on a debt whose person was purged, and comes
+ * out as null.
+ */
+export const debtSchema = z
+    .object({
+        direction: z.enum(["RECEIVABLE", "PAYABLE"]),
+        name: z
+            .string()
+            .trim()
+            .min(1, "Ponle un nombre a la deuda")
+            .max(80, "Máximo 80 caracteres"),
+        contactId: z.string(),
+        typeId: z.string(),
+        currency: z.string(),
+        baseCurrency: z.string(),
+        exchangeRate: z.string(),
+        amount: z.string(),
+        dueDate: z.string(),
+    })
+    .transform((values, ctx) => {
+        /**
+         * Reports a problem on one field.
+         */
+        function issue(field: string, message: string): void {
+            ctx.addIssue({ code: "custom", path: [field], message });
+        }
+
+        if (values.typeId === "") issue("typeId", "Elige una categoría");
+        const amount = positiveAmount(values.amount, values.currency, (message) => {
+            issue("amount", message);
+        });
+
+        // The rate, only for a currency other than the base one.
+        let exchangeRate = 1;
+        if (values.currency !== values.baseCurrency) {
+            const parsed = parseRate(values.exchangeRate);
+            if ("error" in parsed) issue("exchangeRate", parsed.error);
+            else exchangeRate = parsed.value;
+        }
+
+        // The due date, when there is one.
+        let dueDate: string | null = null;
+        if (values.dueDate.trim() !== "") {
+            const parsed = parseDay(values.dueDate);
+            if ("error" in parsed) issue("dueDate", parsed.error);
+            else dueDate = parsed.value;
+        }
+
+        return {
+            direction: values.direction,
+            name: values.name,
+            contactId: values.contactId === "" ? null : values.contactId,
+            typeId: values.typeId,
+            currency: values.currency,
+            amount,
+            exchangeRate,
+            dueDate,
+        };
+    });
+
+export type DebtFormValues = z.input<typeof debtSchema>;
+export type DebtValues = z.output<typeof debtSchema>;
 
 const onboardingShape = z.object({
     ...profileSchema.shape,

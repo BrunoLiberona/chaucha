@@ -1,0 +1,733 @@
+import type { JSX } from "react";
+import { useEffect, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+    Alert,
+    AmountInput,
+    Button,
+    Card,
+    DateInput,
+    Field,
+    Input,
+    Select,
+} from "../components/form";
+import { COMMON_CURRENCIES } from "../lib/currencies";
+import { dayToText } from "../lib/dates";
+import { DEBT_STATUS_LABELS, contactName, remaining, surplus } from "../lib/debts";
+import { amountToText, formatMoney } from "../lib/money";
+import { debtSchema, type DebtFormValues, type DebtValues } from "../lib/schemas";
+import { timestampToDay } from "../lib/transactions";
+import { formatYearMonth, selectableTypes, typeLabel } from "../lib/transactionTypes";
+import type { TransactionWithItems } from "../repositories/transactions";
+import { useAccounts } from "../stores/accounts";
+import { useContacts } from "../stores/contacts";
+import { useDebts } from "../stores/debts";
+import { useSession } from "../stores/session";
+import { useTransactions } from "../stores/transactions";
+import { useTransactionTypes } from "../stores/transactionTypes";
+import type { Account, Contact, Debt, TransactionType, User } from "../types";
+
+/**
+ * RF9: registering a debt (`/deudas/nueva`), or seeing, editing, paying,
+ * cancelling and deleting one (`/deudas/:id`). A new one may start for a
+ * person (`?persona=`).
+ */
+export default function DebtEditor(): JSX.Element | null {
+    const { id } = useParams();
+    const [searchParams] = useSearchParams();
+    const user = useSession((s) => s.user);
+    const status = useDebts((s) => s.status);
+    const debts = useDebts((s) => s.debts);
+    const load = useDebts((s) => s.load);
+    const contactsStatus = useContacts((s) => s.status);
+    const contacts = useContacts((s) => s.contacts);
+    const loadContacts = useContacts((s) => s.load);
+    const typesStatus = useTransactionTypes((s) => s.status);
+    const types = useTransactionTypes((s) => s.types);
+    const loadTypes = useTransactionTypes((s) => s.load);
+    const accountsStatus = useAccounts((s) => s.status);
+    const accounts = useAccounts((s) => s.accounts);
+    const loadAccounts = useAccounts((s) => s.load);
+    const transactionsStatus = useTransactions((s) => s.status);
+    const transactions = useTransactions((s) => s.transactions);
+    const loadTransactions = useTransactions((s) => s.load);
+
+    // The accounts offer their currencies; the transactions are the payments
+    // and the item a debt was adjudicated from.
+    useEffect(() => {
+        void load();
+        void loadContacts();
+        void loadTypes();
+        void loadAccounts();
+        void loadTransactions();
+    }, [load, loadContacts, loadTypes, loadAccounts, loadTransactions]);
+
+    if (!user) return null;
+
+    const ready = [status, contactsStatus, typesStatus, accountsStatus, transactionsStatus].every(
+        (s) => s === "ready",
+    );
+    const debt = debts.find((candidate) => candidate.id === id && !candidate.deletedAt);
+    const payments = transactions.filter((transaction) => transaction.paidDebtId === debt?.id);
+    const origin = transactions.find((transaction) =>
+        transaction.items.some((item) => item.id === debt?.originId),
+    );
+    const hasPeople = contacts.some((contact) => !contact.deletedAt);
+
+    return (
+        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+            <div className="mx-auto w-full max-w-lg space-y-4">
+                <header className="flex items-center justify-between">
+                    <h1 className="text-xl font-semibold text-slate-900">
+                        {id ? (debt?.name ?? "Deuda") : "Nueva deuda"}
+                    </h1>
+                    <Link
+                        to="/deudas"
+                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                    >
+                        Volver
+                    </Link>
+                </header>
+
+                {!ready && <p className="text-sm text-slate-500">Cargando…</p>}
+
+                {ready && id && !debt && (
+                    <Alert tone="info">
+                        Esa deuda no existe o fue eliminada.{" "}
+                        <Link to="/deudas" className="font-medium underline underline-offset-2">
+                            Ver tus deudas
+                        </Link>
+                    </Alert>
+                )}
+
+                {ready && !id && !hasPeople && (
+                    <Alert tone="info">
+                        Una deuda es con alguien de tu círculo.{" "}
+                        <Link to="/personas" className="font-medium underline underline-offset-2">
+                            Agrega a alguien
+                        </Link>
+                    </Alert>
+                )}
+
+                {ready && debt && (
+                    <DebtStatus
+                        debt={debt}
+                        debts={debts}
+                        payments={payments}
+                        origin={origin}
+                        types={types}
+                        user={user}
+                    />
+                )}
+
+                {ready && (debt ?? (!id && hasPeople)) && (
+                    <>
+                        {/* Keyed so that moving between debts starts a fresh form. */}
+                        <DebtForm
+                            key={debt?.id ?? "new"}
+                            debt={debt}
+                            locked={
+                                debt !== undefined &&
+                                (debt.originId !== null || payments.length > 0)
+                            }
+                            contacts={contacts}
+                            types={types}
+                            accounts={accounts}
+                            user={user}
+                            contactId={searchParams.get("persona")}
+                        />
+                        {debt && (
+                            <CloseDebt debt={debt} origin={origin} types={types} user={user} />
+                        )}
+                    </>
+                )}
+            </div>
+        </div>
+    );
+}
+
+/**
+ * Where a debt stands: what it was, what was paid and what is left, its
+ * payments, where it came from, and the way to pay it. An overpaid one shows
+ * the surplus and offers the inverse debt, which is the user's explicit
+ * choice (decision 7).
+ */
+function DebtStatus({
+    debt,
+    debts,
+    payments,
+    origin,
+    types,
+    user,
+}: {
+    debt: Debt;
+    debts: Debt[];
+    payments: TransactionWithItems[];
+    origin: TransactionWithItems | undefined;
+    types: TransactionType[];
+    user: User;
+}): JSX.Element {
+    const navigate = useNavigate();
+    const createInverse = useDebts((s) => s.createInverse);
+    const [failure, setFailure] = useState<string | null>(null);
+    const extra = surplus(debt);
+    const inverse = debts.find(
+        (candidate) => candidate.originDebtId === debt.id && !candidate.deletedAt,
+    );
+    const reversed = debts.find((candidate) => candidate.id === debt.originDebtId);
+    const open = debt.status === "OPEN" || debt.status === "PARTIALLY_PAID";
+    const money = (amount: number): string => formatMoney(amount, debt.currency);
+
+    /**
+     * Turns the surplus into a debt the other way, and opens it.
+     */
+    async function reverse(): Promise<void> {
+        setFailure(null);
+        try {
+            const created = await createInverse(debt.id);
+            await navigate(`/deudas/${created.id}`);
+        } catch (error) {
+            setFailure(error instanceof Error ? error.message : "No se pudo generar");
+        }
+    }
+
+    return (
+        <Card title={debt.direction === "PAYABLE" ? "Le debes" : "Te debe"}>
+            <div className="space-y-4">
+                <dl className="grid grid-cols-3 gap-4">
+                    <div>
+                        <dt className="text-sm text-slate-500">Monto</dt>
+                        <dd className="font-semibold text-slate-900 tabular-nums">
+                            {money(debt.amount)}
+                        </dd>
+                    </div>
+                    <div>
+                        <dt className="text-sm text-slate-500">
+                            {debt.direction === "PAYABLE" ? "Pagado" : "Cobrado"}
+                        </dt>
+                        <dd className="font-semibold text-slate-900 tabular-nums">
+                            {money(debt.paidAmount)}
+                        </dd>
+                    </div>
+                    <div>
+                        <dt className="text-sm text-slate-500">Queda</dt>
+                        <dd className="font-semibold text-slate-900 tabular-nums">
+                            {money(remaining(debt))}
+                        </dd>
+                    </div>
+                </dl>
+                <p className="text-sm text-slate-600">
+                    {DEBT_STATUS_LABELS[debt.status]}
+                    {debt.dueDate && ` · vence el ${dayToText(debt.dueDate)}`}
+                    {debt.paidAt &&
+                        ` · saldada el ${dayToText(timestampToDay(debt.paidAt, user.timezone))}`}
+                </p>
+
+                {origin && (
+                    <p className="text-sm text-slate-600">
+                        Adjudicada desde{" "}
+                        <Link
+                            to={`/movimientos/${origin.id}`}
+                            className="font-medium underline underline-offset-2"
+                        >
+                            {origin.name}
+                        </Link>{" "}
+                        del {dayToText(timestampToDay(origin.timestamp, user.timezone))}: descuenta
+                        su monto del gasto de {typeName(debt.typeId, types)} en{" "}
+                        {formatYearMonth(
+                            timestampToDay(origin.timestamp, user.timezone).slice(0, 7),
+                        )}
+                        .
+                    </p>
+                )}
+
+                {reversed && (
+                    <p className="text-sm text-slate-600">
+                        Es el excedente de{" "}
+                        <Link
+                            to={`/deudas/${reversed.id}`}
+                            className="font-medium underline underline-offset-2"
+                        >
+                            {reversed.name}
+                        </Link>
+                        .
+                    </p>
+                )}
+
+                {extra > 0 && (
+                    <Alert tone="info">
+                        Está pagada en exceso por <strong>{money(extra)}</strong>. Lo pagado de más
+                        no suma presupuesto.{" "}
+                        {inverse ? (
+                            <Link
+                                to={`/deudas/${inverse.id}`}
+                                className="font-medium underline underline-offset-2"
+                            >
+                                Ver la deuda inversa
+                            </Link>
+                        ) : (
+                            "Puedes convertirlo en una deuda en sentido contrario."
+                        )}
+                    </Alert>
+                )}
+                {extra > 0 && !inverse && (
+                    <Button variant="secondary" onClick={() => void reverse()}>
+                        Generar deuda inversa
+                    </Button>
+                )}
+                {failure && <Alert>{failure}</Alert>}
+
+                {payments.length > 0 && (
+                    <ul
+                        aria-label="Pagos"
+                        className="divide-y divide-slate-100 border-t border-slate-100 text-sm"
+                    >
+                        {payments.map((payment) => (
+                            <li key={payment.id}>
+                                <Link
+                                    to={`/movimientos/${payment.id}`}
+                                    className="flex justify-between gap-3 py-2 text-slate-700 hover:text-slate-900"
+                                >
+                                    <span>
+                                        {dayToText(
+                                            timestampToDay(payment.timestamp, user.timezone),
+                                        )}{" "}
+                                        · {payment.name}
+                                    </span>
+                                    <span className="shrink-0 tabular-nums">
+                                        {money(
+                                            Math.abs(
+                                                payment.items.reduce(
+                                                    (sum, item) => sum + item.amount,
+                                                    0,
+                                                ),
+                                            ),
+                                        )}
+                                    </span>
+                                </Link>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+
+                {open &&
+                    (debt.contactId === null ? (
+                        <Alert tone="info">
+                            Esta deuda no tiene persona: asígnale una para poder pagarla.
+                        </Alert>
+                    ) : (
+                        <Link
+                            to={`/movimientos/nueva?deuda=${debt.id}`}
+                            className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
+                        >
+                            {debt.direction === "PAYABLE" ? "Registrar pago" : "Registrar cobro"}
+                        </Link>
+                    ))}
+            </div>
+        </Card>
+    );
+}
+
+/**
+ * A category's name, with its parent's, as the pickers show it.
+ */
+function typeName(typeId: string, types: TransactionType[]): string {
+    const type = types.find((candidate) => candidate.id === typeId);
+    return type ? typeLabel(type, types) : "su categoría";
+}
+
+/**
+ * What the user decides about a debt. One adjudicated from an item stays owed
+ * to the user and in the item's currency; one with payments keeps its
+ * currency. A cancelled debt is only read.
+ */
+function DebtForm({
+    debt,
+    locked,
+    contacts,
+    types,
+    accounts,
+    user,
+    contactId,
+}: {
+    debt: Debt | undefined;
+    locked: boolean;
+    contacts: Contact[];
+    types: TransactionType[];
+    accounts: Account[];
+    user: User;
+    contactId: string | null;
+}): JSX.Element {
+    const navigate = useNavigate();
+    const create = useDebts((s) => s.create);
+    const update = useDebts((s) => s.update);
+    const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(
+        null,
+    );
+    const initial = toFormValues(debt, contacts, user, contactId);
+    const {
+        register,
+        handleSubmit,
+        control,
+        setValue,
+        formState: { errors, isSubmitting },
+    } = useForm<DebtFormValues, unknown, DebtValues>({
+        resolver: zodResolver(debtSchema),
+        defaultValues: initial,
+    });
+    const [direction, currency] = useWatch({ control, name: ["direction", "currency"] });
+    const cancelled = debt?.status === "CANCELLED";
+
+    // Active people, plus the debt's own if they were deleted since.
+    const people = contacts.filter(
+        (contact) => !contact.deletedAt || contact.id === debt?.contactId,
+    );
+
+    // Expense leaves, plus the debt's own category if it no longer is one.
+    const selectable = selectableTypes(types).filter((type) => type.kind === "EXPENSE");
+    const categories = [
+        ...selectable,
+        ...types.filter((type) => type.id === debt?.typeId && !selectable.includes(type)),
+    ];
+
+    // The base currency, the accounts' and the common ones, each once.
+    const currencies = [
+        ...new Set([
+            user.baseCurrency,
+            ...(debt ? [debt.currency] : []),
+            ...accounts.filter((account) => !account.deletedAt).map((account) => account.currency),
+            ...COMMON_CURRENCIES.map((option) => option.code),
+        ]),
+    ];
+
+    /**
+     * Stores the debt: a new one opens, an edited one stays.
+     */
+    async function onSubmit(values: DebtValues): Promise<void> {
+        setMessage(null);
+        try {
+            if (debt) {
+                await update(debt.id, values);
+                setMessage({ tone: "success", text: "Guardado" });
+            } else {
+                const created = await create(values);
+                await navigate(`/deudas/${created.id}`, { replace: true });
+            }
+        } catch (error) {
+            setMessage({
+                tone: "error",
+                text: error instanceof Error ? error.message : "No se pudo guardar",
+            });
+        }
+    }
+
+    return (
+        <Card title="Datos de la deuda">
+            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+                <fieldset disabled={cancelled} className="space-y-4">
+                    <fieldset>
+                        <legend className="mb-1.5 text-sm font-medium text-slate-700">
+                            Quién le debe a quién
+                        </legend>
+                        {debt?.originId != null ? (
+                            <p className="text-sm text-slate-600">
+                                Te la deben: se adjudicó desde una transacción tuya.
+                            </p>
+                        ) : (
+                            <div className="grid grid-cols-2 gap-2">
+                                {(
+                                    [
+                                        ["RECEIVABLE", "Me deben"],
+                                        ["PAYABLE", "Debo yo"],
+                                    ] as const
+                                ).map(([value, label]) => (
+                                    <label
+                                        key={value}
+                                        className={`cursor-pointer rounded-lg border px-3 py-2 text-center text-sm transition ${
+                                            direction === value
+                                                ? "border-slate-900 bg-slate-900 text-white"
+                                                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                                        }`}
+                                    >
+                                        <input
+                                            {...register("direction")}
+                                            type="radio"
+                                            value={value}
+                                            className="sr-only"
+                                        />
+                                        {label}
+                                    </label>
+                                ))}
+                            </div>
+                        )}
+                    </fieldset>
+
+                    <Field label="Nombre" error={errors.name?.message}>
+                        <Input
+                            {...register("name")}
+                            maxLength={80}
+                            placeholder="Almuerzo, préstamo…"
+                        />
+                    </Field>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <Field label="Persona" error={errors.contactId?.message}>
+                            <Select {...register("contactId")}>
+                                {debt?.contactId === null ? (
+                                    <option value="">Sin persona (purgada)</option>
+                                ) : (
+                                    <option value="">Elige una persona</option>
+                                )}
+                                {people.map((contact) => (
+                                    <option key={contact.id} value={contact.id}>
+                                        {contactName(contact.id, contacts)}
+                                    </option>
+                                ))}
+                            </Select>
+                        </Field>
+                        <Field label="Categoría" error={errors.typeId?.message}>
+                            <Select {...register("typeId")}>
+                                <option value="">Elige una categoría</option>
+                                {categories.map((type) => (
+                                    <option key={type.id} value={type.id}>
+                                        {type.icon} {typeLabel(type, types)}
+                                        {type.deletedAt ? " (eliminada)" : ""}
+                                    </option>
+                                ))}
+                            </Select>
+                        </Field>
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <Field label={`Monto (${currency})`} error={errors.amount?.message}>
+                            <AmountInput
+                                {...register("amount")}
+                                currency={currency}
+                                placeholder="0"
+                            />
+                        </Field>
+                        <Field
+                            label="Moneda"
+                            hint={
+                                locked
+                                    ? "Va en la moneda de su transacción o de sus pagos."
+                                    : undefined
+                            }
+                        >
+                            {locked ? (
+                                <Input value={currency} readOnly />
+                            ) : (
+                                <Select {...register("currency")}>
+                                    {currencies.map((code) => (
+                                        <option key={code} value={code}>
+                                            {code}
+                                        </option>
+                                    ))}
+                                </Select>
+                            )}
+                        </Field>
+                    </div>
+
+                    {currency !== user.baseCurrency && (
+                        <Field
+                            label="Tipo de cambio"
+                            error={errors.exchangeRate?.message}
+                            hint={`Cuántos ${user.baseCurrency} vale 1 ${currency}, fijo desde que se registra.`}
+                        >
+                            {locked ? (
+                                <Input value={initial.exchangeRate} readOnly />
+                            ) : (
+                                <Input
+                                    {...register("exchangeRate")}
+                                    inputMode="decimal"
+                                    autoComplete="off"
+                                />
+                            )}
+                        </Field>
+                    )}
+
+                    <Field
+                        label="Fecha límite"
+                        error={errors.dueDate?.message}
+                        hint={
+                            direction === "PAYABLE"
+                                ? "Lo que queda por pagar cuenta como comprometido en el mes de esta fecha. Sin fecha no afecta ningún mes."
+                                : "Opcional."
+                        }
+                    >
+                        <DateInput
+                            {...register("dueDate")}
+                            onPick={(text) => {
+                                setValue("dueDate", text, { shouldValidate: true });
+                            }}
+                        />
+                    </Field>
+                </fieldset>
+
+                {cancelled && <Alert tone="info">La deuda está anulada.</Alert>}
+                {message && <Alert tone={message.tone}>{message.text}</Alert>}
+
+                {!cancelled && (
+                    <Button type="submit" disabled={isSubmitting}>
+                        {isSubmitting ? "Guardando…" : debt ? "Guardar cambios" : "Registrar deuda"}
+                    </Button>
+                )}
+            </form>
+        </Card>
+    );
+}
+
+/**
+ * The form's starting text: the debt as stored, or a new one the user owes,
+ * in the base currency, with the person it was opened for.
+ */
+function toFormValues(
+    debt: Debt | undefined,
+    contacts: Contact[],
+    user: User,
+    contactId: string | null,
+): DebtFormValues {
+    if (!debt) {
+        const person = contacts.find((contact) => contact.id === contactId && !contact.deletedAt);
+        return {
+            direction: "PAYABLE",
+            name: "",
+            contactId: person?.id ?? "",
+            typeId: "",
+            currency: user.baseCurrency,
+            baseCurrency: user.baseCurrency,
+            exchangeRate: "",
+            amount: "",
+            dueDate: "",
+        };
+    }
+
+    return {
+        direction: debt.direction,
+        name: debt.name,
+        contactId: debt.contactId ?? "",
+        typeId: debt.typeId,
+        currency: debt.currency,
+        baseCurrency: user.baseCurrency,
+        exchangeRate:
+            debt.currency === user.baseCurrency
+                ? ""
+                : new Intl.NumberFormat("es-CL", {
+                      maximumFractionDigits: 6,
+                      useGrouping: false,
+                  }).format(debt.exchangeRate),
+        amount: amountToText(debt.amount, debt.currency),
+        dueDate: debt.dueDate ? dayToText(debt.dueDate) : "",
+    };
+}
+
+/**
+ * Cancelling a debt still owed, which keeps it in the history, and deleting
+ * one, which removes it; its payments stay either way. Both give back to the
+ * category what was adjudicated and not collected (decision 50), which moves
+ * the figures of a past month, and the confirmation warns about it.
+ */
+function CloseDebt({
+    debt,
+    origin,
+    types,
+    user,
+}: {
+    debt: Debt;
+    origin: TransactionWithItems | undefined;
+    types: TransactionType[];
+    user: User;
+}): JSX.Element {
+    const navigate = useNavigate();
+    const cancel = useDebts((s) => s.cancel);
+    const remove = useDebts((s) => s.remove);
+    const [confirming, setConfirming] = useState<"cancel" | "delete" | null>(null);
+    const [failure, setFailure] = useState<string | null>(null);
+    const open = debt.status === "OPEN" || debt.status === "PARTIALLY_PAID";
+
+    // What goes back to the category, and in which month.
+    const back = remaining(debt);
+    const month = origin
+        ? formatYearMonth(timestampToDay(origin.timestamp, user.timezone).slice(0, 7))
+        : null;
+    const warning =
+        debt.direction === "RECEIVABLE" && month !== null && back > 0 && debt.status !== "CANCELLED"
+            ? ` Los ${formatMoney(back, debt.currency)} que no se cobraron vuelven al gasto de ${typeName(debt.typeId, types)} en ${month}, y cambian las cifras de ese mes.`
+            : "";
+
+    /**
+     * Cancels or deletes the debt, as confirmed.
+     */
+    async function confirm(): Promise<void> {
+        setFailure(null);
+        try {
+            if (confirming === "cancel") {
+                await cancel(debt.id);
+                setConfirming(null);
+            } else {
+                await remove(debt.id);
+                await navigate("/deudas");
+            }
+        } catch (error) {
+            setFailure(error instanceof Error ? error.message : "No se pudo completar");
+        }
+    }
+
+    return (
+        <Card
+            title="Anular o eliminar"
+            description="Anularla la deja en tu historial; eliminarla la quita. Sus pagos se conservan en ambos casos y siguen contando en su mes."
+        >
+            {confirming ? (
+                <div className="space-y-3">
+                    <p className="text-sm text-slate-700">
+                        ¿{confirming === "cancel" ? "Anular" : "Eliminar"}{" "}
+                        <strong>{debt.name}</strong>?{warning}
+                        {confirming === "delete" && " No se puede deshacer."}
+                    </p>
+                    <div className="flex gap-2">
+                        <Button onClick={() => void confirm()}>
+                            {confirming === "cancel" ? "Anular" : "Eliminar"}
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            onClick={() => {
+                                setConfirming(null);
+                            }}
+                        >
+                            Volver atrás
+                        </Button>
+                    </div>
+                </div>
+            ) : (
+                <div className="flex flex-wrap gap-2">
+                    {open && (
+                        <Button
+                            variant="secondary"
+                            onClick={() => {
+                                setConfirming("cancel");
+                            }}
+                        >
+                            Anular deuda
+                        </Button>
+                    )}
+                    <Button
+                        variant="secondary"
+                        onClick={() => {
+                            setConfirming("delete");
+                        }}
+                    >
+                        Eliminar deuda
+                    </Button>
+                </div>
+            )}
+            {failure && (
+                <div className="mt-3">
+                    <Alert>{failure}</Alert>
+                </div>
+            )}
+        </Card>
+    );
+}

@@ -1,0 +1,472 @@
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import DebtEditor from "./DebtEditor";
+import Debts from "./Debts";
+import type { TransactionWithItems } from "../repositories/transactions";
+import { useAccounts } from "../stores/accounts";
+import { useContacts } from "../stores/contacts";
+import { useDebts } from "../stores/debts";
+import { useSession } from "../stores/session";
+import { useTransactions } from "../stores/transactions";
+import { useTransactionTypes } from "../stores/transactionTypes";
+import type { Account, Contact, Debt, TransactionType, User } from "../types";
+
+/**
+ * RF9 on screen: the debts with what is owed each way, filtered through the
+ * URL; registering one; and one debt with its payments, its surplus, where it
+ * came from, and cancelling or deleting it. The store's actions are spies;
+ * the store itself is real.
+ */
+
+const initialDebts = useDebts.getState();
+const initialContacts = useContacts.getState();
+const initialTypes = useTransactionTypes.getState();
+const initialAccounts = useAccounts.getState();
+const initialTransactions = useTransactions.getState();
+const initialSession = useSession.getState();
+
+const stamps = {
+    createdAt: "2026-10-01T12:00:00.000Z",
+    updatedAt: "2026-10-01T12:00:00.000Z",
+    deletedAt: null,
+};
+
+const user: User = {
+    ...stamps,
+    id: "user-1",
+    name: "Bruno",
+    baseCurrency: "CLP",
+    timezone: "America/Santiago",
+    uid: null,
+    email: null,
+};
+
+/**
+ * A person of the circle.
+ */
+function aContact(id: string, name: string, overrides: Partial<Contact> = {}): Contact {
+    return {
+        ...stamps,
+        id,
+        userId: "user-1",
+        linkedUserId: null,
+        name,
+        status: "NONE",
+        debtPermission: "NONE",
+        ...overrides,
+    };
+}
+
+/**
+ * A CLP debt with Ana in Salud, owed by the user and open, unless told
+ * otherwise.
+ */
+function aDebt(id: string, overrides: Partial<Debt> = {}): Debt {
+    return {
+        ...stamps,
+        id,
+        userId: "user-1",
+        createdByUserId: "user-1",
+        contactId: "ana",
+        sharedId: null,
+        direction: "PAYABLE",
+        typeId: "salud",
+        name: id,
+        currency: "CLP",
+        amount: 20000,
+        paidAmount: 0,
+        exchangeRate: 1,
+        baseAmount: 20000,
+        paidBaseAmount: 0,
+        status: "OPEN",
+        approvalStatus: "AUTO",
+        dueDate: "2026-10-20",
+        paidAt: null,
+        originId: null,
+        originDebtId: null,
+        ...overrides,
+    };
+}
+
+const salud: TransactionType = {
+    ...stamps,
+    id: "salud",
+    userId: "user-1",
+    parentId: null,
+    name: "Salud",
+    icon: "💊",
+    color: "#64748b",
+    kind: "EXPENSE",
+    isSystem: false,
+};
+
+const rut: Account = {
+    ...stamps,
+    id: "rut",
+    userId: "user-1",
+    name: "Cuenta RUT",
+    institution: "BancoEstado",
+    type: "SIGHT",
+    currency: "CLP",
+    initialBalance: 0,
+    creditLimit: null,
+    statementClosingDay: null,
+    paymentDueDay: null,
+    paymentAccountId: null,
+};
+
+/**
+ * A CLP transaction on the Cuenta RUT with a single line in Salud.
+ */
+function aTransaction(
+    id: string,
+    amount: number,
+    overrides: Partial<TransactionWithItems> = {},
+): TransactionWithItems {
+    return {
+        ...stamps,
+        id,
+        userId: "user-1",
+        accountId: "rut",
+        name: id,
+        timestamp: "2026-09-15T15:00:00.000Z",
+        statementId: null,
+        paidDebtId: null,
+        scheduledOccurrenceId: null,
+        transferId: null,
+        items: [
+            {
+                ...stamps,
+                id: `${id}-0`,
+                userId: "user-1",
+                transactionId: id,
+                typeId: "salud",
+                name: id,
+                currency: "CLP",
+                quantity: 1,
+                amount,
+                exchangeRate: 1,
+                baseAmount: amount,
+                position: 0,
+            },
+        ],
+        ...overrides,
+    };
+}
+
+let actions: Record<string, Mock>;
+
+beforeEach(() => {
+    actions = {
+        create: vi.fn().mockResolvedValue({ id: "nueva" }),
+        update: vi.fn().mockResolvedValue(undefined),
+        cancel: vi.fn().mockResolvedValue(undefined),
+        remove: vi.fn().mockResolvedValue(undefined),
+        createInverse: vi.fn().mockResolvedValue({ id: "inversa" }),
+    };
+
+    useSession.setState(initialSession, true);
+    useSession.setState({ status: "ready", user });
+    useDebts.setState(initialDebts, true);
+    useDebts.setState({
+        status: "ready",
+        debts: [
+            aDebt("Dentista", { paidAmount: 5000, status: "PARTIALLY_PAID" }),
+            aDebt("Préstamo", { direction: "RECEIVABLE", contactId: "beto", amount: 50000 }),
+            aDebt("Viejo", { contactId: null, status: "PAID", paidAmount: 20000 }),
+            aDebt("Noviembre", { dueDate: "2026-11-02" }),
+        ],
+        load: vi.fn().mockResolvedValue(undefined),
+        ...actions,
+    });
+    useContacts.setState(initialContacts, true);
+    useContacts.setState({
+        status: "ready",
+        contacts: [
+            aContact("ana", "Ana"),
+            aContact("beto", "Beto", { deletedAt: "2026-10-02T12:00:00.000Z" }),
+        ],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+    useTransactionTypes.setState(initialTypes, true);
+    useTransactionTypes.setState({
+        status: "ready",
+        types: [salud],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+    useAccounts.setState(initialAccounts, true);
+    useAccounts.setState({
+        status: "ready",
+        accounts: [rut],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+    useTransactions.setState(initialTransactions, true);
+    useTransactions.setState({
+        status: "ready",
+        transactions: [],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+});
+
+/**
+ * Renders the debt screens at a path.
+ */
+function renderAt(path: string): void {
+    render(
+        <MemoryRouter initialEntries={[path]}>
+            <Routes>
+                <Route path="/deudas" element={<Debts />} />
+                <Route path="/deudas/nueva" element={<DebtEditor />} />
+                <Route path="/deudas/:id" element={<DebtEditor />} />
+            </Routes>
+        </MemoryRouter>,
+    );
+}
+
+/**
+ * The names of the debts listed.
+ */
+function listed(): string[] {
+    const list = screen.queryByRole("list", { name: "Deudas" });
+    if (!list) return [];
+    return within(list)
+        .getAllByRole("link")
+        .map((link) => link.querySelector("p")?.textContent ?? "");
+}
+
+describe("the list", () => {
+    it("shows what is owed each way and the debts still owed, with their people", () => {
+        renderAt("/deudas");
+
+        const totals = screen.getByRole("region", { name: "Saldo con tus personas" });
+        expect(totals).toHaveTextContent("Te deben$50.000");
+        expect(totals).toHaveTextContent("Debes$35.000");
+        expect(listed()).toEqual(["Dentista", "Préstamo", "Noviembre"]);
+        expect(screen.getByRole("link", { name: /Dentista/ })).toHaveTextContent(
+            "Debes · Ana · vence 20/10/2026",
+        );
+        expect(screen.getByRole("link", { name: /Dentista/ })).toHaveTextContent(
+            "$15.000Pagada en parte · de $20.000",
+        );
+        expect(screen.getByRole("link", { name: /Préstamo/ })).toHaveTextContent(
+            "Te deben · Beto (eliminada)",
+        );
+    });
+
+    it("opens narrowed down as the month's summary links to it, until asked for every month", async () => {
+        const events = userEvent.setup();
+        renderAt("/deudas?tipo=en-contra&vence=2026-10&categoria=salud");
+
+        expect(listed()).toEqual(["Dentista"]);
+        expect(screen.getByText(/Vencen en octubre de 2026/)).toBeInTheDocument();
+
+        await events.click(screen.getByRole("button", { name: "Ver todos los meses" }));
+        expect(listed()).toEqual(["Dentista", "Noviembre"]);
+    });
+
+    it("shows the settled ones on request, a purged person's without anyone", async () => {
+        const events = userEvent.setup();
+        renderAt("/deudas");
+
+        await events.selectOptions(screen.getByLabelText("Estado"), "SETTLED");
+
+        expect(listed()).toEqual(["Viejo"]);
+        expect(screen.getByRole("link", { name: /Viejo/ })).toHaveTextContent(
+            "Sin persona (purgada)",
+        );
+    });
+});
+
+describe("a new debt", () => {
+    it("is registered with what the user typed, and opens", async () => {
+        const events = userEvent.setup();
+        renderAt("/deudas/nueva");
+
+        await events.click(screen.getByText("Me deben"));
+        await events.type(screen.getByLabelText("Nombre"), "Préstamo");
+        await events.selectOptions(screen.getByLabelText("Persona"), "ana");
+        await events.selectOptions(screen.getByLabelText("Categoría"), "salud");
+        await events.type(screen.getByLabelText("Monto (CLP)"), "30000");
+        await events.type(screen.getByLabelText(/Fecha límite/), "15112026");
+        await events.click(screen.getByRole("button", { name: "Registrar deuda" }));
+
+        expect(actions.create).toHaveBeenCalledWith({
+            direction: "RECEIVABLE",
+            name: "Préstamo",
+            contactId: "ana",
+            typeId: "salud",
+            currency: "CLP",
+            amount: 30000,
+            exchangeRate: 1,
+            dueDate: "2026-11-15",
+        });
+    });
+
+    it("starts with the person it was opened for, offering only active people", () => {
+        renderAt("/deudas/nueva?persona=ana");
+
+        const person = screen.getByLabelText("Persona");
+        expect(person).toHaveValue("ana");
+        expect(within(person).queryByText(/Beto/)).not.toBeInTheDocument();
+    });
+
+    it("asks for someone in the circle first", () => {
+        useContacts.setState({ contacts: [] });
+        renderAt("/deudas/nueva");
+
+        expect(screen.getByText(/Una deuda es con alguien de tu círculo/)).toBeInTheDocument();
+        expect(screen.queryByLabelText("Nombre")).not.toBeInTheDocument();
+    });
+});
+
+describe("a debt", () => {
+    it("shows what was paid and what is left, its payments, and the way to pay the rest", () => {
+        useTransactions.setState({
+            transactions: [aTransaction("Abono", -5000, { paidDebtId: "Dentista" })],
+        });
+        renderAt("/deudas/Dentista");
+
+        expect(screen.getByText("Pagado").nextElementSibling).toHaveTextContent("$5.000");
+        expect(screen.getByText("Queda").nextElementSibling).toHaveTextContent("$15.000");
+        expect(
+            within(screen.getByRole("list", { name: "Pagos" })).getByRole("link"),
+        ).toHaveTextContent("15/09/2026 · Abono$5.000");
+        expect(screen.getByRole("link", { name: "Registrar pago" })).toHaveAttribute(
+            "href",
+            "/movimientos/nueva?deuda=Dentista",
+        );
+    });
+
+    it("keeps the currency of a debt with payments", () => {
+        useTransactions.setState({
+            transactions: [aTransaction("Abono", -5000, { paidDebtId: "Dentista" })],
+        });
+        renderAt("/deudas/Dentista");
+
+        expect(screen.getByLabelText(/Moneda/)).toHaveAttribute("readonly");
+    });
+
+    it("saves what the user changed", async () => {
+        const events = userEvent.setup();
+        renderAt("/deudas/Dentista");
+
+        const amount = screen.getByLabelText("Monto (CLP)");
+        await events.clear(amount);
+        await events.type(amount, "25000");
+        await events.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+        expect(actions.update).toHaveBeenCalledWith(
+            "Dentista",
+            expect.objectContaining({ amount: 25000, contactId: "ana" }),
+        );
+        expect(await screen.findByText("Guardado")).toBeInTheDocument();
+    });
+
+    it("shows the surplus of an overpaid debt and turns it into the inverse debt on request", async () => {
+        const events = userEvent.setup();
+        useDebts.setState({
+            debts: [aDebt("Dentista", { amount: 12000, paidAmount: 20000, status: "PAID" })],
+        });
+        renderAt("/deudas/Dentista");
+
+        expect(screen.getByText(/Está pagada en exceso por/)).toHaveTextContent("$8.000");
+        await events.click(screen.getByRole("button", { name: "Generar deuda inversa" }));
+        expect(actions.createInverse).toHaveBeenCalledWith("Dentista");
+    });
+
+    it("links to the inverse debt once it exists, instead of offering another", () => {
+        useDebts.setState({
+            debts: [
+                aDebt("Dentista", { amount: 12000, paidAmount: 20000, status: "PAID" }),
+                aDebt("Excedente", { direction: "RECEIVABLE", originDebtId: "Dentista" }),
+            ],
+        });
+        renderAt("/deudas/Dentista");
+
+        expect(screen.getByRole("link", { name: "Ver la deuda inversa" })).toHaveAttribute(
+            "href",
+            "/deudas/Excedente",
+        );
+        expect(
+            screen.queryByRole("button", { name: "Generar deuda inversa" }),
+        ).not.toBeInTheDocument();
+    });
+
+    it("of a purged person asks for another before it can be paid", () => {
+        useDebts.setState({ debts: [aDebt("Huérfana", { contactId: null })] });
+        renderAt("/deudas/Huérfana");
+
+        expect(screen.getByLabelText("Persona")).toHaveValue("");
+        expect(screen.getByText(/asígnale una para poder pagarla/)).toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: "Registrar pago" })).not.toBeInTheDocument();
+    });
+});
+
+describe("a debt adjudicated from a transaction", () => {
+    beforeEach(() => {
+        useDebts.setState({
+            debts: [
+                aDebt("Farmacia de Ana", {
+                    direction: "RECEIVABLE",
+                    originId: "Farmacia-0",
+                    amount: 15000,
+                    paidAmount: 5000,
+                    status: "PARTIALLY_PAID",
+                }),
+            ],
+        });
+        useTransactions.setState({ transactions: [aTransaction("Farmacia", -30000)] });
+    });
+
+    it("says where it came from and stays owed to the user, in its item's currency", () => {
+        renderAt("/deudas/Farmacia de Ana");
+
+        expect(screen.getByRole("link", { name: "Farmacia" })).toHaveAttribute(
+            "href",
+            "/movimientos/Farmacia",
+        );
+        expect(screen.getByText(/descuenta su monto del gasto de Salud/)).toHaveTextContent(
+            "septiembre de 2026",
+        );
+        expect(screen.queryByText("Debo yo")).not.toBeInTheDocument();
+        expect(screen.getByLabelText(/Moneda/)).toHaveAttribute("readonly");
+        expect(screen.getByRole("link", { name: "Registrar cobro" })).toBeInTheDocument();
+    });
+
+    it("warns that cancelling gives back to a past month what was not collected", async () => {
+        const events = userEvent.setup();
+        renderAt("/deudas/Farmacia de Ana");
+
+        await events.click(screen.getByRole("button", { name: "Anular deuda" }));
+        expect(
+            screen.getByText(/Los \$10.000 que no se cobraron vuelven al gasto de Salud/),
+        ).toHaveTextContent("en septiembre de 2026, y cambian las cifras de ese mes");
+
+        await events.click(screen.getByRole("button", { name: "Anular" }));
+        expect(actions.cancel).toHaveBeenCalledWith("Farmacia de Ana");
+    });
+});
+
+describe("closing a debt", () => {
+    it("deletes it after asking", async () => {
+        const events = userEvent.setup();
+        renderAt("/deudas/Dentista");
+
+        await events.click(screen.getByRole("button", { name: "Eliminar deuda" }));
+        expect(actions.remove).not.toHaveBeenCalled();
+        await events.click(screen.getByRole("button", { name: "Eliminar" }));
+
+        expect(actions.remove).toHaveBeenCalledWith("Dentista");
+    });
+
+    it("shows a cancelled debt without offering to edit or cancel it again", () => {
+        useDebts.setState({ debts: [aDebt("Dentista", { status: "CANCELLED" })] });
+        renderAt("/deudas/Dentista");
+
+        expect(screen.getByText("La deuda está anulada.")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Guardar cambios" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Anular deuda" })).not.toBeInTheDocument();
+    });
+});

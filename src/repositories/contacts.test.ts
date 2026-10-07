@@ -143,7 +143,11 @@ describe("purging a person", () => {
         await shareIsapreWith(ana.id);
         await deleteContact(ana.id);
 
-        expect(await contactPurgePreview(ana.id)).toEqual({ splits: 1 });
+        expect(await contactPurgePreview(ana.id)).toEqual({
+            splits: 1,
+            openDebts: 0,
+            settledDebts: 0,
+        });
         await purgeContact(ana.id);
 
         expect(await db.contacts.get(ana.id)).toBeUndefined();

@@ -1,6 +1,7 @@
 import { db } from "../lib/db";
 import { newId, now } from "../lib/id";
 import type { Contact } from "../types";
+import { debtsOfContact, detachContact } from "./debts";
 
 /**
  * Everything about a person the user decides. Linking them to an account of
@@ -9,11 +10,14 @@ import type { Contact } from "../types";
 export type ContactInput = Pick<Contact, "name">;
 
 /**
- * What purging a person takes with them, for the confirmation: the splits of
- * recurrences they had a part in. Their debts join with RF9.
+ * What purging a person would do, for the confirmation: the splits of
+ * recurrences they had a part in go with them, their settled debts stay
+ * without a person, and an open debt keeps them from being purged at all.
  */
 export interface ContactPurgePreview {
     splits: number;
+    openDebts: number;
+    settledDebts: number;
 }
 
 /**
@@ -116,23 +120,32 @@ export async function countSplitsOf(id: string): Promise<number> {
  */
 export async function contactPurgePreview(id: string): Promise<ContactPurgePreview> {
     await requireContact(id);
-    return { splits: await countSplitsOf(id) };
+    const debts = await debtsOfContact(id);
+    return { splits: await countSplitsOf(id), openDebts: debts.open, settledDebts: debts.settled };
 }
 
 /**
- * Physical deletion of a person already deleted logically. Their splits go
- * with them, since a part of nobody means nothing (decision 46). Blocking it
- * while they have open debts, and leaving the settled ones without a person,
- * arrive with RF9.
+ * Physical deletion of a person already deleted logically (MODEL.md §
+ * Contact). Not while they have open debts: a debt still owed with nobody on
+ * the other side means nothing. Their settled debts stay without a person,
+ * and their splits go with them, since a part of nobody means nothing
+ * (decision 46).
  *
  * Requiring the logical deletion first is what makes it a two-step decision,
  * since this one cannot be undone.
  */
 export async function purgeContact(id: string): Promise<void> {
-    await db.transaction("rw", db.contacts, db.recurringSplits, async () => {
+    await db.transaction("rw", db.contacts, db.recurringSplits, db.debts, async () => {
         const current = await requireContact(id);
         if (!current.deletedAt) throw new Error("Solo se puede purgar una persona ya eliminada");
+        const { open } = await debtsOfContact(id);
+        if (open > 0) {
+            throw new Error(
+                `${current.name} tiene ${String(open)} ${open === 1 ? "deuda abierta" : "deudas abiertas"}: salda o anula antes de purgarla`,
+            );
+        }
 
+        await detachContact(id, now());
         await db.recurringSplits.where("contactId").equals(id).delete();
         await db.contacts.delete(id);
     });

@@ -1,15 +1,37 @@
+import type Dexie from "dexie";
 import { db } from "../lib/db";
 import { newId, now } from "../lib/id";
 import type { Transaction, TransactionItem } from "../types";
+import {
+    checkPayment,
+    dropItemDebts,
+    refreshPaid,
+    writeItemShares,
+    type ShareInput,
+} from "./debts";
 
 /**
  * One line of the breakdown as the user decides it. `id` is set when editing
  * an item that already exists, so it keeps its identity across edits.
+ * `shares` are the parts adjudicated to other people (RF4); left out, the
+ * item's debts stay as they are.
  */
 export type ItemInput = Pick<
     TransactionItem,
     "name" | "typeId" | "currency" | "quantity" | "amount" | "exchangeRate"
-> & { id?: string };
+> & { id?: string; shares?: ShareInput[] };
+
+/**
+ * Where a transaction that is not manual comes from, set by the flow that
+ * creates it: the occurrence it pays (RF7), or the debt (RF9).
+ * `shareDueDate` is the due date of the debts born from its items: the
+ * occurrence's date when its splits generate them.
+ */
+export interface OriginInput {
+    scheduledOccurrenceId?: string;
+    paidDebtId?: string;
+    shareDueDate?: string | null;
+}
 
 /**
  * Everything about a manual transaction the user decides. The origin is not
@@ -62,43 +84,106 @@ export async function listTransactions(userId: string): Promise<TransactionWithI
  * Registers a transaction with its breakdown, as one write: the transaction
  * and its items are a single unit (MODEL.md § Sincronización). It is manual
  * unless it pays an occurrence of a recurrence, which only `payOccurrence`
- * does (RF7).
+ * does (RF7), or a debt (RF9). The parts of its items adjudicated to other
+ * people are born with it, as debts owed to the user (RF4).
  */
 export async function createTransaction(
     userId: string,
     input: TransactionInput,
-    scheduledOccurrenceId: string | null = null,
+    origin: OriginInput = {},
 ): Promise<TransactionWithItems> {
-    return db.transaction(
-        "rw",
-        [db.transactions, db.transactionItems, db.accounts, db.transactionTypes, db.users],
-        async () => {
-            await checkInput(userId, input, null);
+    return db.transaction("rw", writeTables(), async () => {
+        const paidDebtId = origin.paidDebtId ?? null;
+        await checkInput(userId, input, null);
+        await checkDebts(input, paidDebtId, null);
 
-            const timestamp = now();
-            const transaction: Transaction = {
-                id: newId(),
-                userId,
-                accountId: input.accountId,
-                name: input.name.trim(),
-                timestamp: input.timestamp,
-                statementId: null,
-                paidDebtId: null,
-                scheduledOccurrenceId,
-                transferId: null,
-                createdAt: timestamp,
-                updatedAt: timestamp,
-                deletedAt: null,
-            };
-            const items = input.items.map((item, position) =>
-                toItem(transaction, item, position, timestamp, undefined),
-            );
+        const timestamp = now();
+        const transaction: Transaction = {
+            id: newId(),
+            userId,
+            accountId: input.accountId,
+            name: input.name.trim(),
+            timestamp: input.timestamp,
+            statementId: null,
+            paidDebtId,
+            scheduledOccurrenceId: origin.scheduledOccurrenceId ?? null,
+            transferId: null,
+            createdAt: timestamp,
+            updatedAt: timestamp,
+            deletedAt: null,
+        };
+        const items = input.items.map((item, position) =>
+            toItem(transaction, item, position, timestamp, undefined),
+        );
 
-            await db.transactions.add(transaction);
-            await db.transactionItems.bulkAdd(items);
-            return { ...transaction, items };
-        },
-    );
+        await db.transactions.add(transaction);
+        await db.transactionItems.bulkAdd(items);
+        await writeShares(input, items, [], origin.shareDueDate ?? null, timestamp);
+        if (paidDebtId !== null) await refreshPaid(paidDebtId, timestamp);
+        return { ...transaction, items };
+    });
+}
+
+/**
+ * The tables a write on a transaction may touch: the transaction and its
+ * items, what checking them reads, and the debts born from its items or paid
+ * by it (RF9).
+ */
+export function writeTables(): Dexie.Table[] {
+    return [
+        db.transactions,
+        db.transactionItems,
+        db.accounts,
+        db.transactionTypes,
+        db.users,
+        db.debts,
+        db.contacts,
+    ];
+}
+
+/**
+ * What a transaction says about debts (RF9): a payment moves money the way
+ * its debt goes, in its currency, and is not itself shared with anyone.
+ * `previous` is the debt the transaction already paid. Runs inside the
+ * caller's transaction.
+ */
+async function checkDebts(
+    input: TransactionInput,
+    paidDebtId: string | null,
+    previous: string | null,
+): Promise<void> {
+    if (paidDebtId === null) return;
+    if (input.items.some((item) => (item.shares ?? []).length > 0)) {
+        throw new Error("El pago de una deuda no se reparte con otras personas");
+    }
+    await checkPayment(paidDebtId, input.items, previous);
+}
+
+/**
+ * Writes the parts of each item adjudicated to other people, for the lines
+ * whose input says them (RF4). Each debt is named after its item. Runs inside
+ * the caller's transaction.
+ */
+async function writeShares(
+    input: TransactionInput,
+    items: TransactionItem[],
+    previousItems: TransactionItem[],
+    dueDate: string | null,
+    timestamp: string,
+): Promise<void> {
+    for (const [index, line] of input.items.entries()) {
+        if (line.shares === undefined) continue;
+        const item = items[index];
+        const previous = previousItems.find((old) => old.id === item.id);
+        await writeItemShares(
+            item,
+            previous?.typeId ?? null,
+            line.shares,
+            item.name,
+            dueDate,
+            timestamp,
+        );
+    }
 }
 
 /**
@@ -233,40 +318,46 @@ export async function updateTransaction(
     id: string,
     input: TransactionInput,
 ): Promise<TransactionWithItems> {
-    return db.transaction(
-        "rw",
-        [db.transactions, db.transactionItems, db.accounts, db.transactionTypes, db.users],
-        async () => {
-            const { transaction: current, items: currentItems } = await requireTransaction(id);
-            refuseLeg(current);
-            await checkInput(current.userId, input, { ...current, items: currentItems });
+    return db.transaction("rw", writeTables(), async () => {
+        const { transaction: current, items: currentItems } = await requireTransaction(id);
+        refuseLeg(current);
+        await checkInput(current.userId, input, { ...current, items: currentItems });
+        await checkDebts(input, current.paidDebtId, current.paidDebtId);
 
-            const timestamp = now();
-            const updated: Transaction = {
-                ...current,
-                accountId: input.accountId,
-                name: input.name.trim(),
-                timestamp: input.timestamp,
-                updatedAt: timestamp,
-            };
-            const items = input.items.map((item, position) =>
-                toItem(
-                    updated,
-                    item,
-                    position,
-                    timestamp,
-                    currentItems.find((old) => old.id === item.id),
-                ),
-            );
-            const dropped = currentItems
-                .filter((old) => !items.some((item) => item.id === old.id))
-                .map((old) => ({ ...old, deletedAt: timestamp, updatedAt: timestamp }));
+        const timestamp = now();
+        const updated: Transaction = {
+            ...current,
+            accountId: input.accountId,
+            name: input.name.trim(),
+            timestamp: input.timestamp,
+            updatedAt: timestamp,
+        };
+        const items = input.items.map((item, position) =>
+            toItem(
+                updated,
+                item,
+                position,
+                timestamp,
+                currentItems.find((old) => old.id === item.id),
+            ),
+        );
+        const dropped = currentItems
+            .filter((old) => !items.some((item) => item.id === old.id))
+            .map((old) => ({ ...old, deletedAt: timestamp, updatedAt: timestamp }));
 
-            await db.transactions.put(updated);
-            await db.transactionItems.bulkPut([...items, ...dropped]);
-            return { ...updated, items };
-        },
-    );
+        await db.transactions.put(updated);
+        await db.transactionItems.bulkPut([...items, ...dropped]);
+
+        // The debts of its items, those of dropped items going with them, and
+        // the debt it pays, which owes what the new amount leaves.
+        await writeShares(input, items, currentItems, null, timestamp);
+        await dropItemDebts(
+            dropped.map((item) => item.id),
+            timestamp,
+        );
+        if (current.paidDebtId !== null) await refreshPaid(current.paidDebtId, timestamp);
+        return { ...updated, items };
+    });
 }
 
 /**
@@ -296,18 +387,15 @@ async function requireTransaction(
 /**
  * Deletes a transaction with its breakdown (RF4). Transactions have no logical
  * deletion to undo: `deletedAt` is only the tombstone that carries the
- * deletion to other devices (RF12). Debts born from its items join with RF9.
+ * deletion to other devices (RF12). The debts adjudicated from its items go
+ * with it (RF4), their payments kept, and the debt it paid owes again what it
+ * covered.
  *
  * The occurrence it paid is pending again, since nothing pays it any more
  * (decision 42), unless its recurrence was deleted, which takes it along.
  */
 export async function deleteTransaction(id: string): Promise<void> {
-    const tables = [
-        db.transactions,
-        db.transactionItems,
-        db.scheduledOccurrences,
-        db.recurringTransactions,
-    ];
+    const tables = [...writeTables(), db.scheduledOccurrences, db.recurringTransactions];
     await db.transaction("rw", tables, async () => {
         const { transaction: current, items } = await requireTransaction(id);
         refuseLeg(current);
@@ -334,6 +422,13 @@ export async function deleteTransaction(id: string): Promise<void> {
         await db.transactionItems.bulkPut(
             items.map((item) => ({ ...item, deletedAt: timestamp, updatedAt: timestamp })),
         );
+
+        // Its debts: born from its items, or paid by it.
+        await dropItemDebts(
+            items.map((item) => item.id),
+            timestamp,
+        );
+        if (current.paidDebtId !== null) await refreshPaid(current.paidDebtId, timestamp);
     });
 }
 

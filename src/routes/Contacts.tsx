@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { Alert, Button, Card, Field, Input } from "../components/form";
 import { formatMoney } from "../lib/money";
 import { projectedShares } from "../lib/recurrence";
+import type { ContactPurgePreview } from "../repositories/contacts";
 import { useContacts } from "../stores/contacts";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
@@ -152,13 +153,16 @@ function NewContact(): JSX.Element {
 
 /**
  * Deleted people no longer show in pickers, but can still be restored, or
- * purged for good after saying what goes with them.
+ * purged for good after saying what goes with them. A person with open debts
+ * cannot be purged, and the confirmation says so instead of offering it.
  */
 function DeletedContacts({ deleted }: { deleted: Contact[] }): JSX.Element {
     const restore = useContacts((s) => s.restore);
     const purge = useContacts((s) => s.purge);
     const purgePreview = useContacts((s) => s.purgePreview);
-    const [confirming, setConfirming] = useState<{ id: string; splits: number } | null>(null);
+    const [confirming, setConfirming] = useState<({ id: string } & ContactPurgePreview) | null>(
+        null,
+    );
     const [failure, setFailure] = useState<string | null>(null);
 
     /**
@@ -203,7 +207,32 @@ function DeletedContacts({ deleted }: { deleted: Contact[] }): JSX.Element {
                                 </Button>
                             </div>
                         </div>
-                        {confirming?.id === contact.id && (
+                        {confirming?.id === contact.id && confirming.openDebts > 0 && (
+                            <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+                                <p>
+                                    <strong>{contact.name}</strong> tiene{" "}
+                                    {confirming.openDebts === 1
+                                        ? "una deuda abierta"
+                                        : `${String(confirming.openDebts)} deudas abiertas`}
+                                    . Sáldalas o anúlalas antes de purgarla.{" "}
+                                    <Link
+                                        to={`/deudas?persona=${contact.id}`}
+                                        className="font-medium underline underline-offset-2"
+                                    >
+                                        Ver sus deudas
+                                    </Link>
+                                </p>
+                                <Button
+                                    variant="secondary"
+                                    onClick={() => {
+                                        setConfirming(null);
+                                    }}
+                                >
+                                    Entendido
+                                </Button>
+                            </div>
+                        )}
+                        {confirming?.id === contact.id && confirming.openDebts === 0 && (
                             <div className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
                                 <p>
                                     ¿Purgar a <strong>{contact.name}</strong> para siempre? No se
@@ -212,6 +241,12 @@ function DeletedContacts({ deleted }: { deleted: Contact[] }): JSX.Element {
                                         ` Se quita su parte de ${String(confirming.splits)} ${
                                             confirming.splits === 1 ? "recurrencia" : "recurrencias"
                                         }, que vuelve a ser tuya.`}
+                                    {confirming.settledDebts > 0 &&
+                                        ` ${
+                                            confirming.settledDebts === 1
+                                                ? "Su deuda saldada se conserva"
+                                                : `Sus ${String(confirming.settledDebts)} deudas saldadas se conservan`
+                                        } sin persona.`}
                                 </p>
                                 <div className="flex gap-2">
                                     <Button

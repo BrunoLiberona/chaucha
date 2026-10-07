@@ -45,12 +45,12 @@ function anAccount(overrides: Partial<Account> = {}): Account {
 }
 
 describe("schema", () => {
-    it("declares version 8 with the indexes the queries need", () => {
+    it("declares version 9 with the indexes the queries need", () => {
         // A failure here means someone edited an existing `.version()` instead
         // of adding a new one. Doing that leaves devices that already ran the
         // old version with a schema nobody upgrades. Every new table or index
         // goes in as an additional version, with its own migration test below.
-        expect(db.verno).toBe(8);
+        expect(db.verno).toBe(9);
         expect(db.users.schema.primKey.keyPath).toBe("id");
         expect(db.users.schema.indexes.map((index) => index.name).sort()).toEqual([
             "uid",
@@ -64,6 +64,7 @@ describe("schema", () => {
         ]);
         expect(db.transactions.schema.indexes.map((index) => index.name).sort()).toEqual([
             "accountId",
+            "paidDebtId",
             "scheduledOccurrenceId",
             "transferId",
             "updatedAt",
@@ -99,6 +100,14 @@ describe("schema", () => {
         expect(db.recurringSplits.schema.indexes.map((index) => index.name).sort()).toEqual([
             "contactId",
             "recurringTransactionId",
+            "updatedAt",
+            "userId",
+        ]);
+        expect(db.debts.schema.indexes.map((index) => index.name).sort()).toEqual([
+            "contactId",
+            "originDebtId",
+            "originId",
+            "typeId",
             "updatedAt",
             "userId",
         ]);
@@ -340,6 +349,63 @@ describe("upgrade from version 7", () => {
         const splits = await db.recurringSplits.where("contactId").equals("ana").toArray();
         expect(splits.map((split) => split.id)).toEqual(["s-1"]);
         expect(await db.contacts.count()).toBe(0);
+    });
+});
+
+describe("upgrade from version 8", () => {
+    it("keeps the transactions of a device that ran RF8 and finds what paid a debt", async () => {
+        // Rebuild the device as RF8 left it: version 8, with a transaction and a person.
+        db.close();
+        await Dexie.delete("payments-app");
+        const old = new Dexie("payments-app");
+        old.version(1).stores({ users: "id, uid, updatedAt" });
+        old.version(2).stores({ accounts: "id, userId, paymentAccountId, updatedAt" });
+        old.version(3).stores({
+            transactionTypes: "id, userId, parentId, updatedAt",
+            budgetRules: "id, typeId, updatedAt",
+            budgets: "id, typeId, updatedAt",
+        });
+        old.version(4).stores({
+            transactions: "id, userId, accountId, updatedAt",
+            transactionItems: "id, userId, transactionId, typeId, updatedAt",
+        });
+        old.version(5).stores({});
+        old.version(6).stores({
+            transfers: "id, userId, fromAccountId, toAccountId, updatedAt",
+            transactions: "id, userId, accountId, transferId, updatedAt",
+        });
+        old.version(7).stores({
+            recurringTransactions: "id, userId, accountId, typeId, updatedAt",
+            scheduledOccurrences: "id, userId, recurringTransactionId, updatedAt",
+            transactions: "id, userId, accountId, transferId, scheduledOccurrenceId, updatedAt",
+        });
+        old.version(8).stores({
+            contacts: "id, userId, updatedAt",
+            recurringSplits: "id, userId, recurringTransactionId, contactId, updatedAt",
+        });
+        await old.table("transactions").add({ id: "t-1", userId: "user-1", paidDebtId: null });
+        await old.table("contacts").add({ id: "ana", userId: "user-1", name: "Ana" });
+        old.close();
+
+        await db.open();
+        await db.transactions.add({ id: "t-2", userId: "user-1", paidDebtId: "debt-1" } as never);
+        await db.debts.add({
+            id: "debt-1",
+            userId: "user-1",
+            contactId: "ana",
+            originId: "item-1",
+        } as never);
+
+        expect(await db.transactions.get("t-1")).toEqual({
+            id: "t-1",
+            userId: "user-1",
+            paidDebtId: null,
+        });
+        const payments = await db.transactions.where("paidDebtId").equals("debt-1").toArray();
+        expect(payments.map((payment) => payment.id)).toEqual(["t-2"]);
+        const ofAna = await db.debts.where("contactId").equals("ana").toArray();
+        expect(ofAna.map((debt) => debt.id)).toEqual(["debt-1"]);
+        expect(await db.contacts.get("ana")).toMatchObject({ name: "Ana" });
     });
 });
 

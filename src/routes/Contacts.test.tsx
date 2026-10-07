@@ -5,10 +5,12 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import ContactEditor from "./ContactEditor";
 import Contacts from "./Contacts";
 import { useContacts } from "../stores/contacts";
+import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import type {
     Contact,
+    Debt,
     RecurringSplit,
     RecurringTransaction,
     ScheduledOccurrence,
@@ -23,6 +25,7 @@ import type {
 
 const initialContacts = useContacts.getState();
 const initialRecurring = useRecurring.getState();
+const initialDebts = useDebts.getState();
 const initialSession = useSession.getState();
 
 const stamps = {
@@ -115,7 +118,7 @@ beforeEach(() => {
         remove: vi.fn().mockResolvedValue(undefined),
         restore: vi.fn().mockResolvedValue(undefined),
         purge: vi.fn().mockResolvedValue(undefined),
-        purgePreview: vi.fn().mockResolvedValue({ splits: 2 }),
+        purgePreview: vi.fn().mockResolvedValue({ splits: 2, openDebts: 0, settledDebts: 0 }),
     };
 
     useSession.setState(initialSession, true);
@@ -131,6 +134,8 @@ beforeEach(() => {
         load: vi.fn().mockResolvedValue(undefined),
         ...actions,
     });
+    useDebts.setState(initialDebts, true);
+    useDebts.setState({ status: "ready", debts: [], load: vi.fn().mockResolvedValue(undefined) });
     useRecurring.setState(initialRecurring, true);
     useRecurring.setState({
         status: "ready",
@@ -208,6 +213,89 @@ describe("the circle", () => {
         await events.click(screen.getByRole("button", { name: "Restaurar" }));
 
         expect(actions.restore).toHaveBeenCalledWith("carla");
+    });
+
+    it("does not offer to purge a person with open debts, and says why", async () => {
+        const events = userEvent.setup();
+        actions.purgePreview.mockResolvedValue({ splits: 0, openDebts: 2, settledDebts: 1 });
+        renderAt("/personas");
+
+        await events.click(screen.getByRole("button", { name: "Purgar" }));
+
+        expect(await screen.findByText(/tiene 2 deudas abiertas/)).toBeInTheDocument();
+        expect(screen.queryByText(/para siempre/)).not.toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Ver sus deudas" })).toHaveAttribute(
+            "href",
+            "/deudas?persona=carla",
+        );
+    });
+
+    it("says the settled debts stay without the person once purged", async () => {
+        const events = userEvent.setup();
+        actions.purgePreview.mockResolvedValue({ splits: 0, openDebts: 0, settledDebts: 3 });
+        renderAt("/personas");
+
+        await events.click(screen.getByRole("button", { name: "Purgar" }));
+
+        expect(
+            await screen.findByText(/Sus 3 deudas saldadas se conservan sin persona/),
+        ).toBeInTheDocument();
+    });
+});
+
+describe("a person's debts", () => {
+    /**
+     * A CLP debt with Ana, open.
+     */
+    function aDebt(id: string, overrides: Partial<Debt> = {}): Debt {
+        return {
+            ...stamps,
+            id,
+            userId: "user-1",
+            createdByUserId: "user-1",
+            contactId: "ana",
+            sharedId: null,
+            direction: "PAYABLE",
+            typeId: "salud",
+            name: id,
+            currency: "CLP",
+            amount: 20000,
+            paidAmount: 0,
+            exchangeRate: 1,
+            baseAmount: 20000,
+            paidBaseAmount: 0,
+            status: "OPEN",
+            approvalStatus: "AUTO",
+            dueDate: null,
+            paidAt: null,
+            originId: null,
+            originDebtId: null,
+            ...overrides,
+        };
+    }
+
+    it("lists the open ones with the balance they leave", () => {
+        useDebts.setState({
+            debts: [
+                aDebt("Dentista", { paidAmount: 5000, status: "PARTIALLY_PAID" }),
+                aDebt("Préstamo", { direction: "RECEIVABLE", amount: 50000 }),
+                aDebt("Pagada", { paidAmount: 20000, status: "PAID" }),
+                aDebt("De Beto", { contactId: "beto" }),
+            ],
+        });
+        renderAt("/personas/ana");
+
+        const list = screen.getByRole("list", { name: "Deudas pendientes" });
+        expect(
+            within(list)
+                .getAllByRole("link")
+                .map((link) => link.textContent),
+        ).toEqual(["Debes · Dentista$15.000", "Te deben · Préstamo$50.000"]);
+        expect(screen.getByText(/^Te debe$/)).toHaveTextContent("Te debe $35.000");
+        expect(screen.getByRole("link", { name: "Nueva deuda" })).toHaveAttribute(
+            "href",
+            "/deudas/nueva?persona=ana",
+        );
     });
 });
 

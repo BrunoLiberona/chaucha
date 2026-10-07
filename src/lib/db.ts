@@ -4,6 +4,7 @@ import type {
     Budget,
     BudgetRule,
     Contact,
+    Debt,
     RecurringSplit,
     RecurringTransaction,
     ScheduledOccurrence,
@@ -35,6 +36,7 @@ class AppDatabase extends Dexie {
     scheduledOccurrences!: EntityTable<ScheduledOccurrence, "id">;
     contacts!: EntityTable<Contact, "id">;
     recurringSplits!: EntityTable<RecurringSplit, "id">;
+    debts!: EntityTable<Debt, "id">;
 
     constructor() {
         super("payments-app");
@@ -102,6 +104,16 @@ class AppDatabase extends Dexie {
         this.version(8).stores({
             contacts: "id, userId, updatedAt",
             recurringSplits: "id, userId, recurringTransactionId, contactId, updatedAt",
+        });
+
+        // RF9. A debt's person and type are indexed for purging them, its
+        // origin to find the debts adjudicated from an item, and the debt it
+        // reverses to find its inverse. A transaction's `paidDebtId` finds the
+        // payments a debt's paid amount is derived from (decision 17).
+        this.version(9).stores({
+            debts: "id, userId, contactId, typeId, originId, originDebtId, updatedAt",
+            transactions:
+                "id, userId, accountId, transferId, scheduledOccurrenceId, paidDebtId, updatedAt",
         });
     }
 }

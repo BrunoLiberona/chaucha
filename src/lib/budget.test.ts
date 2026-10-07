@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { monthFigures, type CategoryFigures } from "./budget";
 import type {
     BudgetRule,
+    Debt,
     RecurringSplit,
     RecurringTransaction,
     ScheduledOccurrence,
@@ -171,6 +172,7 @@ function figures(yearMonth: string): ReturnType<typeof monthFigures> {
         [],
         transactions,
         { recurring: [], occurrences: [], splits: [] },
+        [],
         "America/Santiago",
     );
 }
@@ -303,6 +305,7 @@ describe("monthFigures with recurrences", () => {
             [],
             transactions,
             { recurring, occurrences, splits: [] },
+            [],
             "America/Santiago",
         );
     }
@@ -378,6 +381,7 @@ describe("monthFigures with shared recurrences", () => {
                 ],
                 splits,
             },
+            [],
             "America/Santiago",
         );
     }
@@ -422,5 +426,210 @@ describe("monthFigures with shared recurrences", () => {
         expect(withSplits([aSplit("sueldo-mensual", "ana", "PERCENT", 50)]).pendingIncome).toBe(
             1500000,
         );
+    });
+});
+
+describe("monthFigures with debts", () => {
+    /**
+     * A CLP debt with Ana in Salud, open and approved unless told otherwise.
+     */
+    function aDebt(id: string, overrides: Partial<Debt> = {}): Debt {
+        const debt: Debt = {
+            ...stamps,
+            id,
+            userId: "user-1",
+            createdByUserId: "user-1",
+            contactId: "ana",
+            sharedId: null,
+            direction: "PAYABLE",
+            typeId: "salud",
+            name: id,
+            currency: "CLP",
+            amount: 20000,
+            paidAmount: 0,
+            exchangeRate: 1,
+            baseAmount: 20000,
+            paidBaseAmount: 0,
+            status: "OPEN",
+            approvalStatus: "AUTO",
+            dueDate: "2026-10-20",
+            paidAt: null,
+            originId: null,
+            originDebtId: null,
+            ...overrides,
+        };
+        return {
+            ...debt,
+            baseAmount: debt.amount * debt.exchangeRate,
+            paidBaseAmount: debt.paidAmount * debt.exchangeRate,
+        };
+    }
+
+    /**
+     * A month's figures with the shared fixtures plus these movements and debts.
+     */
+    function withDebts(
+        debts: Debt[],
+        extra: (Transaction & { items: TransactionItem[] })[] = [],
+        yearMonth = "2026-10",
+    ): ReturnType<typeof monthFigures> {
+        return monthFigures(
+            yearMonth,
+            types,
+            rules,
+            [],
+            [...transactions, ...extra],
+            { recurring: [], occurrences: [], splits: [] },
+            debts,
+            "America/Santiago",
+        );
+    }
+
+    it("commits what is left of a payable debt in the month it is due, and no other", () => {
+        const debts = [aDebt("dentista", { paidAmount: 5000, status: "PARTIALLY_PAID" })];
+
+        const october = withDebts(debts);
+        expect(category(october.categories, "salud")).toMatchObject({
+            spent: 30000,
+            committed: 15000,
+            committedDebts: 15000,
+        });
+        expect(october.committed).toBe(15000);
+        expect(withDebts(debts, [], "2026-11").committed).toBe(0);
+    });
+
+    it("commits nothing for a debt without a due date, paid, cancelled, deleted or pending approval", () => {
+        const month = withDebts([
+            aDebt("sin-fecha", { dueDate: null }),
+            aDebt("pagada", { paidAmount: 20000, status: "PAID" }),
+            aDebt("anulada", { status: "CANCELLED" }),
+            aDebt("borrada", { deletedAt: october }),
+            aDebt("por-aprobar", { approvalStatus: "PENDING" }),
+            aDebt("a-favor", { direction: "RECEIVABLE" }),
+        ]);
+
+        expect(month.committed).toBe(0);
+    });
+
+    it("never lets an overpaid debt free up budget, even before its status catches up", () => {
+        // As it may arrive from another device, still open with more paid than owed.
+        const overpaid = aDebt("dentista", { paidAmount: 25000, status: "PARTIALLY_PAID" });
+        const open = aDebt("abierta", { amount: 10000 });
+
+        expect(withDebts([overpaid, open]).committed).toBe(10000);
+    });
+
+    it("takes what was adjudicated to others out of the spending of the item's month", () => {
+        // Half of the pharmacy in October was Ana's.
+        const month = withDebts([
+            aDebt("farmacia-ana", {
+                direction: "RECEIVABLE",
+                originId: "farmacia-0",
+                amount: 15000,
+                dueDate: "2026-12-01",
+            }),
+        ]);
+
+        expect(category(month.categories, "salud")).toMatchObject({
+            spent: 15000,
+            adjudicated: 15000,
+        });
+        expect(month.adjudicated).toBe(15000);
+        expect(month.spent).toBe(110000 + 60000 + 30000 - 15000);
+    });
+
+    it("leaves collecting a receivable debt out of every budget, and a payable payment in", () => {
+        const debts = [
+            aDebt("farmacia-ana", {
+                direction: "RECEIVABLE",
+                originId: "farmacia-0",
+                amount: 15000,
+                paidAmount: 15000,
+                status: "PAID",
+            }),
+            aDebt("dentista", { paidAmount: 20000, status: "PAID" }),
+        ];
+        const payments = [
+            aTransaction("cobro", october, [["salud", 15000]], { paidDebtId: "farmacia-ana" }),
+            aTransaction("pago", october, [["salud", -20000]], { paidDebtId: "dentista" }),
+        ];
+
+        const salud = category(withDebts(debts, payments).categories, "salud");
+        expect(salud.spent).toBe(15000 + 20000);
+        expect(salud.committed).toBe(0);
+    });
+
+    it("keeps the figure the same once the adjudicated debt is collected", () => {
+        const open = aDebt("farmacia-ana", {
+            direction: "RECEIVABLE",
+            originId: "farmacia-0",
+            amount: 15000,
+        });
+        const collected = {
+            ...open,
+            paidAmount: 15000,
+            paidBaseAmount: 15000,
+            status: "PAID" as const,
+        };
+        const payment = aTransaction("cobro", october, [["salud", 15000]], {
+            paidDebtId: "farmacia-ana",
+        });
+
+        expect(category(withDebts([open]).categories, "salud").spent).toBe(
+            category(withDebts([collected], [payment]).categories, "salud").spent,
+        );
+    });
+
+    it("gives back to the category only what was not collected of a cancelled or deleted debt", () => {
+        const base = {
+            direction: "RECEIVABLE" as const,
+            originId: "farmacia-0",
+            amount: 15000,
+            paidAmount: 5000,
+        };
+
+        for (const debt of [
+            aDebt("anulada", { ...base, status: "CANCELLED" }),
+            aDebt("borrada", { ...base, status: "PARTIALLY_PAID", deletedAt: october }),
+        ]) {
+            const salud = category(withDebts([debt]).categories, "salud");
+            expect(salud).toMatchObject({ spent: 25000, adjudicated: 5000 });
+        }
+    });
+
+    it("adjudicates nothing while the debt waits for approval or was rejected", () => {
+        const month = withDebts([
+            aDebt("por-aprobar", {
+                direction: "RECEIVABLE",
+                originId: "farmacia-0",
+                approvalStatus: "PENDING",
+            }),
+            aDebt("rechazada", {
+                direction: "RECEIVABLE",
+                originId: "farmacia-0",
+                approvalStatus: "REJECTED",
+            }),
+        ]);
+
+        expect(month.adjudicated).toBe(0);
+        expect(category(month.categories, "salud").spent).toBe(30000);
+    });
+
+    it("adds a child's adjudicated and committed debts to its parent", () => {
+        const month = withDebts([
+            aDebt("lider-ana", {
+                direction: "RECEIVABLE",
+                typeId: "super",
+                originId: "lider-0",
+                amount: 20000,
+            }),
+            aDebt("feria-ana", { typeId: "feria", amount: 7000 }),
+        ]);
+
+        expect(category(month.categories, "mercaderia")).toMatchObject({
+            spent: 110000 - 20000 + 60000,
+            adjudicated: 20000,
+            committedDebts: 7000,
+        });
     });
 });

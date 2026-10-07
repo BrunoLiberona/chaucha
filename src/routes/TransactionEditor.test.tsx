@@ -6,12 +6,16 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import TransactionEditor from "./TransactionEditor";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
+import { useContacts } from "../stores/contacts";
+import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type {
     Account,
+    Contact,
+    Debt,
     RecurringTransaction,
     ScheduledOccurrence,
     TransactionType,
@@ -29,6 +33,8 @@ const initialAccounts = useAccounts.getState();
 const initialTypes = useTransactionTypes.getState();
 const initialSession = useSession.getState();
 const initialRecurring = useRecurring.getState();
+const initialDebts = useDebts.getState();
+const initialContacts = useContacts.getState();
 
 const stamps = {
     createdAt: "2026-09-27T12:00:00.000Z",
@@ -222,6 +228,14 @@ beforeEach(() => {
         types: [mercaderia, supermercado, feria, casa, casaOtros, sueldo, kiosco],
         load: vi.fn().mockResolvedValue(undefined),
     });
+    useDebts.setState(initialDebts, true);
+    useDebts.setState({ status: "ready", debts: [], load: vi.fn().mockResolvedValue(undefined) });
+    useContacts.setState(initialContacts, true);
+    useContacts.setState({
+        status: "ready",
+        contacts: [],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
     useRecurring.setState(initialRecurring, true);
     useRecurring.setState({
         status: "ready",
@@ -248,6 +262,7 @@ function renderAt(path: string): void {
             <Routes>
                 <Route path="/movimientos" element={<List />} />
                 <Route path="/recurrentes/instancias" element={<p>Lista de instancias</p>} />
+                <Route path="/deudas/:id" element={<p>Ficha de la deuda</p>} />
                 <Route path="/movimientos/nueva" element={<TransactionEditor />} />
                 <Route path="/movimientos/:id" element={<TransactionEditor />} />
             </Routes>
@@ -323,6 +338,7 @@ describe("a new transaction", () => {
                     quantity: 1,
                     amount: -25990,
                     exchangeRate: 1,
+                    shares: [],
                 },
             ],
         });
@@ -574,5 +590,222 @@ describe("paying an occurrence", () => {
 
         expect(screen.getByText(/ya no está pendiente/)).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Registrar pago" })).not.toBeInTheDocument();
+    });
+});
+
+const ana: Contact = {
+    ...stamps,
+    id: "ana",
+    userId: "user-1",
+    linkedUserId: null,
+    name: "Ana",
+    status: "NONE",
+    debtPermission: "NONE",
+};
+
+/**
+ * A CLP debt with Ana in Supermercado: what the user owes, open, unless told
+ * otherwise.
+ */
+function aDebt(id: string, overrides: Partial<Debt> = {}): Debt {
+    return {
+        ...stamps,
+        id,
+        userId: "user-1",
+        createdByUserId: "user-1",
+        contactId: "ana",
+        sharedId: null,
+        direction: "PAYABLE",
+        typeId: "super",
+        name: "Almuerzo",
+        currency: "CLP",
+        amount: 20000,
+        paidAmount: 0,
+        exchangeRate: 1,
+        baseAmount: 20000,
+        paidBaseAmount: 0,
+        status: "OPEN",
+        approvalStatus: "AUTO",
+        dueDate: null,
+        paidAt: null,
+        originId: null,
+        originDebtId: null,
+        ...overrides,
+    };
+}
+
+describe("adjudicating part of a line", () => {
+    beforeEach(() => {
+        useContacts.setState({ contacts: [ana] });
+    });
+
+    it("sends each person's part with the line, showing what is left as the user's", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        await events.type(screen.getByLabelText("Nombre"), "Líder");
+        await events.selectOptions(screen.getByLabelText("Categoría"), "super");
+        await events.type(screen.getAllByLabelText("Monto (CLP)")[0], "30000");
+        await events.click(screen.getByRole("button", { name: "Adjudicar a alguien" }));
+        const part = screen.getByRole("group", { name: "Parte 1" });
+        await events.selectOptions(within(part).getByLabelText("Persona"), "ana");
+        await events.type(within(part).getByLabelText("Monto (CLP)"), "10000");
+
+        expect(screen.getByText(/^Tu parte/)).toHaveTextContent("Tu parte $20.000");
+        await events.click(screen.getByRole("button", { name: "Registrar transacción" }));
+        expect(actions.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                items: [
+                    expect.objectContaining({
+                        amount: -30000,
+                        shares: [{ id: undefined, contactId: "ana", amount: 10000 }],
+                    }),
+                ],
+            }),
+        );
+    });
+
+    it("starts from the debts already born from each line", () => {
+        useDebts.setState({
+            debts: [
+                aDebt("lider-ana", { direction: "RECEIVABLE", originId: "lider-0", amount: 10000 }),
+            ],
+        });
+        renderAt("/movimientos/lider");
+
+        const part = screen.getByRole("group", { name: "Parte 1" });
+        expect(within(part).getByLabelText("Persona")).toHaveValue("ana");
+        expect(within(part).getByLabelText("Monto (CLP)")).toHaveValue("10.000");
+    });
+
+    it("offers no part of money coming in", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        await events.selectOptions(screen.getByLabelText("Categoría"), "sueldo");
+
+        expect(
+            screen.queryByRole("button", { name: "Adjudicar a alguien" }),
+        ).not.toBeInTheDocument();
+    });
+
+    it("warns that deleting takes the adjudicated debts along", async () => {
+        const events = userEvent.setup();
+        useDebts.setState({
+            debts: [aDebt("lider-ana", { direction: "RECEIVABLE", originId: "lider-0" })],
+        });
+        renderAt("/movimientos/lider");
+
+        await events.click(screen.getByRole("button", { name: "Eliminar transacción" }));
+
+        expect(screen.getByText(/Se elimina la deuda adjudicada desde ella/)).toBeInTheDocument();
+    });
+});
+
+describe("paying a shared occurrence", () => {
+    it("starts from the splits, a percentage following what is actually paid", async () => {
+        const events = userEvent.setup();
+        useContacts.setState({ contacts: [ana] });
+        useRecurring.setState({
+            splits: [
+                {
+                    ...stamps,
+                    id: "arriendo-ana",
+                    userId: "user-1",
+                    recurringTransactionId: "arriendo",
+                    contactId: "ana",
+                    mode: "PERCENT",
+                    value: 50,
+                },
+            ],
+        });
+        renderAt("/movimientos/nueva?instancia=arriendo-2026-10-05");
+
+        const part = screen.getByRole("group", { name: "Parte 1" });
+        expect(within(part).getByLabelText("Persona")).toHaveValue("ana");
+        expect(within(part).getByLabelText("Porcentaje")).toHaveValue("50");
+
+        const amount = screen.getByLabelText("Monto (CLP)");
+        await events.clear(amount);
+        await events.type(amount, "400000");
+        await events.click(screen.getByRole("button", { name: "Registrar pago" }));
+
+        expect(actions.pay).toHaveBeenCalledWith(
+            "arriendo-2026-10-05",
+            expect.objectContaining({
+                items: [
+                    expect.objectContaining({
+                        shares: [{ id: undefined, contactId: "ana", amount: 200000 }],
+                    }),
+                ],
+            }),
+        );
+    });
+});
+
+describe("paying a debt", () => {
+    let payDebt: Mock;
+
+    beforeEach(() => {
+        payDebt = vi.fn().mockResolvedValue(undefined);
+        useContacts.setState({ contacts: [ana] });
+        useDebts.setState({
+            debts: [
+                aDebt("almuerzo", { paidAmount: 5000, status: "PARTIALLY_PAID" }),
+                aDebt("prestamo", { direction: "RECEIVABLE", name: "Préstamo" }),
+                aDebt("pagada", { paidAmount: 20000, status: "PAID" }),
+            ],
+            pay: payDebt,
+        });
+    });
+
+    it("starts from what is left, from an account in the debt's currency", () => {
+        renderAt("/movimientos/nueva?deuda=almuerzo");
+
+        expect(screen.getByRole("heading", { name: "Pagar deuda" })).toBeInTheDocument();
+        expect(screen.getByText(/Pago de la deuda/)).toHaveTextContent("debes $15.000");
+        expect(screen.getByLabelText("Nombre")).toHaveValue("Almuerzo");
+        expect(screen.getByLabelText("Categoría")).toHaveValue("super");
+        expect(screen.getByLabelText("Monto (CLP)")).toHaveValue("15.000");
+        expect(screen.getByRole("radio", { name: "Sale de la cuenta" })).toBeChecked();
+        const accounts = within(screen.getByLabelText("Cuenta"))
+            .getAllByRole("option")
+            .map((option) => option.textContent);
+        expect(accounts).toEqual(["Cuenta RUT"]);
+        expect(
+            screen.queryByRole("button", { name: "Adjudicar a alguien" }),
+        ).not.toBeInTheDocument();
+    });
+
+    it("collects a debt owed to the user as money coming in", () => {
+        renderAt("/movimientos/nueva?deuda=prestamo");
+
+        expect(screen.getByRole("heading", { name: "Cobrar deuda" })).toBeInTheDocument();
+        expect(screen.getByText(/Cobro de la deuda/)).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Registrar cobro" })).toBeInTheDocument();
+        expect(screen.getByRole("radio", { name: "Entra a la cuenta" })).toBeChecked();
+    });
+
+    it("pays it through the debt and goes back to it", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva?deuda=almuerzo");
+
+        await events.click(screen.getByRole("button", { name: "Registrar pago" }));
+
+        expect(payDebt).toHaveBeenCalledWith(
+            "almuerzo",
+            expect.objectContaining({
+                items: [expect.objectContaining({ typeId: "super", amount: -15000 })],
+            }),
+        );
+        expect(actions.create).not.toHaveBeenCalled();
+        expect(await screen.findByText("Ficha de la deuda")).toBeInTheDocument();
+    });
+
+    it("does not pay a debt that is no longer owed", () => {
+        renderAt("/movimientos/nueva?deuda=pagada");
+
+        expect(screen.getByText(/Esa deuda ya no está pendiente/)).toBeInTheDocument();
+        expect(screen.queryByLabelText("Monto (CLP)")).not.toBeInTheDocument();
     });
 });
