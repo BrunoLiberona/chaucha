@@ -133,9 +133,9 @@ Tres notas sobre el orden:
     - [x] Desglose por ítems, con propiedades Nombre, Tipo, Moneda, Cantidad y Monto.
     - [x] Al registrar una transacción simple, la aplicación crea automáticamente un único ítem con el monto y tipo ingresados, sin exponer el desglose al usuario.
     - [x] Todos los ítems de una transacción deben compartir la misma moneda.
-    - [ ] Asociar transacciones/ítems a otros usuarios para adjudicar deudas.
-    - [ ] Editar transacción, pudiendo modificar todas las propiedades, el desglose y las asociaciones a otros usuarios.
-    - [ ] Eliminar una transacción, eliminando en cascada el desglose y deudas asociadas.
+    - [x] Asociar transacciones/ítems a otros usuarios para adjudicar deudas.
+    - [x] Editar transacción, pudiendo modificar todas las propiedades, el desglose y las asociaciones a otros usuarios.
+    - [x] Eliminar una transacción, eliminando en cascada el desglose y deudas asociadas.
     - [x] Toda transacción registra su origen: manual, pago de deuda (RF9), instancia de transacción recurrente (RF7), aporte a un ahorro (RF10), o pata de un traspaso (RF5).
     - [x] Una transacción puede tener como máximo un origen.
 
@@ -145,8 +145,8 @@ Tres notas sobre el orden:
     - [x] **Camino local en navegador** (2026-09-29): 4 casos de Playwright en `e2e/rf4-local.spec.ts`. Un gasto simple y un sueldo que invierte el sentido por sí solo, con su efecto en el saldo y su persistencia tras recargar; una compra con fecha escrita a mano, que se ve en DD/MM/AAAA aunque el navegador esté en inglés y cae en su día, dividida en dos ítems con su total, que se ven bajo ella en la lista, y editada después para quitar uno; la eliminación con confirmación, que devuelve el monto al saldo; y el historial de una cuenta eliminada y una categoría purgada, que pasa a Otros tras un aviso que la cuenta. Consola sin errores ni advertencias. Los 17 casos de RF1 a RF3 siguen pasando; al de reclasificación se le actualizó el texto, que ahora trae el conteo.
     - [x] **Políticas RLS** (2026-09-29): `supabase/tests/rls_transactions.test.sql` (pgTAP) pasa 30 de 30 contra el stack local, con `0005_transactions.sql` y `0006_transaction_item_position.sql` aplicadas. Comprueba que nadie pueda crear transacciones a nombre de otro, ponerlas en una cuenta ajena, darle a un ítem un tipo ajeno ni colgarlo de una transacción ajena, ni ver, editar o borrar lo de otro. También comprueba que se rechacen una transacción sin ítems, ítems en dos monedas, dos orígenes, quitar el último ítem, una posición negativa y escribir el monto base. Además, que una transacción y su ítem escritos en dos sentencias queden bien al commit; que un tipo con ítems no se pueda purgar sin reasignarlos; que purgar una cuenta deje sus transacciones sin ella; y que borrar un usuario se lleve todo. Se comprobó que quitar los triggers hace fallar 6 pruebas, y una clave de tipo no compuesta, 4.
     - [x] **Políticas RLS contra el proyecto real** (2026-09-29): con `0005_transactions.sql` y `0006_transaction_item_position.sql` aplicadas, `supabase test db --linked` pasa 30 de 30 en `rls_transactions`, 23 de 23 en `rls_transaction_types`, 16 de 16 en `rls_accounts` y 12 de 12 en `rls_users`.
-    - [ ] **Asociar ítems a otras personas, y borrar sus deudas en cascada:** requiere `Contact` (RF8) y `Debt` (RF9). Editar y eliminar ya cubren todo lo demás.
-    - [ ] **Orígenes distintos del manual:** las columnas existen y el origen se deriva de ellas, con la restricción de uno como máximo en el cliente y en Postgres. El de traspaso llegó con RF5 (2026-10-02), con su clave foránea a `transfers`; los demás llegan con RF7, RF9 y RF10, y cada uno agrega la suya.
+    - [x] **Asociar ítems a otras personas, y borrar sus deudas en cascada** (2026-10-07, con RF9): cada ítem de un gasto que sale de la cuenta se adjudica por persona, por monto o porcentaje, y cada parte es una deuda a favor con el tipo, la moneda y la tasa del ítem. Editar la transacción edita esas deudas, y quitar el ítem o eliminar la transacción las elimina, conservando sus cobros. Lo cubren `debts.test.ts`, `schemas.test.ts`, `TransactionEditor.test.tsx` y `e2e/rf9-local.spec.ts`.
+    - [ ] **Orígenes distintos del manual:** las columnas existen y el origen se deriva de ellas, con la restricción de uno como máximo en el cliente y en Postgres. El de traspaso llegó con RF5 (2026-10-02), el de instancia con RF7 y el de pago de deuda con RF9 (2026-10-07), cada uno con su clave foránea; falta el aporte a un ahorro, que llega con RF10.
     - [ ] **Sincronización:** las transacciones viven solo en el dispositivo hasta RF12. Como la unidad se verifica al commit, RF12 tiene que subir cada transacción con sus ítems en una sola transacción de Postgres, y sin `base_amount`, que es generada.
 
 ## RF5: Registrar Traspasos entre Cuentas
@@ -182,9 +182,9 @@ Tres notas sobre el orden:
 
     - [x] Mostrar lista de transacciones de un mes en específico (seleccionable), pudiendo filtrar por período de fechas, nombre, tipo de transacción, cuenta, montos.
     - [x] Mostrar presupuesto vs. gasto de un mes en específico, separando por presupuesto en general como también por tipo de transacción. El presupuesto en general es la suma de todos los presupuestos de dicho mes.
-    - [ ] Para cada tipo, distinguir tres cifras: presupuestado, gastado (transacciones ya registradas) y comprometido (deudas en contra pendientes e instancias recurrentes pendientes del mes).
-    - [ ] Tanto lo gastado como lo comprometido reflejan únicamente la parte propia de un gasto compartido: lo adjudicado a otra persona se descuenta, y la cifra no cambia al pagarse la instancia ni al cobrarse la deuda.
-    - [ ] Poder ver, para un tipo y mes, cuánto de lo gastado fue adjudicado a otras personas, de modo que el descuento sea explicable y no un monto que no calza con las transacciones listadas.
+    - [x] Para cada tipo, distinguir tres cifras: presupuestado, gastado (transacciones ya registradas) y comprometido (deudas en contra pendientes e instancias recurrentes pendientes del mes).
+    - [x] Tanto lo gastado como lo comprometido reflejan únicamente la parte propia de un gasto compartido: lo adjudicado a otra persona se descuenta, y la cifra no cambia al pagarse la instancia ni al cobrarse la deuda.
+    - [x] Poder ver, para un tipo y mes, cuánto de lo gastado fue adjudicado a otras personas, de modo que el descuento sea explicable y no un monto que no calza con las transacciones listadas.
     - [x] Mostrar el disponible real del mes como presupuestado menos gastado menos comprometido.
     - [x] Al sumar el presupuesto general y los gastos por categoría, contabilizar únicamente los tipos hoja para no duplicar los montos de los tipos padre.
     - [x] Advertir cuando un tipo supere su presupuesto, considerando gastado más comprometido.
@@ -202,7 +202,7 @@ Tres notas sobre el orden:
     - [x] **Camino local en navegador** (2026-10-03): 2 casos de Playwright en `e2e/rf6-local.spec.ts`. Un presupuesto de Mascotas excedido por un gasto, una categoría sin presupuesto marcada como excedida y un sueldo fuera de las categorías, con los totales del mes, el disponible negativo y lo que queda del ingreso, y el paso del resumen a los movimientos de la categoría; y la lista que vuelve al mes de una compra pasada, cambia de mes, y filtra por nombre sin tildes y por monto, con los filtros intactos tras recargar. Consola sin errores ni advertencias. Los 24 casos de RF1 a RF5 siguen pasando: al de bienvenida de RF1 la moneda y la zona se le comprueban ahora en Ajustes, porque el resumen ya no las muestra, y los de RF4 y RF5 esperan volver a `/movimientos?mes=`.
     - [x] **Comprometido por instancias recurrentes** (2026-10-06, con RF7): las instancias pendientes de una recurrencia de gasto cuentan como comprometido de su categoría en el mes de su fecha, y una categoría que solo tiene comprometido aparece en el resumen. Las pagadas cuentan por su transacción y las omitidas no cuentan. El comprometido de cada categoría lleva a sus instancias pendientes del mes. Lo cubren `budget.test.ts`, `Dashboard.test.tsx` y el primer caso de `e2e/rf7-local.spec.ts`.
     - [x] **Parte propia de lo comprometido** (2026-10-07, con RF8): una instancia pendiente de una recurrencia repartida compromete solo la parte del usuario, y nunca menos de cero cuando los repartos se pasan. Lo cubren `budget.test.ts`, `recurrence.test.ts` y `e2e/rf8-local.spec.ts`.
-    - [ ] **Comprometido por deudas y lo adjudicado:** las deudas en contra (RF9) todavía no existen. Lo adjudicado y su detalle por tipo llegan con RF9, que además saca de `gastado` los pagos de deudas a favor.
+    - [x] **Comprometido por deudas y lo adjudicado** (2026-10-07, con RF9): las deudas en contra abiertas comprometen su saldo en el mes de su fecha límite, nunca menos de cero; lo adjudicado a otras personas sale de lo gastado en el mes del ítem, y cada categoría lleva a las deudas que componen lo adjudicado y lo comprometido. Los cobros de deudas a favor quedan fuera de `gastado`. Lo cubren `budget.test.ts`, `Dashboard.test.tsx` y `e2e/rf9-local.spec.ts`.
     - [ ] **Ahorros del mes:** llegan con RF10.
     - [x] **Ingreso esperado** (2026-10-06, con RF7): suma lo recibido y lo que esperan las instancias pendientes de recurrencias de ingreso del mes, y "Queda del ingreso" se calcula sobre él. Lo cubren `budget.test.ts`, `Dashboard.test.tsx` y el primer caso de `e2e/rf7-local.spec.ts`.
     - [ ] **Atajos de tarjeta de crédito:** requieren `CreditStatement`. Mientras tanto, el filtro por cuenta y rango de fechas permite revisarlo a mano.
@@ -226,10 +226,10 @@ Tres notas sobre el orden:
     - [x] Las instancias pendientes de un mes cuentan como monto comprometido contra el presupuesto de su tipo, según lo descrito en RF6.
     - [x] Las recurrencias de tipo Ingreso también proyectan instancias, y sus montos pendientes conforman el ingreso esperado del mes en vez de consumir presupuesto.
     - [x] Definir un reparto por defecto de una recurrencia de tipo Gasto hacia personas del círculo, como monto fijo o como porcentaje del monto de cada instancia.
-    - [ ] Al marcar una instancia como pagada, generar automáticamente una deuda a favor por cada reparto, heredando el tipo de la recurrencia y con fecha límite en la fecha de la instancia.
+    - [x] Al marcar una instancia como pagada, generar automáticamente una deuda a favor por cada reparto, heredando el tipo de la recurrencia y con fecha límite en la fecha de la instancia.
     - [x] Las instancias pendientes de una recurrencia con reparto cuentan como comprometido solo por la parte no adjudicada.
     - [x] Ver lo que las instancias futuras van a generar de deuda por persona, sin que esas deudas existan todavía como registros.
-    - [ ] Editar o eliminar un reparto afecta solo a las instancias que se paguen desde entonces; las deudas ya generadas no se modifican.
+    - [x] Editar o eliminar un reparto afecta solo a las instancias que se paguen desde entonces; las deudas ya generadas no se modifican.
 
 - Verificación:
 
@@ -239,7 +239,7 @@ Tres notas sobre el orden:
     - [x] **Políticas RLS contra el proyecto real** (2026-10-06): con `0008_recurring.sql` aplicada, `supabase test db --linked` pasa 27 de 27 en `rls_recurring`, y las 6 suites 126 de 126.
     - [x] **Prueba manual** (2026-10-06): en modo local, sin observaciones.
     - [x] **Reparto** (2026-10-07, con RF8): una recurrencia de gasto se reparte con personas del círculo por monto fijo o porcentaje, una vez por persona y sin pasar de 100 en porcentajes; el editor muestra la parte propia, el comprometido descuenta lo de los demás, la lista de instancias muestra la parte de cada uno, y cada persona ve lo que le tocará instancia por instancia. Lo cubren `recurring.test.ts`, `recurrence.test.ts`, `budget.test.ts`, `RecurringEditor.test.tsx`, `Occurrences.test.tsx`, `Contacts.test.tsx`, `rls_contacts.test.sql` y `e2e/rf8-local.spec.ts`.
-    - [ ] **Deudas del reparto:** generar la deuda a favor al pagar una instancia, y que editar un reparto no toque las deudas ya generadas, necesitan `Debt` (RF9).
+    - [x] **Deudas del reparto** (2026-10-07, con RF9): pagar una instancia con reparto crea una deuda a favor por persona, con fecha límite en la instancia y calculada sobre lo que se pagó de verdad; el editor la muestra precargada y se puede ajustar para ese pago. Editar el reparto después no toca las deudas ya generadas. Lo cubren `debts.test.ts` y `TransactionEditor.test.tsx`.
     - [ ] **Sincronización:** las recurrencias e instancias viven solo en el dispositivo hasta RF12. Para entonces quedan pendientes tratar el choque del `UNIQUE (recurringTransactionId, scheduledDate)` como resultado esperado (`ON CONFLICT DO NOTHING`), y que `PAID` le gane a `SKIPPED` y a `PENDING`.
 
 ## RF8: Gestionar Personas
@@ -251,7 +251,7 @@ Tres notas sobre el orden:
     - [x] Añadir personas al círculo que no tengan cuenta en la App, registrando solo un nombre, pudiendo vincularlas a una cuenta más adelante.
     - [ ] Añadir personas al círculo, pudiendo asociarlo a una cuenta existente en la App (enviando solicitud de conexión).
     - [x] Eliminar personas del círculo. La eliminación es lógica: la persona deja de aparecer en selectores, pero su nombre sigue siendo visible en las deudas históricas que la referencian.
-    - [ ] Purgar definitivamente una persona eliminada, solo si no tiene deudas abiertas. Sus deudas ya saldadas se conservan sin persona asociada.
+    - [x] Purgar definitivamente una persona eliminada, solo si no tiene deudas abiertas. Sus deudas ya saldadas se conservan sin persona asociada.
     - [ ] Al purgar una persona vinculada a una cuenta de la App, la conexión se rompe y se notifica a la contraparte.
     - [ ] Aceptar/Rechazar solicitudes de conexión, dando permisos para adjudicar deudas/transacciones automáticamente o con revisión manual.
     - [ ] El permiso de adjudicación de deudas debe tener tres estados: sin permiso, con revisión manual, y automático.
@@ -265,7 +265,7 @@ Tres notas sobre el orden:
     - [x] **Políticas RLS** (2026-10-07): `supabase/tests/rls_contacts.test.sql` (pgTAP) pasa 20 de 20 contra el stack local, con `0009_contacts.sql` aplicada, y las 7 suites 146 de 146. Comprueba que nadie pueda ver, agregar, renombrar ni purgar personas del círculo de otro, ni ver o cambiar sus repartos; que una persona tenga nombre y el permiso uno de sus tres estados; que un porcentaje no pase de 100 y una persona tenga una sola parte por recurrencia; que no se pueda repartir con alguien de otro círculo ni colgar un reparto de una recurrencia ajena; y que purgar a la persona o borrar la recurrencia se lleve sus repartos. Se comprobó que una clave de persona no compuesta hace fallar 2 pruebas.
     - [x] **Políticas RLS contra el proyecto real** (2026-10-07): con `0009_contacts.sql` aplicada, `supabase test db --linked` pasa 20 de 20 en `rls_contacts`, y las 7 suites 146 de 146.
     - [x] **Prueba manual** (2026-10-07): en modo local, sin observaciones.
-    - [ ] **Nombre en las deudas históricas y purgado con deudas:** el nombre de una persona eliminada se conserva, pero las deudas que lo muestran, el bloqueo del purgado con deudas abiertas y las saldadas sin persona llegan con RF9.
+    - [x] **Nombre en las deudas históricas y purgado con deudas** (2026-10-07, con RF9): las deudas muestran a la persona eliminada con su nombre, no se puede purgar a quien tiene deudas abiertas, y al purgarla sus deudas saldadas quedan "Sin persona (purgada)". Lo cubren `debts.test.ts`, `Contacts.test.tsx`, `rls_debts.test.sql` y `e2e/rf9-local.spec.ts`.
     - [ ] **Conexiones entre usuarios:** vincular a una cuenta de la App, las solicitudes, aceptarlas o rechazarlas, los tres permisos, la revisión manual y el aviso al purgar necesitan que la otra persona vea algo en la nube, y llegan con RF12. Hasta entonces `linkedUserId` es null y `status` y `debtPermission` valen `NONE`.
     - [ ] **Sincronización:** las personas y los repartos viven solo en el dispositivo hasta RF12, incluida la deuda abierta que llega para una persona ya purgada (decisión 47).
 
@@ -275,30 +275,41 @@ Tres notas sobre el orden:
 
 - Criterios de Aceptación:
 
-    - [ ] Ingresar deudas a favor, ingresando Nombre, Monto, Moneda, Tipo de transacción, Persona asociada, Fecha límite a pagar.
-    - [ ] Editar deudas a favor.
-    - [ ] Eliminar deudas a favor, manteniendo sus transacciones asociadas.
-    - [ ] Marcar como pagada una deuda a favor, añadiendo la transacción con todos sus atributos necesarios, descritos en RF4.
-    - [ ] Ingresar deudas en contra, ingresando Nombre, Monto, Moneda, Tipo de transacción, Persona a pagar, Fecha límite a pagar.
-    - [ ] Editar deudas en contra.
-    - [ ] Eliminar deudas en contra, manteniendo sus transacciones asociadas.
-    - [ ] Marcar como pagada una deuda en contra, añadiendo la transacción con todos sus atributos necesarios, descritos en RF4.
-    - [ ] Registrar pagos parciales de una deuda, acumulando el monto pagado y manteniendo la deuda abierta hasta cubrir el total.
-    - [ ] Una deuda puede originarse automáticamente al adjudicar ítems de una transacción a una persona del círculo (RF4), heredando el tipo de transacción del ítem de origen.
-    - [ ] Las deudas en contra pendientes cuentan como monto comprometido contra el presupuesto de su tipo en el mes de su fecha límite, según lo descrito en RF6.
-    - [ ] Una deuda sin fecha límite no afecta el presupuesto de ningún mes hasta que se le asigne una.
+    - [x] Ingresar deudas a favor, ingresando Nombre, Monto, Moneda, Tipo de transacción, Persona asociada, Fecha límite a pagar.
+    - [x] Editar deudas a favor.
+    - [x] Eliminar deudas a favor, manteniendo sus transacciones asociadas.
+    - [x] Marcar como pagada una deuda a favor, añadiendo la transacción con todos sus atributos necesarios, descritos en RF4.
+    - [x] Ingresar deudas en contra, ingresando Nombre, Monto, Moneda, Tipo de transacción, Persona a pagar, Fecha límite a pagar.
+    - [x] Editar deudas en contra.
+    - [x] Eliminar deudas en contra, manteniendo sus transacciones asociadas.
+    - [x] Marcar como pagada una deuda en contra, añadiendo la transacción con todos sus atributos necesarios, descritos en RF4.
+    - [x] Registrar pagos parciales de una deuda, acumulando el monto pagado y manteniendo la deuda abierta hasta cubrir el total.
+    - [x] Una deuda puede originarse automáticamente al adjudicar ítems de una transacción a una persona del círculo (RF4), heredando el tipo de transacción del ítem de origen.
+    - [x] Las deudas en contra pendientes cuentan como monto comprometido contra el presupuesto de su tipo en el mes de su fecha límite, según lo descrito en RF6.
+    - [x] Una deuda sin fecha límite no afecta el presupuesto de ningún mes hasta que se le asigne una.
     - [ ] Una deuda compartida con una persona vinculada solo puede ser editada por quien la creó. La contraparte la ve en modo lectura, indicando quién la creó.
     - [ ] La contraparte, aunque no pueda editar la deuda, sí puede aceptarla o rechazarla y registrar pagos contra ella.
     - [ ] Eliminar una deuda compartida es potestad de quien la creó, y elimina el registro para ambas partes. La contraparte solo puede rechazarla.
     - [ ] Si la conexión con la persona se rompe, la deuda deja de estar compartida y su dueño recupera la edición completa.
     - [ ] Las ediciones de una deuda compartida se aplican directamente para ambas partes, salvo lo indicado en RF8 para el permiso con revisión manual.
-    - [ ] Cuando una edición deja la deuda pagada en exceso, mostrar el excedente y ofrecer generar una deuda inversa por esa diferencia, quedando ambas deudas enlazadas.
-    - [ ] Generar la deuda inversa es una acción explícita del usuario; una deuda sobrepagada nunca aporta presupuesto disponible.
-    - [ ] Las transacciones de pago ya registradas no se modifican al editar o eliminar la deuda, y siguen contabilizándose en el presupuesto del mes en que se registraron.
-    - [ ] Una deuda a favor originada en un ítem descuenta su monto del gasto de esa categoría en el mes del ítem, de modo que el presupuesto refleje solo la parte propia del gasto.
-    - [ ] Las transacciones que pagan una deuda a favor no se contabilizan en ningún presupuesto, por estar ya descontadas en el mes del gasto original. Sí afectan el saldo de la cuenta.
-    - [ ] Rechazar o anular una deuda a favor devuelve el gasto completo a la categoría en su mes de origen, advirtiendo al usuario que se van a mover cifras de un mes pasado.
-    - [ ] Una deuda a favor puede originarse automáticamente al pagar una instancia de una recurrencia con reparto (RF7).
+    - [x] Cuando una edición deja la deuda pagada en exceso, mostrar el excedente y ofrecer generar una deuda inversa por esa diferencia, quedando ambas deudas enlazadas.
+    - [x] Generar la deuda inversa es una acción explícita del usuario; una deuda sobrepagada nunca aporta presupuesto disponible.
+    - [x] Las transacciones de pago ya registradas no se modifican al editar o eliminar la deuda, y siguen contabilizándose en el presupuesto del mes en que se registraron.
+    - [x] Una deuda a favor originada en un ítem descuenta su monto del gasto de esa categoría en el mes del ítem, de modo que el presupuesto refleje solo la parte propia del gasto.
+    - [x] Las transacciones que pagan una deuda a favor no se contabilizan en ningún presupuesto, por estar ya descontadas en el mes del gasto original. Sí afectan el saldo de la cuenta.
+    - [x] Rechazar o anular una deuda a favor devuelve a la categoría, en su mes de origen, lo que no se cobró (decisión 50), advirtiendo al usuario que se van a mover cifras de un mes pasado.
+    - [x] Una deuda a favor puede originarse automáticamente al pagar una instancia de una recurrencia con reparto (RF7).
+
+- Verificación:
+
+    - [x] **Suite automatizada** (2026-10-07): 93 pruebas nuevas de Vitest (761 en total), sobre la migración de la réplica de la versión 8 a la 9, el repositorio de deudas con `fake-indexeddb` (alta, pagos, edición, anulación, borrado, deuda inversa, adjudicación desde ítems y desde instancias repartidas, tipos y personas con deudas), las cifras del mes, los filtros de la lista y su paso por la URL, los esquemas del formulario de deudas y del reparto de un ítem, y las pantallas de deudas, del editor de transacciones, del resumen y de personas. Se comprobó que las reglas clave hacen fallar su prueba si se rompen: dejar fuera de `gastado` los cobros de deudas a favor, dejar adjudicado solo lo cobrado de una deuda anulada, no comprometer un saldo negativo, recalcular `paidAmount` desde los pagos en vez de sumarle, bloquear el purgado de una persona con deudas abiertas, no adjudicar más que el ítem, fechar en la instancia la deuda de un reparto, y eliminar las deudas de una transacción eliminada; y que un pago se pueda corregir después de anulada o eliminada su deuda.
+    - [x] **Camino local en navegador** (2026-10-07): 2 casos de Playwright en `e2e/rf9-local.spec.ts`, con el reloj fijo. Una deuda en contra que compromete su saldo y se paga en dos partes; una farmacia con un tercio adjudicado a otra persona, que sale de lo gastado y no vuelve al cobrarse, aunque el cobro entra a la cuenta; y una deuda sobrepagada convertida en su inversa, con la persona que no se purga mientras la deba y sí después de anularla, quedando sus deudas saldadas sin persona, todo intacto tras recargar. Consola sin errores ni advertencias. Los 29 casos de RF1 a RF8 siguen pasando.
+    - [x] **Políticas RLS** (2026-10-07): `supabase/tests/rls_debts.test.sql` (pgTAP) pasa 28 de 28 contra el stack local, con `0010_debts.sql` aplicada, y las 8 suites 174 de 174. Comprueba que nadie pueda registrar, ver, editar ni borrar deudas de otro, ni decir que otro la creó; que una deuda sea por más de cero y en uno de los dos sentidos; que no se pueda tener una deuda con alguien de otro círculo, en una categoría ajena ni adjudicada desde un ítem ajeno, ni pagar con una transacción una deuda ajena; que `paidAmount` y el estado se deriven de los pagos, sin importar lo que mande el cliente, sumando dos pagos y descontando uno borrado; que un cobro entre a la cuenta y un pago vaya en la moneda de la deuda; que una anulada siga anulada; que no se purgue a una persona con una deuda abierta y las saldadas queden sin ella; que una categoría no se purgue sin reasignar antes sus deudas; que borrar una deuda del todo deje sus pagos como manuales, y que borrar un usuario se lleve sus deudas abiertas. Se comprobó que quitar el trigger de purgado, quitar el que deriva lo pagado y una clave de persona no compuesta hacen fallar 1, 5 y 1 pruebas.
+    - [ ] **Políticas RLS contra el proyecto real:** falta aplicar `0010_debts.sql` en el proyecto real y correr `supabase test db --linked`.
+    - [ ] **Prueba manual:** pendiente, en modo local.
+    - [ ] **Deudas compartidas:** que solo quien la creó la edite y la contraparte la vea en modo lectura, aceptar o rechazar, eliminar para ambas partes, recuperar la edición al romperse la conexión, y propagar las ediciones con la revisión manual de RF8 necesitan las filas espejo en la nube, y llegan con RF12. Hasta entonces `createdByUserId` es el dueño, `sharedId` es null y `approvalStatus` vale `AUTO`.
+    - [ ] **Pagos en otra moneda:** hasta RF11 un pago va en la moneda de la deuda, y solo se ofrecen cuentas en esa moneda.
+    - [ ] **Sincronización:** las deudas viven solo en el dispositivo hasta RF12, que además tiene que recalcular `paidAmount` tras cada sincronización y dejar sin persona la deuda que llegue para una persona ya purgada (decisión 47).
 
 ## RF10: Gestionar Ahorros
 

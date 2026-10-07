@@ -69,6 +69,7 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 47 | Una deuda abierta que llega después de purgar a su persona queda sin persona | Como las cuentas purgadas (decisión 23): al sincronizar, `contactId` queda en null en vez de rechazarse. La interfaz la muestra como "Sin persona (purgada)" y pide asignarle otra antes de pagarla. Se aplica con RF12 |
 | 48 | `RecurringSplit` repite el `userId` de su recurrencia, y su id se deriva de la recurrencia y la persona | Claves compuestas hacia la recurrencia y la persona, que impiden repartir con alguien de otro círculo, y una política RLS directa. Dos dispositivos que reparten con la misma persona escriben la misma fila (decisión 25) |
 | 49 | Cuando los repartos piden más que la instancia, cada uno se reduce en proporción | La parte propia nunca queda negativa, y lo que se proyecta por persona suma exactamente la instancia. Con montos fijos que se pasan, o fijos y porcentajes que juntos se pasan, nadie se queda con todo por estar primero |
+| 50 | Una deuda a favor anulada o eliminada deja adjudicado lo que ya se cobró | Sus cobros siguen fuera del presupuesto, como todo pago de una deuda a favor. Si el gasto volviera entero a la categoría, lo cobrado no se descontaría en ninguna parte y el usuario cargaría con plata que sí recibió. Solo vuelve al gasto lo que nadie va a pagar |
 
 ---
 
@@ -317,7 +318,7 @@ Restricción: todos los ítems de una misma transacción comparten `currency` (R
 Debt
   userId: User [FK]                // dueño del registro
   createdByUserId: User [FK]       // quién la creó; idéntico en ambas filas espejo
-  contactId: Contact [FK]          // la contraparte
+  contactId: Contact? [FK]         // la contraparte; null solo tras purgarla (decisión 47)
   sharedId: ID?                    // correlaciona las filas espejo; null si no hay contraparte con cuenta
   direction: DebtDirection
   typeId: TransactionType [FK]
@@ -380,6 +381,14 @@ Si la conexión se rompe —por ejemplo al purgar el contacto— la fila deja de
 **Pago en exceso.** Si una edición deja `paidAmount > amount`, la deuda queda sobrepagada. No se corrige automáticamente: la interfaz muestra el excedente y ofrece generar una **deuda inversa** por la diferencia, con `direction` invertida y `originDebtId` apuntando a la original. Es una acción explícita del usuario — que una edición de la contraparte haga aparecer sola una deuda nueva sería sorprendente.
 
 Las transacciones de pago ya registradas **no se tocan** en ninguno de estos casos: la plata efectivamente se gastó, y siguen contando en el presupuesto del mes en que se registraron.
+
+**Anular y eliminar.** Anular deja la deuda en el historial con `status = CANCELLED`; eliminarla es la lápida de `deletedAt`. Ninguna toca sus pagos, y para el presupuesto pesan igual: una deuda en contra deja de comprometer, y una a favor deja adjudicado solo lo que ya se cobró (decisión 50). Una deuda ya pagada no se anula, porque no queda nada que dejar de deber.
+
+**Lo que nace de un ítem.** Al adjudicar parte de un ítem (RF4) o al pagar una instancia con reparto (RF7) se crea una deuda a favor por persona, con el tipo, la moneda y la tasa del ítem, y el nombre del ítem. Sigue siendo del usuario y en esa moneda aunque se edite, y las deudas de un ítem no suman más que el ítem. Si el ítem cambia de tipo, sus deudas lo siguen, salvo la que el usuario ya movió a otro. Quitar el ítem o eliminar su transacción elimina sus deudas; sus cobros se conservan.
+
+**Pagos.** Un pago es una transacción con `paidDebtId`: sale de la cuenta en una deuda en contra y entra en una a favor, va en la moneda de la deuda hasta RF11, y no se reparte con nadie. Una deuda sin persona no se paga hasta que se le asigne una. En Postgres, un trigger deriva `paidAmount` y el estado en cada escritura de la deuda, y otro diferido al commit los recalcula cuando cambia un pago o uno de sus ítems, así que lo que mande el cliente en `paidAmount` no cuenta.
+
+Hasta RF12 ninguna deuda es compartida: `createdByUserId` es siempre el dueño, `sharedId` es null y `approvalStatus` vale `AUTO`.
 
 ### Transfer
 
@@ -686,8 +695,8 @@ presupuestado(T, M) = Budget(T, M).amount                                  // ex
                    ?? 0
 
 adjudicado(T, M)    = Σ Debt.baseAmount                                    // la parte que no es del usuario
+                          (Debt.paidBaseAmount si está anulada o eliminada: decisión 50)
                         donde typeId = T, direction = RECEIVABLE,
-                              status ≠ CANCELLED,
                               approvalStatus ∈ {AUTO, ACCEPTED},
                               y la transacción del ítem en Debt.originId cae en M
 
@@ -765,7 +774,7 @@ Los ahorros de un mismo mes se resuelven en orden de `scheduledDate`, y cada uno
 - `comprometido` incluye solo las ocurrencias de **recurrencias**, no las de ahorros. `SavingSchedule` no tiene `typeId`, así que imputarlo a una categoría era imposible; además generaba una circularidad, porque un ahorro `REMAINING_BUDGET` se alimentaba de un `disponible` que lo incluía a él mismo.
 - Los ingresos no entran en las fórmulas por categoría: los presupuestos son solo de tipos `EXPENSE`.
 - `adjudicado` usa el monto total de la deuda, no el saldo pendiente: lo que fija cuánto del gasto fue propio es el reparto acordado, no cuánto se ha cobrado. Si usara el saldo, cobrar en agosto una deuda de junio cambiaría las cifras de junio.
-- Una deuda a favor rechazada o anulada sale de `adjudicado` y el gasto vuelve a ser 100 % del usuario. Es correcto —nadie va a pagar esa parte— pero mueve las cifras de un mes pasado, así que conviene advertirlo al anular.
+- Una deuda a favor anulada o eliminada deja en `adjudicado` solo lo que ya se cobró, y el resto del gasto vuelve a ser del usuario (decisión 50). Es correcto —nadie va a pagar esa parte— pero mueve las cifras de un mes pasado, así que la interfaz lo advierte al anular o eliminar. Una rechazada (RF12) sigue la misma regla.
 - Las deudas pendientes de aprobación no entran en `adjudicado`, por el mismo criterio de RF8 que las mantiene fuera de `comprometido` hasta ser aceptadas.
 - Toda la agregación opera sobre columnas en moneda base congeladas al registrar —`TransactionItem.baseAmount` y `Debt.baseAmount` / `paidBaseAmount`—, nunca sobre los montos en su moneda original.
 - Las ocurrencias son la excepción a lo anterior: su `baseAmount` es una proyección con la última tasa conocida y se re-resuelve mientras la ocurrencia siga `PENDING` (decisión 16). Solo alimenta cifras que ya son proyecciones —`comprometido`, `ahorroProgramado`, `ingresoEsperado`—, nunca `gastado`.
