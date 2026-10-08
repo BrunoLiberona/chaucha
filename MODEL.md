@@ -70,6 +70,9 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 48 | `RecurringSplit` repite el `userId` de su recurrencia, y su id se deriva de la recurrencia y la persona | Claves compuestas hacia la recurrencia y la persona, que impiden repartir con alguien de otro círculo, y una política RLS directa. Dos dispositivos que reparten con la misma persona escriben la misma fila (decisión 25) |
 | 49 | Cuando los repartos piden más que la instancia, cada uno se reduce en proporción | La parte propia nunca queda negativa, y lo que se proyecta por persona suma exactamente la instancia. Con montos fijos que se pasan, o fijos y porcentajes que juntos se pasan, nadie se queda con todo por estar primero |
 | 50 | Una deuda a favor anulada o eliminada deja adjudicado lo que ya se cobró | Sus cobros siguen fuera del presupuesto, como todo pago de una deuda a favor. Si el gasto volviera entero a la categoría, lo cobrado no se descontaría en ninguna parte y el usuario cargaría con plata que sí recibió. Solo vuelve al gasto lo que nadie va a pagar |
+| 51 | El traspaso que ejecuta un ahorro sabe qué instancia ejecutó | `Transfer.scheduledOccurrenceId`. Las patas siguen teniendo un solo origen, el traspaso, en vez de un `scheduledOccurrenceId` que chocaría con `transferId`. Eliminar el traspaso deja la instancia pendiente otra vez (decisión 42), y editarlo actualiza lo que movió |
+| 52 | Un ahorro tiene cuenta de origen y termina como una recurrencia | `SavingSchedule.sourceAccountId` es de dónde sale la plata, cambiable al ejecutar; eliminar o purgar cualquiera de las dos cuentas lo pausa. Lleva `totalRepetitions` junto a `endDate`, con la semántica de RF7, y `referenceRate` para proyectar un monto fijo en otra moneda (decisión 44) |
+| 53 | La instancia de un ahorro calculado guarda 0 hasta ejecutarse | Su monto lo resuelven las cifras de su mes cada vez que se mira, y queda fijo al ejecutarla con lo que llegó a destino. Un monto puesto a mano la vuelve fija; editarla con 0 solo mueve su fecha. El mínimo se respeta aunque no sobre nada, y sin mínimo el resultado nunca baja de cero |
 
 ---
 
@@ -399,6 +402,7 @@ Transfer
   toAccountId: Account? [FK]
   timestamp: Date
   exchangeRate: Number?   // solo si las cuentas tienen monedas distintas
+  scheduledOccurrenceId: ScheduledOccurrence? [FK]  // la instancia de ahorro que ejecutó (decisión 51)
 ```
 
 Un traspaso son dos transacciones que apuntan aquí vía `Transaction.transferId` (decisión 3). Cada pata afecta el saldo de su cuenta de forma natural, y la entidad resuelve lo que dos transacciones sueltas no podían: mostrar el traspaso como un solo movimiento, borrar ambas patas juntas, y guardar el tipo de cambio cuando las cuentas están en monedas distintas, caso en que los montos de cada pata **no** coinciden.
@@ -478,17 +482,22 @@ Restricciones:
 SavingSchedule
   userId: User [FK]
   accountId: Account? [FK]        // cuenta de destino
+  sourceAccountId: Account? [FK]  // cuenta de origen (decisión 52)
   name: String
-  currency: Currency
+  currency: Currency              // la de la cuenta de destino
   recurrence: Recurrence
   startDate: Date
   endDate: Date?
+  totalRepetitions: Integer?      // nunca junto con endDate (decisión 52)
   status: ScheduleStatus
   amountMode: SavingAmountMode
   amount: Number?                 // requerido si amountMode = FIXED
   minAmount: Number?              // topes para los modos calculados
   maxAmount: Number?
+  referenceRate: Number?          // proyecta un monto fijo en otra moneda (decisión 44)
 ```
+
+Ejecutar una instancia es un traspaso (RF5) de la cuenta de origen a la de destino, que el usuario confirma y puede cambiar, con la categoría Ahorro por defecto. El traspaso apunta a la instancia (decisión 51), que queda `PAID` con lo que llegó a destino.
 
 `amountMode` cubre el *"monto fijo o calculado según presupuesto"* de RF10, más un tercer modo: `REMAINING_INCOME` ahorra lo que sobre del **ingreso esperado** del mes en vez de lo que sobre del presupuesto. Es más fiel a la realidad —el techo presupuestario es una decisión tuya, el sueldo es plata que existe— y depende de que las recurrencias de tipo `INCOME` proyecten ocurrencias.
 
@@ -609,7 +618,7 @@ El **purgado** elimina físicamente la fila, y ahí cada entidad se comporta dis
 | `Transaction` | `accountId` | `SET NULL` |
 | `Transfer` | `fromAccountId`, `toAccountId` | `SET NULL` |
 | `RecurringTransaction` | `accountId` | `SET NULL` + `status = PAUSED` |
-| `SavingSchedule` | `accountId` | `SET NULL` + `status = PAUSED` |
+| `SavingSchedule` | `accountId`, `sourceAccountId` | `SET NULL` + `status = PAUSED` |
 | `CreditStatement` | `accountId` | `CASCADE` — una facturación sin tarjeta no significa nada |
 | `Account` | `paymentAccountId` | `SET NULL` |
 
@@ -763,7 +772,7 @@ REMAINING_INCOME → ingresoEsperado(M)
                    - ahorros ya resueltos antes en M
 ```
 
-Acotado por `minAmount` y `maxAmount` cuando existan. `FIXED` resuelve en la moneda del ahorro; los dos modos calculados resuelven directamente en moneda base, por la restricción de `SavingSchedule`.
+Nunca baja de cero, se acota por `maxAmount`, y `minAmount` se respeta aunque no sobre nada (decisión 53). `FIXED` resuelve en la moneda del ahorro; los dos modos calculados resuelven directamente en moneda base, por la restricción de `SavingSchedule`.
 
 Los ahorros de un mismo mes se resuelven en orden de `scheduledDate`, y cada uno descuenta los anteriores. Sin esa regla, dos ahorros `REMAINING_BUDGET` en el mismo mes calcularían ambos sobre el mismo disponible y cada uno se llevaría el total.
 
