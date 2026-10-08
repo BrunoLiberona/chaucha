@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import { useEffect, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
     Alert,
     AmountInput,
@@ -14,17 +14,22 @@ import {
     Select,
 } from "../components/form";
 import { dayToText } from "../lib/dates";
-import { amountToText, formatAmountInput } from "../lib/money";
+import { monthFigures } from "../lib/budget";
+import { amountToText, formatAmountInput, formatMoney } from "../lib/money";
+import { SAVING_MODE_LABELS, occurrenceAmount, savingsOfMonth } from "../lib/savings";
 import { transferSchema, type TransferFormValues, type TransferValues } from "../lib/schemas";
 import { dayToTimestamp, timestampToDay } from "../lib/transactions";
 import { selectableTypes, typeLabel } from "../lib/transactionTypes";
 import { transferLegs } from "../lib/transfers";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
+import { useDebts } from "../stores/debts";
+import { useRecurring } from "../stores/recurring";
+import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
-import type { Account, TransactionType, User } from "../types";
+import type { Account, SavingSchedule, ScheduledOccurrence, TransactionType, User } from "../types";
 
 /** The two legs of a stored transfer, as the form reads them. */
 interface Legs {
@@ -34,12 +39,29 @@ interface Legs {
 }
 
 /**
+ * An occurrence of a saving about to be executed (RF10), with its saving and
+ * what it comes to now, in the saving's currency.
+ */
+interface Executable {
+    occurrence: ScheduledOccurrence;
+    saving: SavingSchedule;
+    amount: number;
+}
+
+/**
  * RF5: registering a transfer between two accounts
  * (`/movimientos/traspasos/nuevo`), or editing and deleting one
  * (`/movimientos/traspasos/:id`).
+ *
+ * RF10: executing an occurrence of a saving
+ * (`/movimientos/traspasos/nuevo?ahorro=`) starts from its accounts and from
+ * what it comes to now, resolved against its month, and the user can change
+ * anything before saving.
  */
 export default function TransferEditor(): JSX.Element | null {
     const { id } = useParams();
+    const [searchParams] = useSearchParams();
+    const occurrenceId = id ? null : searchParams.get("ahorro");
     const user = useSession((s) => s.user);
     const transactionsStatus = useTransactions((s) => s.status);
     const transactions = useTransactions((s) => s.transactions);
@@ -49,32 +71,81 @@ export default function TransferEditor(): JSX.Element | null {
     const loadAccounts = useAccounts((s) => s.load);
     const typesStatus = useTransactionTypes((s) => s.status);
     const types = useTransactionTypes((s) => s.types);
+    const rules = useTransactionTypes((s) => s.rules);
+    const monthBudgets = useTransactionTypes((s) => s.monthBudgets);
     const loadTypes = useTransactionTypes((s) => s.load);
+    const savingsStatus = useSavings((s) => s.status);
+    const savings = useSavings((s) => s.savings);
+    const savingOccurrences = useSavings((s) => s.occurrences);
+    const loadSavings = useSavings((s) => s.load);
+    const recurringStatus = useRecurring((s) => s.status);
+    const recurring = useRecurring((s) => s.recurring);
+    const occurrences = useRecurring((s) => s.occurrences);
+    const splits = useRecurring((s) => s.splits);
+    const loadRecurring = useRecurring((s) => s.load);
+    const debtsStatus = useDebts((s) => s.status);
+    const debts = useDebts((s) => s.debts);
+    const loadDebts = useDebts((s) => s.load);
 
+    // The savings, recurrences and debts are read to resolve what an
+    // occurrence being executed comes to, from its month's figures.
     useEffect(() => {
         void loadTransactions();
         void loadAccounts();
         void loadTypes();
-    }, [loadTransactions, loadAccounts, loadTypes]);
+        void loadSavings();
+        void loadRecurring();
+        void loadDebts();
+    }, [loadTransactions, loadAccounts, loadTypes, loadSavings, loadRecurring, loadDebts]);
 
     if (!user) return null;
 
-    const ready = [transactionsStatus, accountsStatus, typesStatus].every((s) => s === "ready");
+    const ready = [
+        transactionsStatus,
+        accountsStatus,
+        typesStatus,
+        savingsStatus,
+        recurringStatus,
+        debtsStatus,
+    ].every((s) => s === "ready");
     const pair = id
         ? transferLegs(transactions.filter((transaction) => transaction.transferId === id))
         : null;
     const legs = id && pair ? { id, ...pair } : undefined;
     const hasAccounts = accounts.filter((account) => !account.deletedAt).length >= 2;
 
+    // The occurrence being executed, while it is pending, with what its month
+    // resolves it to.
+    const occurrence = savingOccurrences.find(
+        (candidate) => candidate.id === occurrenceId && candidate.status === "PENDING",
+    );
+    const saving = savings.find((candidate) => candidate.id === occurrence?.savingScheduleId);
+    let executable: Executable | undefined;
+    if (ready && occurrence && saving) {
+        const month = occurrence.date.slice(0, 7);
+        const figures = monthFigures(
+            month,
+            types,
+            rules,
+            monthBudgets,
+            transactions,
+            { recurring, occurrences, splits },
+            debts,
+            user.timezone,
+        );
+        const resolved = savingsOfMonth(figures, month, savings, savingOccurrences);
+        executable = { occurrence, saving, amount: occurrenceAmount(occurrence, saving, resolved) };
+    }
+
     return (
         <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <header className="flex items-center justify-between">
                     <h1 className="text-xl font-semibold text-slate-900">
-                        {id ? "Editar traspaso" : "Nuevo traspaso"}
+                        {id ? "Editar traspaso" : occurrenceId ? "Ahorrar" : "Nuevo traspaso"}
                     </h1>
                     <Link
-                        to="/movimientos"
+                        to={saving ? `/ahorros/${saving.id}` : "/movimientos"}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver
@@ -107,12 +178,24 @@ export default function TransferEditor(): JSX.Element | null {
                     </Alert>
                 )}
 
-                {ready && (legs ?? (!id && hasAccounts)) && (
+                {ready && occurrenceId && !executable && (
+                    <Alert tone="info">
+                        Esa instancia ya no está pendiente.{" "}
+                        <Link to="/ahorros" className="font-medium underline underline-offset-2">
+                            Ver tus ahorros
+                        </Link>
+                    </Alert>
+                )}
+
+                {executable && <ExecutableNotice executable={executable} />}
+
+                {ready && (legs ?? (!id && hasAccounts && (!occurrenceId || executable))) && (
                     <>
                         {/* Keyed so that moving between transfers starts a fresh form. */}
                         <TransferForm
-                            key={legs?.id ?? "new"}
+                            key={legs?.id ?? occurrenceId ?? "new"}
                             legs={legs}
+                            executable={executable}
                             accounts={accounts}
                             types={types}
                             user={user}
@@ -126,16 +209,68 @@ export default function TransferEditor(): JSX.Element | null {
 }
 
 /**
+ * Which occurrence of which saving is being executed, and what it comes to.
+ * One that comes to nothing is better skipped than executed, and the notice
+ * offers that.
+ */
+function ExecutableNotice({ executable }: { executable: Executable }): JSX.Element {
+    const navigate = useNavigate();
+    const skip = useSavings((s) => s.skip);
+    const [failure, setFailure] = useState<string | null>(null);
+    const { occurrence, saving, amount } = executable;
+
+    /**
+     * Skips the occurrence and goes back to its saving.
+     */
+    async function skipIt(): Promise<void> {
+        setFailure(null);
+        try {
+            await skip(occurrence.id);
+            await navigate(`/ahorros/${saving.id}`);
+        } catch (error) {
+            setFailure(error instanceof Error ? error.message : "No se pudo omitir");
+        }
+    }
+
+    return (
+        <Alert tone="info">
+            <span className="block">
+                Ahorro de la instancia del {dayToText(occurrence.scheduledDate)} de{" "}
+                <strong>{saving.name}</strong>
+                {saving.amountMode === "FIXED"
+                    ? "."
+                    : `: ${SAVING_MODE_LABELS[saving.amountMode].toLowerCase()} del mes, ${formatMoney(amount, saving.currency)} ahora.`}
+            </span>
+            {amount === 0 && (
+                <span className="mt-2 block">
+                    Este mes no queda nada que ahorrar.{" "}
+                    <button
+                        type="button"
+                        className="font-medium underline underline-offset-2"
+                        onClick={() => void skipIt()}
+                    >
+                        Omitir esta instancia
+                    </button>
+                </span>
+            )}
+            {failure && <span className="mt-2 block text-red-700">{failure}</span>}
+        </Alert>
+    );
+}
+
+/**
  * The transfer's properties: where the money leaves from and where it goes,
  * how much, and when. What arrives is asked apart only across currencies.
  */
 function TransferForm({
     legs,
+    executable,
     accounts,
     types,
     user,
 }: {
     legs: Legs | undefined;
+    executable: Executable | undefined;
     accounts: Account[];
     types: TransactionType[];
     user: User;
@@ -143,6 +278,7 @@ function TransferForm({
     const navigate = useNavigate();
     const create = useTransactions((s) => s.createTransfer);
     const update = useTransactions((s) => s.updateTransfer);
+    const execute = useSavings((s) => s.execute);
     const [failure, setFailure] = useState<string | null>(null);
 
     const {
@@ -154,7 +290,7 @@ function TransferForm({
         formState: { errors, isSubmitting },
     } = useForm<TransferFormValues, unknown, TransferValues>({
         resolver: zodResolver(transferSchema),
-        defaultValues: toFormValues(legs, accounts, types, user),
+        defaultValues: toFormValues(legs, executable, accounts, types, user),
     });
     const [fromCurrency, toCurrency] = useWatch({
         control,
@@ -194,6 +330,12 @@ function TransferForm({
                 : dayToTimestamp(values.day, user.timezone);
         const input = { ...values, timestamp };
         try {
+            if (executable) {
+                // Back to the saving, where the next one to execute is.
+                await execute(executable.occurrence.id, input);
+                await navigate(`/ahorros/${executable.saving.id}`);
+                return;
+            }
             if (legs) await update(legs.id, input);
             else await create(input);
             // Back to the month it landed in, which may not be the current one.
@@ -297,7 +439,13 @@ function TransferForm({
                 {failure && <Alert>{failure}</Alert>}
 
                 <Button type="submit" disabled={isSubmitting}>
-                    {isSubmitting ? "Guardando…" : legs ? "Guardar cambios" : "Registrar traspaso"}
+                    {isSubmitting
+                        ? "Guardando…"
+                        : legs
+                          ? "Guardar cambios"
+                          : executable
+                            ? "Ahorrar"
+                            : "Registrar traspaso"}
                 </Button>
             </form>
         </Card>
@@ -336,16 +484,48 @@ function AccountSelect({
 }
 
 /**
- * The form's starting text: the transfer as its legs store it, or a blank one
- * for today from the first active account to the second, in the Traspaso
- * category.
+ * The form's starting text: the transfer as its legs store it; what a saving
+ * being executed plans, between its accounts while they are active, on the
+ * occurrence's day, in the Ahorro category; or a blank one for today from the
+ * first active account to the second, in the Traspaso category.
  */
 function toFormValues(
     legs: Legs | undefined,
+    executable: Executable | undefined,
     accounts: Account[],
     types: TransactionType[],
     user: User,
 ): TransferFormValues {
+    if (executable) {
+        const { occurrence, saving, amount } = executable;
+        const active = accounts.filter((account) => !account.deletedAt);
+        const to = active.find((account) => account.id === saving.accountId) ?? active[1];
+        const from =
+            active.find((account) => account.id === saving.sourceAccountId) ??
+            active.find((account) => account.id !== to.id) ??
+            active[0];
+        const category =
+            types.find(
+                (type) => type.name === "Ahorro" && type.kind === "TRANSFER" && !type.deletedAt,
+            ) ?? types.find((type) => type.isSystem && type.kind === "TRANSFER");
+        // What reaches the destination is what the saving planned; across
+        // currencies, what leaves is for the user to say.
+        const planned = amount > 0 ? amountToText(amount, to.currency) : "";
+        return {
+            name: saving.name,
+            day: dayToText(occurrence.date),
+            fromAccountId: from.id,
+            toAccountId: to.id,
+            fromCurrency: from.currency,
+            toCurrency: to.currency,
+            baseCurrency: user.baseCurrency,
+            typeId: category?.id ?? "",
+            amount: from.currency === to.currency ? planned : "",
+            received: planned,
+            baseRate: "",
+        };
+    }
+
     if (!legs) {
         const [from, to] = accounts.filter((account) => !account.deletedAt);
         const wildcard = types.find((type) => type.isSystem && type.kind === "TRANSFER");

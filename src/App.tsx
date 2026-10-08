@@ -15,6 +15,8 @@ import Onboarding from "./routes/Onboarding";
 import Recurring from "./routes/Recurring";
 import RecurringEditor from "./routes/RecurringEditor";
 import ResetPassword from "./routes/ResetPassword";
+import SavingEditor from "./routes/SavingEditor";
+import Savings from "./routes/Savings";
 import Settings from "./routes/Settings";
 import SignIn from "./routes/SignIn";
 import TransactionEditor from "./routes/TransactionEditor";
@@ -269,6 +271,30 @@ function App(): JSX.Element {
                     element={
                         <RequireUser>
                             <DebtEditor />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/ahorros"
+                    element={
+                        <RequireUser>
+                            <Savings />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/ahorros/nuevo"
+                    element={
+                        <RequireUser>
+                            <SavingEditor />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/ahorros/:id"
+                    element={
+                        <RequireUser>
+                            <SavingEditor />
                         </RequireUser>
                     }
                 />

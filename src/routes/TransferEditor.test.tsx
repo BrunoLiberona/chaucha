@@ -6,7 +6,9 @@ import TransferEditor from "./TransferEditor";
 import TransactionEditor from "./TransactionEditor";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
+import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
+import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
@@ -23,6 +25,8 @@ const initialAccounts = useAccounts.getState();
 const initialTypes = useTransactionTypes.getState();
 const initialSession = useSession.getState();
 const initialRecurring = useRecurring.getState();
+const initialDebts = useDebts.getState();
+const initialSavings = useSavings.getState();
 
 const stamps = {
     createdAt: "2026-10-01T12:00:00.000Z",
@@ -187,9 +191,15 @@ beforeEach(() => {
         types: [traspaso, ahorro, supermercado],
         load: vi.fn().mockResolvedValue(undefined),
     });
-    // The transaction editor reads the recurrences too, for an occurrence it pays.
+    // The transaction editor reads the recurrences too, for an occurrence it
+    // pays, and the transfer editor them, the debts and the savings, for an
+    // occurrence of a saving it executes.
     useRecurring.setState(initialRecurring, true);
     useRecurring.setState({ status: "ready", load: vi.fn().mockResolvedValue(undefined) });
+    useDebts.setState(initialDebts, true);
+    useDebts.setState({ status: "ready", load: vi.fn().mockResolvedValue(undefined) });
+    useSavings.setState(initialSavings, true);
+    useSavings.setState({ status: "ready", load: vi.fn().mockResolvedValue(undefined) });
 });
 
 afterEach(() => {

@@ -117,7 +117,7 @@ export function filterOccurrences(
 
     return occurrences
         .filter((occurrence) => {
-            const parent = recurringById.get(occurrence.recurringTransactionId);
+            const parent = recurringById.get(occurrence.recurringTransactionId ?? "");
             if (!parent || occurrence.deletedAt) return false;
             if (filters.status !== null && occurrence.status !== filters.status) return false;
             if (filters.from !== null && occurrence.date < filters.from) return false;

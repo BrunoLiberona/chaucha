@@ -118,6 +118,7 @@ describe("createTransfer", () => {
             toAccountId: ahorro.id,
             timestamp: "2026-10-02T15:00:00.000Z",
             exchangeRate: null,
+            scheduledOccurrenceId: null,
             createdAt: "2026-10-02T16:00:00.000Z",
             updatedAt: "2026-10-02T16:00:00.000Z",
             deletedAt: null,

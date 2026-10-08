@@ -5,9 +5,11 @@ import { MonthPicker } from "../components/monthPicker";
 import { monthFigures, type CategoryFigures } from "../lib/budget";
 import { formatMoney } from "../lib/money";
 import { addDays, addMonths } from "../lib/recurrence";
+import { savingsOfMonth } from "../lib/savings";
 import { currentYearMonth } from "../lib/transactionTypes";
 import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
+import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
@@ -19,7 +21,8 @@ import type { YearMonth } from "../types";
  * figures, the ones over budget marked. A category opens its movements of
  * that month, what it has committed opens its pending occurrences (RF7) and
  * debts (RF9), and what it adjudicated to other people the debts born from
- * it.
+ * it. The month's savings show apart, against what is available, since they
+ * belong to no category (RF10, decision 12).
  */
 export default function Dashboard(): JSX.Element | null {
     const user = useSession((s) => s.user);
@@ -40,6 +43,10 @@ export default function Dashboard(): JSX.Element | null {
     const debtsStatus = useDebts((s) => s.status);
     const debts = useDebts((s) => s.debts);
     const loadDebts = useDebts((s) => s.load);
+    const savingsStatus = useSavings((s) => s.status);
+    const savings = useSavings((s) => s.savings);
+    const savingOccurrences = useSavings((s) => s.occurrences);
+    const loadSavings = useSavings((s) => s.load);
     const [searchParams, setSearchParams] = useSearchParams();
 
     useEffect(() => {
@@ -47,13 +54,18 @@ export default function Dashboard(): JSX.Element | null {
         void loadTypes();
         void loadRecurring();
         void loadDebts();
-    }, [loadTransactions, loadTypes, loadRecurring, loadDebts]);
+        void loadSavings();
+    }, [loadTransactions, loadTypes, loadRecurring, loadDebts, loadSavings]);
 
     if (!user) return null;
 
-    const ready = [transactionsStatus, typesStatus, recurringStatus, debtsStatus].every(
-        (s) => s === "ready",
-    );
+    const ready = [
+        transactionsStatus,
+        typesStatus,
+        recurringStatus,
+        debtsStatus,
+        savingsStatus,
+    ].every((s) => s === "ready");
     const asked = searchParams.get("mes");
     const month: YearMonth =
         asked !== null && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked)
@@ -69,6 +81,7 @@ export default function Dashboard(): JSX.Element | null {
         debts,
         user.timezone,
     );
+    const saved = savingsOfMonth(figures, month, savings, savingOccurrences);
     // The month's pending occurrences, by their due dates.
     const pendingOfMonth = `/recurrentes/instancias?desde=${month}-01&hasta=${addDays(addMonths(`${month}-01`, 1), -1)}`;
     // A shortfall reads "-$27.000": the Chilean format would put the minus
@@ -93,6 +106,7 @@ export default function Dashboard(): JSX.Element | null {
                             [
                                 ["/movimientos", "Movimientos"],
                                 ["/recurrentes", "Recurrentes"],
+                                ["/ahorros", "Ahorros"],
                                 ["/deudas", "Deudas"],
                                 ["/personas", "Personas"],
                                 ["/cuentas", "Cuentas"],
@@ -181,6 +195,43 @@ export default function Dashboard(): JSX.Element | null {
                                 </Link>
                             )}
                         </section>
+
+                        {saved.total > 0 && (
+                            <section
+                                aria-labelledby="month-savings"
+                                className="space-y-3 rounded-2xl bg-white p-6 shadow-sm"
+                            >
+                                <h2 id="month-savings" className="font-semibold text-slate-900">
+                                    Ahorros del mes
+                                </h2>
+                                <dl className="grid grid-cols-2 gap-4">
+                                    <Figure
+                                        label="Ahorro del mes"
+                                        value={money(saved.total)}
+                                        hint={
+                                            saved.pending > 0
+                                                ? `${money(saved.executed)} ahorrado, ${money(saved.pending)} por ahorrar`
+                                                : undefined
+                                        }
+                                    />
+                                    <Figure
+                                        label="Del disponible"
+                                        value={
+                                            figures.available > 0
+                                                ? `${String(Math.round((saved.total / figures.available) * 100))} %`
+                                                : "—"
+                                        }
+                                        hint="Lo que el ahorro toma de lo que queda del presupuesto"
+                                    />
+                                </dl>
+                                <Link
+                                    to="/ahorros"
+                                    className="inline-block text-sm font-medium text-slate-600 underline underline-offset-2 hover:text-slate-900"
+                                >
+                                    Ver tus ahorros
+                                </Link>
+                            </section>
+                        )}
 
                         <section
                             aria-labelledby="by-category"

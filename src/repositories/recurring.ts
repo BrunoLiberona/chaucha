@@ -51,12 +51,13 @@ export async function listRecurring(userId: string): Promise<RecurringTransactio
 }
 
 /**
- * The user's occurrences that have not been deleted, by due date.
+ * The user's occurrences of recurrences that have not been deleted, by due
+ * date. Those of savings are read with their savings (RF10).
  */
 export async function listOccurrences(userId: string): Promise<ScheduledOccurrence[]> {
     const occurrences = await db.scheduledOccurrences.where("userId").equals(userId).toArray();
     return occurrences
-        .filter((occurrence) => !occurrence.deletedAt)
+        .filter((occurrence) => !occurrence.deletedAt && occurrence.recurringTransactionId !== null)
         .sort(
             (a, b) =>
                 a.date.localeCompare(b.date) || a.scheduledDate.localeCompare(b.scheduledDate),
@@ -226,7 +227,7 @@ async function checkInput(
 /**
  * Whether a text is a `YYYY-MM-DD` day that exists.
  */
-function isDay(text: string): boolean {
+export function isDay(text: string): boolean {
     const [year, month, day] = text.split("-");
     return /^\d{4}-\d{2}-\d{2}$/.test(text) && "value" in parseDay(`${day}/${month}/${year}`);
 }
@@ -234,7 +235,7 @@ function isDay(text: string): boolean {
 /**
  * Looks the user up, failing when there is none.
  */
-async function requireUser(userId: string): Promise<User> {
+export async function requireUser(userId: string): Promise<User> {
     const user = await db.users.get(userId);
     if (!user) throw new Error("No existe el usuario");
     return user;
@@ -244,7 +245,7 @@ async function requireUser(userId: string): Promise<User> {
  * The last rate the user entered for a currency, in any transaction, or null
  * if there is none yet (see `latestRate`).
  */
-async function lastRate(userId: string, currency: string): Promise<number | null> {
+export async function lastRate(userId: string, currency: string): Promise<number | null> {
     return latestRate(await db.transactionItems.where("userId").equals(userId).toArray(), currency);
 }
 
@@ -334,7 +335,7 @@ async function projectionRate(recurring: RecurringTransaction, user: User): Prom
 /**
  * The day it is now where the user lives, as `YYYY-MM-DD`.
  */
-function todayOf(user: User): string {
+export function todayOf(user: User): string {
     return timestampToDay(now(), user.timezone);
 }
 
@@ -361,6 +362,7 @@ function projected(
         ...identity,
         userId: recurring.userId,
         recurringTransactionId: recurring.id,
+        savingScheduleId: null,
         scheduledDate: slot,
         date: slot,
         amount: recurring.amount,
@@ -637,12 +639,17 @@ export async function skipOccurrence(id: string): Promise<void> {
 }
 
 /**
- * Looks a live occurrence up, failing when it does not exist or was deleted.
+ * Looks a live occurrence of a recurrence up, failing when it does not exist,
+ * was deleted, or belongs to a saving (RF10).
  */
-async function requireOccurrence(id: string): Promise<ScheduledOccurrence> {
+async function requireOccurrence(
+    id: string,
+): Promise<ScheduledOccurrence & { recurringTransactionId: string }> {
     const occurrence = await db.scheduledOccurrences.get(id);
-    if (!occurrence || occurrence.deletedAt) throw new Error(`No existe la instancia ${id}`);
-    return occurrence;
+    if (!occurrence || occurrence.deletedAt || occurrence.recurringTransactionId === null) {
+        throw new Error(`No existe la instancia ${id}`);
+    }
+    return { ...occurrence, recurringTransactionId: occurrence.recurringTransactionId };
 }
 
 /**

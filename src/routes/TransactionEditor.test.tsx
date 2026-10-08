@@ -183,6 +183,7 @@ function anOccurrence(
         id: `arriendo-${slot}`,
         userId: "user-1",
         recurringTransactionId: "arriendo",
+        savingScheduleId: null,
         scheduledDate: slot,
         date,
         amount: 450000,
