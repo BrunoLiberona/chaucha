@@ -112,11 +112,11 @@ Estos dos archivos son la **fuente de verdad**. Léelos antes de implementar cua
 
 ## Estado del código
 
-Implementados RF1 (cuenta e identidad), y de RF2 (cuentas bancarias), RF3 (tipos de transacción y presupuestos), RF4 (transacciones), RF5 (traspasos entre cuentas), RF6 (movimientos contra presupuesto), RF7 (transacciones recurrentes), RF8 (personas, con el reparto de las recurrencias) y RF9 (deudas, con lo adjudicado desde ítems e instancias) la parte que no depende de entidades posteriores: facturaciones, ahorros, multimoneda en los pagos, y las conexiones y deudas compartidas entre usuarios, que necesitan la nube. Qué falta de cada uno está en su bloque `- Verificación:` de `FEATURES.md`. Lo siguiente, por orden de desarrollo, es RF10 (ahorros).
+Implementados RF1 (cuenta e identidad), y de RF2 (cuentas bancarias), RF3 (tipos de transacción y presupuestos), RF4 (transacciones), RF5 (traspasos entre cuentas), RF6 (movimientos contra presupuesto), RF7 (transacciones recurrentes), RF8 (personas, con el reparto de las recurrencias), RF9 (deudas, con lo adjudicado desde ítems e instancias) y RF10 (ahorros, ejecutados como traspasos) la parte que no depende de entidades posteriores: facturaciones, multimoneda en los pagos, y las conexiones y deudas compartidas entre usuarios, que necesitan la nube. Qué falta de cada uno está en su bloque `- Verificación:` de `FEATURES.md`. Lo siguiente, por orden de desarrollo, es RF11 (múltiples monedas).
 
 `Debt.paidAmount` y su estado son un caché que solo reescribe el repositorio (`refreshPaid` en `src/repositories/debts.ts`) a partir de las transacciones con `paidDebtId`; en Postgres lo deriva un trigger. Nunca se edita desde un formulario (decisión 17).
 
-Las instancias de las recurrencias se materializan al cargar su store, hasta 12 meses adelante (decisión 9), y llevan el id derivado de la recurrencia y su lugar en el calendario. `scheduledDate` es ese lugar y no cambia; `date` es el vencimiento, que el usuario puede mover (decisión 39).
+Las instancias de las recurrencias se materializan al cargar su store, hasta 12 meses adelante (decisión 9), y llevan el id derivado de la recurrencia y su lugar en el calendario. `scheduledDate` es ese lugar y no cambia; `date` es el vencimiento, que el usuario puede mover (decisión 39). Las instancias de los ahorros viven en la misma tabla, con `savingScheduleId` en vez de `recurringTransactionId`; el repositorio de recurrencias solo lista las suyas. El monto de un ahorro calculado se resuelve con `monthSavings` de `src/lib/savings.ts` sobre las cifras del mes, y su instancia guarda 0 hasta ejecutarse (decisión 53).
 
 Hasta RF12 las pruebas manuales se hacen en modo local, sin cuenta: fuera de `User`, nada se sube todavía a la nube.
 

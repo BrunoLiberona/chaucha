@@ -5,9 +5,9 @@
  * (RF2), `TransactionType` with its budgets (RF3), `Transaction` with its
  * items (RF4), `Transfer` (RF5), the recurring transactions with their
  * occurrences (RF7), the people of the user's circle with the splits of
- * those recurrences (RF8), and the debts with them (RF9) exist. The
- * enumerations are complete because they are the shared vocabulary of the
- * whole model.
+ * those recurrences (RF8), the debts with them (RF9) and the savings (RF10)
+ * exist. The enumerations are complete because they are the shared vocabulary
+ * of the whole model.
  */
 
 // Conventions (MODEL.md § Convenciones)
@@ -212,6 +212,10 @@ export interface TransactionItem extends Entity {
  * The accounts are null only once purged; the transfer survives with that leg
  * orphaned. `exchangeRate` is how many units of the destination's currency one
  * unit of the origin's bought, and is set only when the two differ.
+ *
+ * `scheduledOccurrenceId` is the occurrence of a saving it executed (RF10).
+ * The legs keep the transfer as their only origin, so the transfer is what
+ * knows which occurrence it was (decision 51).
  */
 export interface Transfer extends Entity {
     userId: string;
@@ -219,6 +223,7 @@ export interface Transfer extends Entity {
     toAccountId: string | null;
     timestamp: string;
     exchangeRate: number | null;
+    scheduledOccurrenceId: string | null;
 }
 
 /**
@@ -251,20 +256,56 @@ export interface RecurringTransaction extends Entity {
 }
 
 /**
- * RF7. One occurrence of a recurrence, materialized up to 12 months ahead
- * (decision 9). `scheduledDate` is its place in the calendar and never
- * changes; `date` is when it is due, which the user may move (decision 39).
- * `edited` marks an occurrence whose date or amount the user changed, so
- * editing the recurrence leaves those alone.
+ * RF10. Money set aside on a calendar: each occurrence moves it from
+ * `sourceAccountId` to the destination `accountId` as a transfer (RF5), when
+ * the user executes it. The series ends like a recurrence's (RF7).
  *
- * `amount` is positive, in the recurrence's currency. `exchangeRate` is a
+ * `amountMode` says how much: a fixed `amount` in the destination's
+ * `currency`, or what is left of the month's budget or expected income
+ * (MODEL.md § Resolución del monto de un ahorro). The computed modes exist
+ * only in the base currency, bounded by `minAmount` and `maxAmount`.
+ * `referenceRate` projects a fixed amount in a foreign currency until the
+ * user has entered a rate for it (decision 44).
+ *
+ * Either account is null only after it was purged, which also pauses the
+ * saving until it gets another one.
+ */
+export interface SavingSchedule extends Entity {
+    userId: string;
+    accountId: string | null;
+    sourceAccountId: string | null;
+    name: string;
+    currency: Currency;
+    recurrence: Recurrence;
+    startDate: string;
+    endDate: string | null;
+    totalRepetitions: number | null;
+    status: ScheduleStatus;
+    amountMode: SavingAmountMode;
+    amount: number | null;
+    minAmount: number | null;
+    maxAmount: number | null;
+    referenceRate: number | null;
+}
+
+/**
+ * RF7 and RF10. One occurrence of a recurrence or of a saving, exactly one of
+ * the two, materialized up to 12 months ahead (decision 9). `scheduledDate`
+ * is its place in the calendar and never changes; `date` is when it is due,
+ * which the user may move (decision 39). `edited` marks an occurrence whose
+ * date or amount the user changed, so editing its parent leaves those alone.
+ *
+ * `amount` is positive, in the parent's currency. A pending occurrence of a
+ * computed saving stores 0, since its amount is resolved from the month's
+ * figures until it is executed; executing fixes it. `exchangeRate` is a
  * projection, re-resolved while the occurrence is pending (decision 16), and
- * `baseAmount` is `amount * exchangeRate`. `userId` repeats the recurrence's
+ * `baseAmount` is `amount * exchangeRate`. `userId` repeats the parent's
  * (decision 40).
  */
 export interface ScheduledOccurrence extends Entity {
     userId: string;
-    recurringTransactionId: string;
+    recurringTransactionId: string | null;
+    savingScheduleId: string | null;
     scheduledDate: string;
     date: string;
     amount: number;

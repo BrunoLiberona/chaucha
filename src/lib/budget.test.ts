@@ -123,6 +123,7 @@ function anOccurrence(
         id: `${recurringId}-${date}`,
         userId: "user-1",
         recurringTransactionId: recurringId,
+        savingScheduleId: null,
         scheduledDate: date,
         date,
         amount: baseAmount,

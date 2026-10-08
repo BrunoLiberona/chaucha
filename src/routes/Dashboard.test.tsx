@@ -6,6 +6,7 @@ import Dashboard from "./Dashboard";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
+import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
@@ -29,6 +30,7 @@ const initialTypes = useTransactionTypes.getState();
 const initialSession = useSession.getState();
 const initialRecurring = useRecurring.getState();
 const initialDebts = useDebts.getState();
+const initialSavings = useSavings.getState();
 
 const stamps = {
     createdAt: "2026-01-01T12:00:00.000Z",
@@ -145,6 +147,7 @@ function anOccurrence(recurring: RecurringTransaction, date: string): ScheduledO
         id: `${recurring.id}-${date}`,
         userId: "user-1",
         recurringTransactionId: recurring.id,
+        savingScheduleId: null,
         scheduledDate: date,
         date,
         amount: recurring.amount,
@@ -192,6 +195,13 @@ beforeEach(() => {
     });
     useDebts.setState(initialDebts, true);
     useDebts.setState({ status: "ready", debts: [], load: vi.fn().mockResolvedValue(undefined) });
+    useSavings.setState(initialSavings, true);
+    useSavings.setState({
+        status: "ready",
+        savings: [],
+        occurrences: [],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
     useRecurring.setState(initialRecurring, true);
     useRecurring.setState({
         status: "ready",
@@ -412,5 +422,78 @@ describe("the month with debts", () => {
             "href",
             "/deudas?tipo=a-favor&estado=todas&origen=2026-10&categoria=salud",
         );
+    });
+});
+
+describe("the month's savings", () => {
+    /**
+     * A 10.000 occurrence of a fixed saving, in the given state.
+     */
+    function aSavingOccurrence(
+        date: string,
+        status: ScheduledOccurrence["status"],
+    ): ScheduledOccurrence {
+        return {
+            ...stamps,
+            id: `fondo-${date}`,
+            userId: "user-1",
+            recurringTransactionId: null,
+            savingScheduleId: "fondo",
+            scheduledDate: date,
+            date,
+            amount: 10000,
+            exchangeRate: 1,
+            baseAmount: 10000,
+            status,
+            edited: false,
+        };
+    }
+
+    it("shows what is set aside apart, against what is available, without touching it", () => {
+        useSavings.setState({
+            savings: [
+                {
+                    ...stamps,
+                    id: "fondo",
+                    userId: "user-1",
+                    accountId: "ahorro",
+                    sourceAccountId: "rut",
+                    name: "Fondo",
+                    currency: "CLP",
+                    recurrence: "MONTHLY",
+                    startDate: "2026-09-05",
+                    endDate: null,
+                    totalRepetitions: null,
+                    status: "ACTIVE",
+                    amountMode: "FIXED",
+                    amount: 10000,
+                    minAmount: null,
+                    maxAmount: null,
+                    referenceRate: null,
+                },
+            ],
+            occurrences: [
+                aSavingOccurrence("2026-10-05", "PAID"),
+                aSavingOccurrence("2026-10-25", "PENDING"),
+                aSavingOccurrence("2026-11-05", "PENDING"),
+            ],
+        });
+        renderAt();
+
+        const savings = screen.getByRole("region", { name: "Ahorros del mes" });
+        expect(within(savings).getByText("Ahorro del mes").nextElementSibling).toHaveTextContent(
+            "$20.000",
+        );
+        expect(savings).toHaveTextContent("$10.000 ahorrado, $10.000 por ahorrar");
+        expect(within(savings).getByText("Del disponible").nextElementSibling).toHaveTextContent(
+            "50 %",
+        );
+        expect(figure("Disponible")).toBe("$40.000");
+    });
+
+    it("stays out of the way in a month without savings", () => {
+        renderAt();
+
+        expect(screen.queryByRole("region", { name: "Ahorros del mes" })).not.toBeInTheDocument();
     });
 });

@@ -166,7 +166,7 @@ export function projectedShares(
     return occurrences
         .filter((occurrence) => occurrence.status === "PENDING" && !occurrence.deletedAt)
         .flatMap((occurrence) => {
-            const parent = recurringById.get(occurrence.recurringTransactionId);
+            const parent = recurringById.get(occurrence.recurringTransactionId ?? "");
             const ofParent = splits.filter(
                 (split) => split.recurringTransactionId === occurrence.recurringTransactionId,
             );

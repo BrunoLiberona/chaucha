@@ -29,9 +29,14 @@ export interface TransferInput {
 
 /**
  * Registers a transfer as its two legs (decision 3), all three written as one
- * unit.
+ * unit. `scheduledOccurrenceId` is the occurrence of a saving it executes,
+ * which only `executeSaving` sets (RF10).
  */
-export async function createTransfer(userId: string, input: TransferInput): Promise<Transfer> {
+export async function createTransfer(
+    userId: string,
+    input: TransferInput,
+    scheduledOccurrenceId: string | null = null,
+): Promise<Transfer> {
     return db.transaction(
         "rw",
         [
@@ -53,6 +58,7 @@ export async function createTransfer(userId: string, input: TransferInput): Prom
                 toAccountId: input.toAccountId,
                 timestamp: input.timestamp,
                 exchangeRate: plan.exchangeRate,
+                scheduledOccurrenceId,
                 createdAt: timestamp,
                 updatedAt: timestamp,
                 deletedAt: null,
@@ -209,6 +215,8 @@ async function writeLeg(
 /**
  * Replaces what the user decides about a transfer, rewriting both legs. The
  * transfer and its legs get the same `updatedAt`, since they change together.
+ * The occurrence of a saving it executed keeps what now reaches the
+ * destination (RF10).
  */
 export async function updateTransfer(id: string, input: TransferInput): Promise<Transfer> {
     return db.transaction(
@@ -220,6 +228,7 @@ export async function updateTransfer(id: string, input: TransferInput): Promise<
             db.accounts,
             db.transactionTypes,
             db.users,
+            db.scheduledOccurrences,
         ],
         async () => {
             const { transfer: current, from, to } = await requireTransfer(id);
@@ -238,6 +247,21 @@ export async function updateTransfer(id: string, input: TransferInput): Promise<
             await db.transfers.put(updated);
             await writeLeg(updated, plan.from, from, timestamp);
             await writeLeg(updated, plan.to, to, timestamp);
+
+            // What the saving it executed moved, now.
+            const occurrence = current.scheduledOccurrenceId
+                ? await db.scheduledOccurrences.get(current.scheduledOccurrenceId)
+                : undefined;
+            if (occurrence && !occurrence.deletedAt && occurrence.status === "PAID") {
+                const [arriving] = plan.to.items;
+                await db.scheduledOccurrences.put({
+                    ...occurrence,
+                    amount: arriving.amount,
+                    exchangeRate: arriving.exchangeRate,
+                    baseAmount: arriving.amount * arriving.exchangeRate,
+                    updatedAt: timestamp,
+                });
+            }
             return updated;
         },
     );
@@ -276,12 +300,44 @@ async function requireTransfer(
  * Deletes a transfer with both legs and their items: neither leg can be
  * deleted alone (RF5). Like a transaction's, `deletedAt` is only the tombstone
  * that carries the deletion to other devices (RF12).
+ *
+ * The occurrence of a saving it executed is pending again, as an occurrence
+ * whose payment is deleted (decision 42): back to the saving's fixed amount,
+ * or to being computed from the month, unless the user had set it by hand.
+ * If the saving was deleted, the occurrence goes with it.
  */
 export async function deleteTransfer(id: string): Promise<void> {
-    await db.transaction("rw", db.transfers, db.transactions, db.transactionItems, async () => {
+    const tables = [
+        db.transfers,
+        db.transactions,
+        db.transactionItems,
+        db.scheduledOccurrences,
+        db.savingSchedules,
+    ];
+    await db.transaction("rw", tables, async () => {
         const { transfer, from, to } = await requireTransfer(id);
         const timestamp = now();
         const tombstone = { deletedAt: timestamp, updatedAt: timestamp };
+
+        // The occurrence it executed, reopened.
+        const occurrence = transfer.scheduledOccurrenceId
+            ? await db.scheduledOccurrences.get(transfer.scheduledOccurrenceId)
+            : undefined;
+        if (occurrence && !occurrence.deletedAt && occurrence.status === "PAID") {
+            const saving = await db.savingSchedules.get(occurrence.savingScheduleId ?? "");
+            if (!saving || saving.deletedAt) {
+                await db.scheduledOccurrences.put({ ...occurrence, ...tombstone });
+            } else {
+                const amount = occurrence.edited ? occurrence.amount : (saving.amount ?? 0);
+                await db.scheduledOccurrences.put({
+                    ...occurrence,
+                    status: "PENDING",
+                    amount,
+                    baseAmount: amount * occurrence.exchangeRate,
+                    updatedAt: timestamp,
+                });
+            }
+        }
 
         await db.transfers.put({ ...transfer, ...tombstone });
         for (const { items, ...leg } of [from, to]) {

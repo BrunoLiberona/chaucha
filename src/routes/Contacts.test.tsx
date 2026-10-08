@@ -89,6 +89,7 @@ function anOccurrence(
         id: `isapre-${date}`,
         userId: "user-1",
         recurringTransactionId: "isapre",
+        savingScheduleId: null,
         scheduledDate: date,
         date,
         amount: 80000,

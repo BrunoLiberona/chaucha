@@ -537,25 +537,142 @@ export type RecurringValues = z.output<typeof recurringSchema>;
 /**
  * RF7. One occurrence's day and amount, changed without touching its
  * recurrence. The amount is in the recurrence's currency, which the form
- * carries.
+ * carries. On a computed saving (RF10) the amount may be left empty, which
+ * keeps it computed from the month and comes out as 0.
  */
 export const occurrenceSchema = z
     .object({
         date: z.string(),
         amount: z.string(),
         currency: z.string(),
+        computed: z.boolean().optional(),
     })
     .transform((values, ctx) => {
         const day = parseDay(values.date);
         if ("error" in day) ctx.addIssue({ code: "custom", path: ["date"], message: day.error });
-        const amount = positiveAmount(values.amount, values.currency, (message) => {
-            ctx.addIssue({ code: "custom", path: ["amount"], message });
-        });
+        const amount =
+            values.computed === true && values.amount.trim() === ""
+                ? 0
+                : positiveAmount(values.amount, values.currency, (message) => {
+                      ctx.addIssue({ code: "custom", path: ["amount"], message });
+                  });
         return { date: "value" in day ? day.value : "", amount };
     });
 
 export type OccurrenceFormValues = z.input<typeof occurrenceSchema>;
 export type OccurrenceValues = z.output<typeof occurrenceSchema>;
+
+/**
+ * RF10. The currency is not typed: the form sets it from the destination
+ * account. A fixed amount is typed in it; the computed modes, in the base
+ * currency only, take an optional minimum and top instead. The series ends
+ * like a recurrence's (RF7), and the rate is asked only for a fixed amount in
+ * a foreign currency the user never entered a rate for (decision 44). An
+ * account is "" only on a saving whose account was purged.
+ */
+export const savingSchema = z
+    .object({
+        name: z.string().trim().min(1, "Ponle un nombre al ahorro").max(80, "Máximo 80 caracteres"),
+        accountId: z.string(),
+        sourceAccountId: z.string(),
+        currency: z.string(),
+        baseCurrency: z.string(),
+        askRate: z.boolean(),
+        referenceRate: z.string(),
+        amountMode: z.enum(["FIXED", "REMAINING_BUDGET", "REMAINING_INCOME"]),
+        amount: z.string(),
+        minAmount: z.string(),
+        maxAmount: z.string(),
+        recurrence: z.enum(["DAILY", "WEEKLY", "MONTHLY", "YEARLY"]),
+        startDate: z.string(),
+        ending: z.enum(["NEVER", "DATE", "COUNT"]),
+        endDate: z.string(),
+        totalRepetitions: z.string(),
+    })
+    .transform((values, ctx) => {
+        /**
+         * Reports a problem on one field.
+         */
+        function issue(field: string, message: string): void {
+            ctx.addIssue({ code: "custom", path: [field], message });
+        }
+
+        // Two different accounts.
+        if (values.accountId !== "" && values.accountId === values.sourceAccountId) {
+            issue("sourceAccountId", "Elige una cuenta distinta a la de destino");
+        }
+
+        // The amount, fixed or computed within optional bounds.
+        const fixed = values.amountMode === "FIXED";
+        const amount = fixed
+            ? positiveAmount(values.amount, values.currency, (message) => {
+                  issue("amount", message);
+              })
+            : null;
+        if (!fixed && values.currency !== values.baseCurrency) {
+            issue("amountMode", `Solo un monto fijo puede ir en ${values.currency}`);
+        }
+
+        /**
+         * An optional bound of a computed saving, in the base currency.
+         */
+        function bound(field: "minAmount" | "maxAmount"): number | null {
+            if (fixed || values[field].trim() === "") return null;
+            return positiveAmount(values[field], values.baseCurrency, (message) => {
+                issue(field, message);
+            });
+        }
+        const minAmount = bound("minAmount");
+        const maxAmount = bound("maxAmount");
+        if (minAmount !== null && maxAmount !== null && minAmount > maxAmount) {
+            issue("maxAmount", "El tope no puede ser menor que el mínimo");
+        }
+
+        // The start, and the end the user chose.
+        const start = parseDay(values.startDate);
+        if ("error" in start) issue("startDate", start.error);
+        let endDate: string | null = null;
+        if (values.ending === "DATE") {
+            const end = parseDay(values.endDate);
+            if ("error" in end) issue("endDate", end.error);
+            else if ("value" in start && end.value < start.value) {
+                issue("endDate", "Tiene que ser posterior al inicio");
+            } else endDate = end.value;
+        }
+        let totalRepetitions: number | null = null;
+        if (values.ending === "COUNT") {
+            const count = Number(values.totalRepetitions.trim());
+            if (values.totalRepetitions.trim() === "" || !Number.isInteger(count) || count < 1) {
+                issue("totalRepetitions", "Un número entero mayor que cero");
+            } else totalRepetitions = count;
+        }
+
+        // The rate, only when a fixed foreign amount has none to project with.
+        let referenceRate: number | null = null;
+        if (fixed && values.askRate && values.currency !== values.baseCurrency) {
+            const parsed = parseRate(values.referenceRate);
+            if ("error" in parsed) issue("referenceRate", parsed.error);
+            else referenceRate = parsed.value;
+        }
+
+        return {
+            name: values.name,
+            accountId: values.accountId === "" ? null : values.accountId,
+            sourceAccountId: values.sourceAccountId === "" ? null : values.sourceAccountId,
+            amountMode: values.amountMode,
+            amount,
+            minAmount,
+            maxAmount,
+            recurrence: values.recurrence,
+            startDate: "value" in start ? start.value : "",
+            endDate,
+            totalRepetitions,
+            referenceRate,
+        };
+    });
+
+export type SavingFormValues = z.input<typeof savingSchema>;
+export type SavingValues = z.output<typeof savingSchema>;
 
 /**
  * RF9. The amount is typed positive and `direction` says who owes whom. The

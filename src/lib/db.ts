@@ -7,6 +7,7 @@ import type {
     Debt,
     RecurringSplit,
     RecurringTransaction,
+    SavingSchedule,
     ScheduledOccurrence,
     Transaction,
     TransactionItem,
@@ -37,6 +38,7 @@ class AppDatabase extends Dexie {
     contacts!: EntityTable<Contact, "id">;
     recurringSplits!: EntityTable<RecurringSplit, "id">;
     debts!: EntityTable<Debt, "id">;
+    savingSchedules!: EntityTable<SavingSchedule, "id">;
 
     constructor() {
         super("payments-app");
@@ -115,6 +117,35 @@ class AppDatabase extends Dexie {
             transactions:
                 "id, userId, accountId, transferId, scheduledOccurrenceId, paidDebtId, updatedAt",
         });
+
+        // RF10. A saving's two accounts are indexed for deleting and purging
+        // them, which pauses it; occurrences by saving, like by recurrence;
+        // and a transfer's `scheduledOccurrenceId` to find what executed an
+        // occurrence (decision 51). Existing occurrences belong to recurrences
+        // and existing transfers executed nothing, which the upgrade writes
+        // down so both fields are always there.
+        this.version(10)
+            .stores({
+                savingSchedules: "id, userId, accountId, sourceAccountId, updatedAt",
+                scheduledOccurrences:
+                    "id, userId, recurringTransactionId, savingScheduleId, updatedAt",
+                transfers:
+                    "id, userId, fromAccountId, toAccountId, scheduledOccurrenceId, updatedAt",
+            })
+            .upgrade(async (transaction) => {
+                await transaction
+                    .table<ScheduledOccurrence>("scheduledOccurrences")
+                    .toCollection()
+                    .modify((occurrence) => {
+                        occurrence.savingScheduleId = null;
+                    });
+                await transaction
+                    .table<Transfer>("transfers")
+                    .toCollection()
+                    .modify((transfer) => {
+                        transfer.scheduledOccurrenceId = null;
+                    });
+            });
     }
 }
 

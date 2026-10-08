@@ -62,7 +62,7 @@ Tres notas sobre el orden:
     - [x] Eliminar una cuenta bancaria, conservando todas sus transacciones asociadas. La eliminación es lógica: la cuenta deja de aparecer en selectores, listados de saldo y totales, pero su nombre sigue siendo visible en el historial de las transacciones que la referencian.
     - [x] Las transacciones de una cuenta eliminada siguen contabilizándose en los presupuestos de sus respectivos meses.
     - [ ] Al eliminar una cuenta, las facturaciones de tarjeta asociadas se eliminan, pero sus transacciones se conservan sin facturación.
-    - [ ] Al eliminar una cuenta, las transacciones recurrentes y los ahorros que la tuvieran como cuenta predeterminada quedan pausados, requiriendo que el usuario asigne una nueva cuenta antes de reanudarlos.
+    - [x] Al eliminar una cuenta, las transacciones recurrentes y los ahorros que la tuvieran como cuenta predeterminada quedan pausados, requiriendo que el usuario asigne una nueva cuenta antes de reanudarlos.
     - [x] Purgar definitivamente una cuenta eliminada, dejando sus transacciones sin cuenta asociada pero sin eliminarlas.
     - [x] Visualizar el saldo actual de cada cuenta activa, calculado a partir del saldo inicial y sus transacciones.
     - [ ] Para cuentas de tipo crédito, poder asociar fechas de facturación y de pago, para así poder revisar montos a pagar por mes, considerando las transacciones asociadas a cada cuenta en dichos períodos.
@@ -82,7 +82,7 @@ Tres notas sobre el orden:
     - [ ] **Facturación:** los días de facturación y de pago se guardan, pero revisar montos por período y pagarla requieren `CreditStatement`. El traspaso con que se paga ya existe desde RF5.
     - [x] **Seguir contando en el presupuesto** (2026-10-03, con RF6): las cifras del mes no miran la cuenta, así que las transacciones de una cuenta eliminada o purgada siguen sumando en su mes. Lo cubre `budget.test.ts`.
     - [x] **Pausar recurrencias al eliminar** (2026-10-06, con RF7): eliminar la cuenta pausa sus recurrencias y quita sus instancias pendientes desde hoy, y reanudarlas exige una cuenta activa; purgarla además las deja sin cuenta. En Postgres, la clave compuesta pone la cuenta en null y un trigger pausa la recurrencia. Lo cubren `recurring.test.ts`, `rls_recurring.test.sql` y el segundo caso de `e2e/rf7-local.spec.ts`.
-    - [ ] **Otros efectos de eliminar:** borrar facturaciones (RF4) y pausar ahorros (RF10) se prueban al implementar esas entidades.
+    - [ ] **Otros efectos de eliminar:** pausar los ahorros de la cuenta, de origen o de destino, y dejarlos sin ella al purgarla quedó probado con RF10 (2026-10-08) en `savings.test.ts` y `rls_savings.test.sql`. Falta borrar las facturaciones, que llegan con `CreditStatement`.
     - [ ] **Sincronización:** las cuentas viven solo en el dispositivo hasta RF12. La tabla y su RLS ya existen en Supabase, pero nada las sube todavía. Una prueba manual con sesión iniciada encontró que las cuentas desaparecían al recargar: cada recarga vuelve a adoptar la sesión, y eso vaciaba la réplica aunque el usuario fuera el mismo. Corregido: solo se vacía si la sesión es de otro usuario, y lo cubre `sync.test.ts`. Las pruebas manuales con cuenta quedan para después de RF12.
 
 ## RF3: Gestionar Tipos de Transacción
@@ -146,7 +146,7 @@ Tres notas sobre el orden:
     - [x] **Políticas RLS** (2026-09-29): `supabase/tests/rls_transactions.test.sql` (pgTAP) pasa 30 de 30 contra el stack local, con `0005_transactions.sql` y `0006_transaction_item_position.sql` aplicadas. Comprueba que nadie pueda crear transacciones a nombre de otro, ponerlas en una cuenta ajena, darle a un ítem un tipo ajeno ni colgarlo de una transacción ajena, ni ver, editar o borrar lo de otro. También comprueba que se rechacen una transacción sin ítems, ítems en dos monedas, dos orígenes, quitar el último ítem, una posición negativa y escribir el monto base. Además, que una transacción y su ítem escritos en dos sentencias queden bien al commit; que un tipo con ítems no se pueda purgar sin reasignarlos; que purgar una cuenta deje sus transacciones sin ella; y que borrar un usuario se lleve todo. Se comprobó que quitar los triggers hace fallar 6 pruebas, y una clave de tipo no compuesta, 4.
     - [x] **Políticas RLS contra el proyecto real** (2026-09-29): con `0005_transactions.sql` y `0006_transaction_item_position.sql` aplicadas, `supabase test db --linked` pasa 30 de 30 en `rls_transactions`, 23 de 23 en `rls_transaction_types`, 16 de 16 en `rls_accounts` y 12 de 12 en `rls_users`.
     - [x] **Asociar ítems a otras personas, y borrar sus deudas en cascada** (2026-10-07, con RF9): cada ítem de un gasto que sale de la cuenta se adjudica por persona, por monto o porcentaje, y cada parte es una deuda a favor con el tipo, la moneda y la tasa del ítem. Editar la transacción edita esas deudas, y quitar el ítem o eliminar la transacción las elimina, conservando sus cobros. Lo cubren `debts.test.ts`, `schemas.test.ts`, `TransactionEditor.test.tsx` y `e2e/rf9-local.spec.ts`.
-    - [ ] **Orígenes distintos del manual:** las columnas existen y el origen se deriva de ellas, con la restricción de uno como máximo en el cliente y en Postgres. El de traspaso llegó con RF5 (2026-10-02), el de instancia con RF7 y el de pago de deuda con RF9 (2026-10-07), cada uno con su clave foránea; falta el aporte a un ahorro, que llega con RF10.
+    - [x] **Orígenes distintos del manual** (2026-10-08, con RF10): las columnas existen y el origen se deriva de ellas, con la restricción de uno como máximo en el cliente y en Postgres. El de traspaso llegó con RF5 (2026-10-02), el de instancia con RF7 y el de pago de deuda con RF9, cada uno con su clave foránea. El aporte a un ahorro es una pata de traspaso, y es el traspaso el que sabe qué instancia ejecutó (decisión 51), así que no necesita columna propia en la transacción.
     - [ ] **Bug: el formulario se reinicia al llegar por un enlace** (encontrado el 2026-10-07, con RF9): cada editor llama al montarse a `load()` de los stores que usa, y `load()` pone el estado en `loading` y vacía la lista aunque ya estuviera cargada. El formulario se desmonta un instante y vuelve a montarse con sus valores iniciales, así que lo que se escribe justo después de entrar por un enlace (navegación del lado del cliente) puede perderse sin aviso. Afecta a todos los editores, y el de transacciones es el más expuesto porque carga seis stores (cuentas, categorías, transacciones, recurrencias, personas y deudas). Se reprodujo en Playwright: al pagar una deuda entrando desde su ficha, el monto escrito volvió al precargado y se registró el pago completo. Falta que `load()` no vuelva a `loading` cuando el store ya está listo para el mismo usuario, y una prueba que entre por el enlace y escriba enseguida.
     - [ ] **Sincronización:** las transacciones viven solo en el dispositivo hasta RF12. Como la unidad se verifica al commit, RF12 tiene que subir cada transacción con sus ítems en una sola transacción de Postgres, y sin `base_amount`, que es generada.
 
@@ -172,7 +172,7 @@ Tres notas sobre el orden:
     - [x] **Políticas RLS** (2026-10-02): `supabase/tests/rls_transfers.test.sql` (pgTAP) pasa 18 de 18 contra el stack local, con `0007_transfers.sql` aplicada. Comprueba que nadie pueda crear traspasos a nombre de otro, llevarlos a una cuenta ajena ni colgar una pata de un traspaso ajeno, ni ver, editar o borrar lo de otro. También que se rechacen un traspaso con una sola pata, uno cuyas patas no estén una en cada cuenta, y uno de una cuenta a sí misma; que el traspaso y sus patas escritos en sentencias separadas queden bien al commit; que purgar una cuenta deje solo su lado sin ella; y que borrar el traspaso se lleve sus patas. Se comprobó que quitar el trigger hace fallar 3 pruebas, y una clave de cuenta no compuesta, 1.
     - [x] **Políticas RLS contra el proyecto real** (2026-10-03): con `0007_transfers.sql` aplicada, `supabase test db --linked` pasa 18 de 18 en `rls_transfers`, 30 de 30 en `rls_transactions`, 23 de 23 en `rls_transaction_types`, 16 de 16 en `rls_accounts` y 12 de 12 en `rls_users`.
     - [x] **Fuera del presupuesto** (2026-10-03, con RF6): las patas quedan fuera de las cifras del mes por su `transferId`, aunque su categoría pase después a ser de gasto. Lo cubre `budget.test.ts`.
-    - [ ] **Pagos de facturación y ahorros:** requieren `CreditStatement` (RF2) y `SavingSchedule` (RF10), que crearán su traspaso por este mismo repositorio.
+    - [ ] **Pagos de facturación y ahorros:** ejecutar un ahorro crea su traspaso por este mismo repositorio, con `Transfer.scheduledOccurrenceId` apuntando a la instancia (2026-10-08, con RF10). Falta el pago de una facturación, que necesita `CreditStatement`.
     - [ ] **Sincronización:** los traspasos viven solo en el dispositivo hasta RF12. Como las patas se verifican al commit, RF12 tiene que subir cada traspaso con sus dos patas y sus ítems en una sola transacción de Postgres.
 
 ## RF6: Visualizar Movimientos vs. Presupuesto
@@ -189,7 +189,7 @@ Tres notas sobre el orden:
     - [x] Mostrar el disponible real del mes como presupuestado menos gastado menos comprometido.
     - [x] Al sumar el presupuesto general y los gastos por categoría, contabilizar únicamente los tipos hoja para no duplicar los montos de los tipos padre.
     - [x] Advertir cuando un tipo supere su presupuesto, considerando gastado más comprometido.
-    - [ ] Mostrar el resumen de ahorros, visualizando cuanto componen del presupuesto restante del mes. Los ahorros se contabilizan a nivel de mes y no consumen el presupuesto de ninguna categoría en particular.
+    - [x] Mostrar el resumen de ahorros, visualizando cuanto componen del presupuesto restante del mes. Los ahorros se contabilizan a nivel de mes y no consumen el presupuesto de ninguna categoría en particular.
     - [x] Mostrar el ingreso esperado del mes, combinando las recurrencias de tipo Ingreso aún pendientes con los ingresos ya registrados.
     - [x] Mostrar cuánto queda del ingreso esperado del mes tras descontar lo gastado y lo comprometido.
     - [ ] Mostrar atajos para analizar gastos en períodos en específico en tarjetas de crédito, pudiendo comparar con una cuenta en específico para ver si lo abonado en la cuenta calza con lo gastado en la tarjeta (para abonar lo gastado en una cuota progresivamente en otra cuenta).
@@ -204,7 +204,7 @@ Tres notas sobre el orden:
     - [x] **Comprometido por instancias recurrentes** (2026-10-06, con RF7): las instancias pendientes de una recurrencia de gasto cuentan como comprometido de su categoría en el mes de su fecha, y una categoría que solo tiene comprometido aparece en el resumen. Las pagadas cuentan por su transacción y las omitidas no cuentan. El comprometido de cada categoría lleva a sus instancias pendientes del mes. Lo cubren `budget.test.ts`, `Dashboard.test.tsx` y el primer caso de `e2e/rf7-local.spec.ts`.
     - [x] **Parte propia de lo comprometido** (2026-10-07, con RF8): una instancia pendiente de una recurrencia repartida compromete solo la parte del usuario, y nunca menos de cero cuando los repartos se pasan. Lo cubren `budget.test.ts`, `recurrence.test.ts` y `e2e/rf8-local.spec.ts`.
     - [x] **Comprometido por deudas y lo adjudicado** (2026-10-07, con RF9): las deudas en contra abiertas comprometen su saldo en el mes de su fecha límite, nunca menos de cero; lo adjudicado a otras personas sale de lo gastado en el mes del ítem, y cada categoría lleva a las deudas que componen lo adjudicado y lo comprometido. Los cobros de deudas a favor quedan fuera de `gastado`. Lo cubren `budget.test.ts`, `Dashboard.test.tsx` y `e2e/rf9-local.spec.ts`.
-    - [ ] **Ahorros del mes:** llegan con RF10.
+    - [x] **Ahorros del mes** (2026-10-08, con RF10): el resumen muestra aparte lo que el mes ahorra, ejecutado y por ejecutar, y qué parte del disponible representa, sin tocar el disponible ni ninguna categoría. Lo cubren `savings.test.ts` (de `lib`), `Dashboard.test.tsx` y `e2e/rf10-local.spec.ts`.
     - [x] **Ingreso esperado** (2026-10-06, con RF7): suma lo recibido y lo que esperan las instancias pendientes de recurrencias de ingreso del mes, y "Queda del ingreso" se calcula sobre él. Lo cubren `budget.test.ts`, `Dashboard.test.tsx` y el primer caso de `e2e/rf7-local.spec.ts`.
     - [ ] **Atajos de tarjeta de crédito:** requieren `CreditStatement`. Mientras tanto, el filtro por cuenta y rango de fechas permite revisarlo a mano.
 
@@ -318,16 +318,26 @@ Tres notas sobre el orden:
 
 - Criterios de Aceptación:
 
-    - [ ] Añadir un ahorro recurrente, ingresando el nombre, cuenta de destino, monto (fijo o calculado según presupuesto), fecha límite de ahorro.
-    - [ ] Definir la recurrencia del ahorro (Mensual, Anual u otra), con la misma semántica de instancias que RF7.
-    - [ ] Cuando el monto es calculado según presupuesto, el ahorro toma el presupuesto restante del mes al momento de ejecutarse, pudiendo definirse un monto mínimo y un tope máximo.
-    - [ ] Ofrecer un tercer modo de monto calculado según el ingreso esperado del mes: lo que reste del ingreso proyectado tras descontar lo gastado y lo comprometido.
-    - [ ] Cuando hay varios ahorros calculados en un mismo mes, resolverlos en orden de fecha, descontando cada uno los montos ya asignados a los anteriores.
-    - [ ] Los modos de monto calculado solo están disponibles para ahorros en la moneda base, por depender de cifras del mes que solo existen en esa moneda. El monto fijo funciona en cualquier moneda.
-    - [ ] Editar un ahorro recurrente.
-    - [ ] Eliminar un ahorro recurrente, manteniendo sus transacciones asociadas.
-    - [ ] Ejecutar un ahorro genera el traspaso hacia la cuenta de destino, según lo descrito en RF5.
-    - [ ] Los ahorros programados de un mes se contabilizan contra el total del mes, sin imputarse a ninguna categoría de gasto, según lo descrito en RF6.
+    - [x] Añadir un ahorro recurrente, ingresando el nombre, cuenta de destino, monto (fijo o calculado según presupuesto), fecha límite de ahorro.
+    - [x] Definir la recurrencia del ahorro (Mensual, Anual u otra), con la misma semántica de instancias que RF7.
+    - [x] Cuando el monto es calculado según presupuesto, el ahorro toma el presupuesto restante del mes al momento de ejecutarse, pudiendo definirse un monto mínimo y un tope máximo.
+    - [x] Ofrecer un tercer modo de monto calculado según el ingreso esperado del mes: lo que reste del ingreso proyectado tras descontar lo gastado y lo comprometido.
+    - [x] Cuando hay varios ahorros calculados en un mismo mes, resolverlos en orden de fecha, descontando cada uno los montos ya asignados a los anteriores.
+    - [x] Los modos de monto calculado solo están disponibles para ahorros en la moneda base, por depender de cifras del mes que solo existen en esa moneda. El monto fijo funciona en cualquier moneda.
+    - [x] Editar un ahorro recurrente.
+    - [x] Eliminar un ahorro recurrente, manteniendo sus transacciones asociadas.
+    - [x] Ejecutar un ahorro genera el traspaso hacia la cuenta de destino, según lo descrito en RF5.
+    - [x] Los ahorros programados de un mes se contabilizan contra el total del mes, sin imputarse a ninguna categoría de gasto, según lo descrito en RF6.
+
+- Verificación:
+
+    - [x] **Suite automatizada** (2026-10-08): 47 pruebas nuevas de Vitest (808 en total), sobre la migración de la réplica de la versión 9 a la 10, el cálculo del monto del mes, el repositorio de ahorros con `fake-indexeddb` (calendario, pausa, omisión, edición de una instancia, ejecución como traspaso, deshacerla y el efecto de eliminar o purgar sus cuentas), el esquema del formulario, y las pantallas de ahorros, del editor de traspasos al ahorrar y del resumen. Se comprobó que las reglas clave hacen fallar su prueba si se rompen: descontar a cada ahorro lo que tomaron los anteriores, ordenarlos por su lugar en el calendario y no por la fecha movida, respetar el mínimo aunque no sobre nada, dejar pagada la instancia ejecutada, reabrirla al eliminar su traspaso, pausar los ahorros de una cuenta eliminada, y no mezclar sus instancias con las de las recurrencias.
+    - [x] **Camino local en navegador** (2026-10-08): 1 caso de Playwright en `e2e/rf10-local.spec.ts`, con el reloj fijo. Un ahorro fijo y otro con lo que sobre del presupuesto y tope, resueltos en orden; el resumen los muestra aparte sin tocar el disponible; ejecutar el calculado mueve lo que su mes deja a la cuenta de ahorro y lo fija, y eliminar su traspaso devuelve la instancia a pendiente y calculada, todo intacto tras recargar. Consola sin errores ni advertencias. Abre la página de ahorrar por su dirección, por el bug anotado en RF4, y lleva `test.slow()` por ser el recorrido más largo de la suite. Los 31 casos de RF1 a RF9 siguen pasando.
+    - [x] **Políticas RLS** (2026-10-08): `supabase/tests/rls_savings.test.sql` (pgTAP) pasa 17 de 17 contra el stack local, con `0011_savings.sql` aplicada, y las 9 suites 191 de 191. Comprueba que nadie pueda registrar, ver ni editar ahorros de otro, ni ahorrar hacia una cuenta ajena; que un ahorro vaya entre dos cuentas distintas, sea fijo o calculado sin monto fijo, y con un mínimo que no pase del tope; que una instancia calculada lleve 0 hasta ejecutarse y una ejecutada haya movido algo; que una fecha del calendario tenga una sola instancia, que una instancia pertenezca a una recurrencia o a un ahorro y no cuelgue de uno ajeno; que purgar una cuenta deje sus ahorros sin ella y pausados, y que borrar un ahorro del todo se lleve sus instancias. Se comprobó que quitar el trigger de pausa y el `check` de un solo padre hacen fallar 1 prueba cada uno.
+    - [x] **Políticas RLS contra el proyecto real** (2026-10-08): con `0011_savings.sql` aplicada, `supabase test db --linked` pasa 17 de 17 en `rls_savings`, y las 9 suites 191 de 191.
+    - [ ] **Prueba manual:** pospuesta, como la de RF9, hasta poder probar la aplicación completa de punta a punta.
+    - [ ] **Lista de instancias:** las de los ahorros se ven y se ejecutan en su propia ficha, no en `/recurrentes/instancias`, cuyos filtros son de categoría y recurrencia, que un ahorro no tiene.
+    - [ ] **Sincronización:** los ahorros y sus instancias viven solo en el dispositivo hasta RF12, con las mismas reglas que las instancias de RF7 (`ON CONFLICT DO NOTHING` y `PAID` ganando).
 
 ## RF11: Gestionar Múltiples Monedas
 
@@ -342,7 +352,7 @@ Tres notas sobre el orden:
     - [x] Permitir corregir manualmente el tipo de cambio de una transacción ya registrada, recalculando su monto en moneda base.
     - [ ] Registrar deudas en una moneda distinta a la base, almacenando junto a ellas el tipo de cambio aplicado y los montos convertidos, con el mismo criterio que las transacciones.
     - [ ] Una deuda originada al adjudicar un ítem usa el mismo tipo de cambio que el ítem, para que lo adjudicado descuente exactamente la parte que corresponde del gasto.
-    - [ ] Las instancias futuras de recurrencias y ahorros en moneda extranjera se proyectan con el último tipo de cambio conocido para esa moneda, actualizándose mientras sigan pendientes.
+    - [x] Las instancias futuras de recurrencias y ahorros en moneda extranjera se proyectan con el último tipo de cambio conocido para esa moneda, actualizándose mientras sigan pendientes.
     - [ ] Al marcar pagada una instancia proyectada, el tipo de cambio que vale es el ingresado en su transacción, no el usado para proyectarla.
     - [ ] Los presupuestos se definen exclusivamente en la moneda base.
 
@@ -353,7 +363,7 @@ Tres notas sobre el orden:
     - [x] **Transacciones en la moneda de una cuenta extranjera** (2026-09-29, con RF4): en una cuenta cuya moneda no es la base, el formulario pide el tipo de cambio y el ítem guarda el monto base congelado a esa tasa; editar la tasa lo recalcula. Lo cubren `transactions.test.ts`, `TransactionEditor.test.tsx` y `rls_transactions.test.sql` (la columna generada de Postgres).
     - [ ] **Moneda distinta a la de la cuenta y tasa precargada:** hoy la moneda de la transacción es siempre la de su cuenta, y la tasa se escribe cada vez. Elegir otra moneda y precargar la última tasa usada quedan para RF11.
     - [x] **Proyección de recurrencias en moneda extranjera** (2026-10-06, con RF7): sus instancias pendientes se proyectan con la última tasa ingresada para esa moneda, y se vuelven a proyectar cuando se ingresa una más nueva; las pagadas no cambian. Sin ninguna tasa conocida, la recurrencia pide una de referencia (decisión 44). Al pagar, la transacción precarga la tasa proyectada y vale la que quede escrita. Lo cubren `recurring.test.ts` y `RecurringEditor.test.tsx`.
-    - [ ] **Proyección de ahorros en moneda extranjera:** llega con RF10.
+    - [x] **Proyección de ahorros en moneda extranjera** (2026-10-08, con RF10): un ahorro fijo en otra moneda proyecta sus instancias con la última tasa ingresada o, mientras no haya ninguna, con su tasa de referencia, y la ejecutada queda con la tasa de su traspaso. Lo cubren `savings.test.ts` de `lib` y de `repositories`.
 
 ## RF12: Sincronizar Datos entre Dispositivos
 

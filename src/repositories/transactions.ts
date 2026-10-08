@@ -406,7 +406,9 @@ export async function deleteTransaction(id: string): Promise<void> {
             ? await db.scheduledOccurrences.get(current.scheduledOccurrenceId)
             : undefined;
         if (occurrence && !occurrence.deletedAt && occurrence.status === "PAID") {
-            const recurring = await db.recurringTransactions.get(occurrence.recurringTransactionId);
+            const recurring = await db.recurringTransactions.get(
+                occurrence.recurringTransactionId ?? "",
+            );
             await db.scheduledOccurrences.put(
                 recurring && !recurring.deletedAt
                     ? { ...occurrence, status: "PENDING", updatedAt: timestamp }

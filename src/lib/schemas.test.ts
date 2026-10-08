@@ -7,12 +7,14 @@ import {
     onboardingSchema,
     profileSchema,
     recurringSchema,
+    savingSchema,
     transactionSchema,
     transactionTypeSchema,
     transferSchema,
     type AccountFormValues,
     type DebtFormValues,
     type RecurringFormValues,
+    type SavingFormValues,
     type TransactionFormValues,
     type TransferFormValues,
 } from "./schemas";
@@ -806,5 +808,103 @@ describe("occurrenceSchema", () => {
         });
 
         expect(result.success).toBe(false);
+    });
+
+    it("lets a computed saving's occurrence leave the amount empty, which keeps it computed", () => {
+        expect(
+            occurrenceSchema.parse({
+                date: "02/11/2026",
+                amount: " ",
+                currency: "CLP",
+                computed: true,
+            }),
+        ).toEqual({ date: "2026-11-02", amount: 0 });
+        expect(
+            occurrenceSchema.safeParse({ date: "02/11/2026", amount: "", currency: "CLP" }).success,
+        ).toBe(false);
+    });
+});
+
+describe("savingSchema", () => {
+    const fixed: SavingFormValues = {
+        name: " Fondo ",
+        accountId: "ahorro",
+        sourceAccountId: "rut",
+        currency: "CLP",
+        baseCurrency: "CLP",
+        askRate: false,
+        referenceRate: "",
+        amountMode: "FIXED",
+        amount: "100.000",
+        minAmount: "5",
+        maxAmount: "",
+        recurrence: "MONTHLY",
+        startDate: "25/10/2026",
+        ending: "NEVER",
+        endDate: "",
+        totalRepetitions: "",
+    };
+
+    it("reads a fixed saving, ignoring the bounds it does not take", () => {
+        expect(savingSchema.parse(fixed)).toEqual({
+            name: "Fondo",
+            accountId: "ahorro",
+            sourceAccountId: "rut",
+            amountMode: "FIXED",
+            amount: 100000,
+            minAmount: null,
+            maxAmount: null,
+            recurrence: "MONTHLY",
+            startDate: "2026-10-25",
+            endDate: null,
+            totalRepetitions: null,
+            referenceRate: null,
+        });
+    });
+
+    it("reads a computed saving with optional bounds, and no fixed amount", () => {
+        const parsed = savingSchema.parse({
+            ...fixed,
+            amountMode: "REMAINING_BUDGET",
+            minAmount: "10.000",
+            maxAmount: "",
+        });
+
+        expect(parsed).toMatchObject({ amount: null, minAmount: 10000, maxAmount: null });
+    });
+
+    it("refuses a computed saving outside the base currency, and bounds the wrong way round", () => {
+        const computed = { ...fixed, amountMode: "REMAINING_INCOME" as const };
+
+        expect(
+            savingSchema.safeParse({ ...computed, currency: "USD" }).error?.issues[0].path,
+        ).toEqual(["amountMode"]);
+        expect(
+            savingSchema.safeParse({ ...computed, minAmount: "50.000", maxAmount: "10.000" }).error
+                ?.issues[0].path,
+        ).toEqual(["maxAmount"]);
+    });
+
+    it("refuses the same account on both sides", () => {
+        expect(
+            savingSchema.safeParse({ ...fixed, sourceAccountId: "ahorro" }).error?.issues[0].path,
+        ).toEqual(["sourceAccountId"]);
+    });
+
+    it("ends on a date or after a number of repetitions, as chosen", () => {
+        expect(
+            savingSchema.parse({ ...fixed, ending: "COUNT", totalRepetitions: "6" })
+                .totalRepetitions,
+        ).toBe(6);
+        expect(
+            savingSchema.parse({ ...fixed, ending: "DATE", endDate: "31/12/2026" }).endDate,
+        ).toBe("2026-12-31");
+    });
+
+    it("asks the rate only for a fixed foreign amount that has none to project with", () => {
+        const dollars = { ...fixed, currency: "USD", amount: "100", askRate: true };
+
+        expect(savingSchema.safeParse(dollars).error?.issues[0].path).toEqual(["referenceRate"]);
+        expect(savingSchema.parse({ ...dollars, referenceRate: "950" }).referenceRate).toBe(950);
     });
 });

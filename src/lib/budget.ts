@@ -168,7 +168,7 @@ export function monthFigures(
     for (const occurrence of scheduled.occurrences) {
         if (occurrence.deletedAt || occurrence.status !== "PENDING") continue;
         if (!occurrence.date.startsWith(yearMonth)) continue;
-        const recurring = recurringById.get(occurrence.recurringTransactionId);
+        const recurring = recurringById.get(occurrence.recurringTransactionId ?? "");
         if (!recurring) continue;
         const kind = kindOf.get(recurring.typeId);
         if (kind === "EXPENSE") {

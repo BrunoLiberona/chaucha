@@ -152,7 +152,7 @@ describe("actions", () => {
         await expect(
             useRecurring
                 .getState()
-                .update(before[0].recurringTransactionId, { ...rent, amount: 0 }),
+                .update(before[0].recurringTransactionId ?? "", { ...rent, amount: 0 }),
         ).rejects.toThrow("mayor que cero");
 
         expect(useRecurring.getState().occurrences).toEqual(before);
