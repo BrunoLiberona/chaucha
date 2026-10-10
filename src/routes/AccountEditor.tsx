@@ -4,12 +4,15 @@ import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Alert, AmountInput, Button, Card, Field, Input, Select } from "../components/form";
-import { ACCOUNT_TYPE_LABELS, isCreditType } from "../lib/accounts";
+import { ACCOUNT_TYPE_LABELS, currencyLock, isCreditType } from "../lib/accounts";
 import { COMMON_CURRENCIES } from "../lib/currencies";
 import { amountToText, formatAmountInput } from "../lib/money";
 import { accountSchema, type AccountFormValues, type AccountValues } from "../lib/schemas";
 import { useAccounts } from "../stores/accounts";
+import { useRecurring } from "../stores/recurring";
+import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
+import { useTransactions } from "../stores/transactions";
 import type { Account, Currency } from "../types";
 
 /**
@@ -22,13 +25,32 @@ export default function AccountEditor(): JSX.Element {
     const accounts = useAccounts((s) => s.accounts);
     const load = useAccounts((s) => s.load);
     const baseCurrency = useSession((s) => s.user?.baseCurrency ?? "CLP");
+    const transactionsStatus = useTransactions((s) => s.status);
+    const transactions = useTransactions((s) => s.transactions);
+    const loadTransactions = useTransactions((s) => s.load);
+    const recurringStatus = useRecurring((s) => s.status);
+    const recurring = useRecurring((s) => s.recurring);
+    const loadRecurring = useRecurring((s) => s.load);
+    const savingsStatus = useSavings((s) => s.status);
+    const savings = useSavings((s) => s.savings);
+    const loadSavings = useSavings((s) => s.load);
 
+    // The transactions, recurrences and savings say whether the currency can
+    // still change.
     useEffect(() => {
         void load();
-    }, [load]);
+        void loadTransactions();
+        void loadRecurring();
+        void loadSavings();
+    }, [load, loadTransactions, loadRecurring, loadSavings]);
+
+    const ready = [status, transactionsStatus, recurringStatus, savingsStatus].every(
+        (s) => s === "ready",
+    );
 
     // Deleted accounts are not editable: they are restored from the list first.
     const account = accounts.find((candidate) => candidate.id === id && !candidate.deletedAt);
+    const locked = account ? currencyLock(account.id, transactions, recurring, savings) : null;
     const title = id ? "Editar cuenta" : "Nueva cuenta";
 
     return (
@@ -44,9 +66,9 @@ export default function AccountEditor(): JSX.Element {
                     </Link>
                 </header>
 
-                {status !== "ready" && <p className="text-sm text-slate-500">Cargando…</p>}
+                {!ready && <p className="text-sm text-slate-500">Cargando…</p>}
 
-                {status === "ready" && id && !account && (
+                {ready && id && !account && (
                     <Alert tone="info">
                         Esa cuenta no existe o está eliminada.{" "}
                         <Link to="/cuentas" className="font-medium underline underline-offset-2">
@@ -55,7 +77,7 @@ export default function AccountEditor(): JSX.Element {
                     </Alert>
                 )}
 
-                {status === "ready" && (!id || account) && (
+                {ready && (!id || account) && (
                     <>
                         {/* Keyed so that moving between accounts starts a fresh form. */}
                         <AccountForm
@@ -63,6 +85,7 @@ export default function AccountEditor(): JSX.Element {
                             account={account}
                             accounts={accounts}
                             baseCurrency={baseCurrency}
+                            locked={locked}
                         />
                         {account && <DeleteAccount account={account} />}
                     </>
@@ -75,16 +98,19 @@ export default function AccountEditor(): JSX.Element {
 /**
  * The account's properties. The fields shown follow the chosen type: a balance
  * on debit accounts, a limit and an initial debt on credit ones, and the
- * statement only on cards (decision 22).
+ * statement only on cards (decision 22). The currency is fixed once something
+ * is recorded in it, and `locked` says what.
  */
 function AccountForm({
     account,
     accounts,
     baseCurrency,
+    locked,
 }: {
     account: Account | undefined;
     accounts: Account[];
     baseCurrency: Currency;
+    locked: string | null;
 }): JSX.Element {
     const navigate = useNavigate();
     const create = useAccounts((s) => s.create);
@@ -199,14 +225,22 @@ function AccountForm({
                         </Select>
                     </Field>
 
-                    <Field label="Moneda" error={errors.currency?.message}>
-                        <Select {...register("currency", { onChange: reformatAmounts })}>
-                            {currencies.map((code) => (
-                                <option key={code} value={code}>
-                                    {code}
-                                </option>
-                            ))}
-                        </Select>
+                    <Field
+                        label="Moneda"
+                        error={errors.currency?.message}
+                        hint={locked ? `${locked}, así que su moneda ya no cambia.` : undefined}
+                    >
+                        {locked ? (
+                            <Input {...register("currency")} readOnly />
+                        ) : (
+                            <Select {...register("currency", { onChange: reformatAmounts })}>
+                                {currencies.map((code) => (
+                                    <option key={code} value={code}>
+                                        {code}
+                                    </option>
+                                ))}
+                            </Select>
+                        )}
                     </Field>
                 </div>
 

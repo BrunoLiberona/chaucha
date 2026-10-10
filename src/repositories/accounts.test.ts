@@ -28,6 +28,12 @@ afterEach(() => {
     vi.useRealTimers();
 });
 
+const stamps = {
+    createdAt: "2026-09-27T12:00:00.000Z",
+    updatedAt: "2026-09-27T12:00:00.000Z",
+    deletedAt: null,
+};
+
 const debit: AccountInput = {
     name: "Cuenta RUT",
     institution: "BancoEstado",
@@ -186,6 +192,75 @@ describe("updateAccount", () => {
         await expect(updateAccount(payer.id, { ...card, name: "Ahora tarjeta" })).rejects.toThrow(
             "No puede pasar a ser de crédito: paga Visa. Cambia primero su cuenta de pago.",
         );
+    });
+
+    it("keeps the currency of an account with transactions, whose amounts are in it", async () => {
+        const account = await createAccount("user-1", debit);
+        await db.transactions.put({
+            ...stamps,
+            id: "lider",
+            userId: "user-1",
+            accountId: account.id,
+            name: "Líder",
+            timestamp: "2026-09-20T15:00:00.000Z",
+            statementId: null,
+            paidDebtId: null,
+            scheduledOccurrenceId: null,
+            transferId: null,
+        });
+
+        await expect(updateAccount(account.id, { ...debit, currency: "USD" })).rejects.toThrow(
+            "Tiene movimientos registrados: su moneda ya no se puede cambiar",
+        );
+        expect(await updateAccount(account.id, { ...debit, name: "Vista" })).toMatchObject({
+            name: "Vista",
+            currency: "CLP",
+        });
+    });
+
+    it("keeps the currency of an account a recurrence or a saving goes into", async () => {
+        const rut = await createAccount("user-1", debit);
+        const ahorro = await createAccount("user-1", { ...debit, name: "Ahorro" });
+        const schedule = {
+            recurrence: "MONTHLY" as const,
+            startDate: "2026-09-05",
+            endDate: null,
+            totalRepetitions: null,
+            referenceRate: null,
+            status: "ACTIVE" as const,
+        };
+        await db.recurringTransactions.put({
+            ...stamps,
+            ...schedule,
+            id: "arriendo",
+            userId: "user-1",
+            accountId: rut.id,
+            typeId: "casa",
+            name: "Arriendo",
+            currency: "CLP",
+            amount: 450000,
+        });
+        await db.savingSchedules.put({
+            ...stamps,
+            ...schedule,
+            id: "colchon",
+            userId: "user-1",
+            accountId: ahorro.id,
+            sourceAccountId: rut.id,
+            name: "Colchón",
+            currency: "CLP",
+            amountMode: "FIXED",
+            amount: 50000,
+            minAmount: null,
+            maxAmount: null,
+        });
+
+        await expect(updateAccount(rut.id, { ...debit, currency: "USD" })).rejects.toThrow(
+            "Tiene transacciones recurrentes: su moneda ya no se puede cambiar",
+        );
+        await expect(
+            updateAccount(ahorro.id, { ...debit, name: "Ahorro", currency: "USD" }),
+        ).rejects.toThrow("Recibe un ahorro: su moneda ya no se puede cambiar");
     });
 
     it("refuses to edit a deleted account", async () => {

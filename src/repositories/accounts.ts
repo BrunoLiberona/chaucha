@@ -1,5 +1,5 @@
 import { db } from "../lib/db";
-import { isCreditType } from "../lib/accounts";
+import { currencyLock, isCreditType } from "../lib/accounts";
 import { newId, now } from "../lib/id";
 import { pauseRecurringOfAccount } from "./recurring";
 import { pauseSavingsOfAccount } from "./savings";
@@ -88,6 +88,17 @@ export async function updateAccount(id: string, input: AccountInput): Promise<Ac
                 `No puede pasar a ser de crédito: paga ${names}. Cambia primero su cuenta de pago.`,
             );
         }
+    }
+
+    // What is already recorded on it is in its currency.
+    if (input.currency !== current.currency) {
+        const lock = currencyLock(
+            id,
+            await db.transactions.where("accountId").equals(id).toArray(),
+            await db.recurringTransactions.where("accountId").equals(id).toArray(),
+            await db.savingSchedules.where("accountId").equals(id).toArray(),
+        );
+        if (lock) throw new Error(`${lock}: su moneda ya no se puede cambiar`);
     }
 
     const updated: Account = { ...current, ...input, updatedAt: now() };

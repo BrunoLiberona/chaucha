@@ -1,5 +1,12 @@
 import { transactionTotal } from "./transactions";
-import type { Account, AccountType, Transaction, TransactionItem } from "../types";
+import type {
+    Account,
+    AccountType,
+    RecurringTransaction,
+    SavingSchedule,
+    Transaction,
+    TransactionItem,
+} from "../types";
 
 /** How each account type is named in the interface. */
 export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
@@ -46,4 +53,25 @@ export function currentBalance(
 export function availableCredit(account: Account, balance: number): number | null {
     if (account.creditLimit === null) return null;
     return account.creditLimit + balance;
+}
+
+/**
+ * Why an account's currency can no longer change, or null while it still can.
+ * Its transactions, recurrences and the savings it receives hold amounts in
+ * that currency, and switching it would silently turn them into amounts of
+ * another one.
+ */
+export function currencyLock(
+    accountId: string,
+    transactions: Pick<Transaction, "accountId" | "deletedAt">[],
+    recurring: Pick<RecurringTransaction, "accountId" | "deletedAt">[],
+    savings: Pick<SavingSchedule, "accountId" | "deletedAt">[],
+): string | null {
+    const uses = (row: Pick<Transaction, "accountId" | "deletedAt">): boolean =>
+        row.accountId === accountId && !row.deletedAt;
+
+    if (transactions.some(uses)) return "Tiene movimientos registrados";
+    if (recurring.some(uses)) return "Tiene transacciones recurrentes";
+    if (savings.some(uses)) return "Recibe un ahorro";
+    return null;
 }

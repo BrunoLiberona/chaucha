@@ -3,8 +3,12 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import AccountEditor from "./AccountEditor";
+import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
+import { useRecurring } from "../stores/recurring";
+import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
+import { useTransactions } from "../stores/transactions";
 import type { Account, User } from "../types";
 
 /**
@@ -14,6 +18,9 @@ import type { Account, User } from "../types";
 
 const initialAccounts = useAccounts.getState();
 const initialSession = useSession.getState();
+const initialTransactions = useTransactions.getState();
+const initialRecurring = useRecurring.getState();
+const initialSavings = useSavings.getState();
 
 const user: User = {
     id: "user-1",
@@ -69,6 +76,23 @@ const visa = anAccount({
     paymentAccountId: "old",
 });
 
+// A purchase on the Cuenta RUT, which fixes its currency.
+const lider: TransactionWithItems = {
+    id: "lider",
+    createdAt: "2026-09-27T12:00:00.000Z",
+    updatedAt: "2026-09-27T12:00:00.000Z",
+    deletedAt: null,
+    userId: "user-1",
+    accountId: "rut",
+    name: "Líder",
+    timestamp: "2026-09-27T15:00:00.000Z",
+    statementId: null,
+    paidDebtId: null,
+    scheduledOccurrenceId: null,
+    transferId: null,
+    items: [],
+};
+
 let create: Mock;
 let update: Mock;
 let remove: Mock;
@@ -90,6 +114,16 @@ beforeEach(() => {
         update,
         remove,
     });
+    useTransactions.setState(initialTransactions, true);
+    useTransactions.setState({
+        status: "ready",
+        transactions: [lider],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+    useRecurring.setState(initialRecurring, true);
+    useRecurring.setState({ status: "ready", load: vi.fn().mockResolvedValue(undefined) });
+    useSavings.setState(initialSavings, true);
+    useSavings.setState({ status: "ready", load: vi.fn().mockResolvedValue(undefined) });
 });
 
 /**
@@ -310,6 +344,21 @@ describe("an existing account", () => {
             "rut",
             expect.objectContaining({ name: "Cuenta Vista", initialBalance: 250000 }),
         );
+    });
+
+    it("keeps the currency of an account with transactions, saying why", () => {
+        renderAt("/cuentas/rut");
+
+        const currency = screen.getByLabelText(/Moneda/);
+        expect(currency).toHaveValue("CLP");
+        expect(currency).toHaveAttribute("readonly");
+        expect(currency).toHaveAccessibleName(/Tiene movimientos registrados/);
+    });
+
+    it("lets the currency change while nothing is recorded on the account", () => {
+        renderAt("/cuentas/visa");
+
+        expect(screen.getByRole("combobox", { name: "Moneda" })).toHaveValue("CLP");
     });
 
     it("asks before deleting, and only then deletes", async () => {

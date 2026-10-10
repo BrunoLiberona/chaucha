@@ -73,6 +73,7 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 51 | El traspaso que ejecuta un ahorro sabe qué instancia ejecutó | `Transfer.scheduledOccurrenceId`. Las patas siguen teniendo un solo origen, el traspaso, en vez de un `scheduledOccurrenceId` que chocaría con `transferId`. Eliminar el traspaso deja la instancia pendiente otra vez (decisión 42), y editarlo actualiza lo que movió |
 | 52 | Un ahorro tiene cuenta de origen y termina como una recurrencia | `SavingSchedule.sourceAccountId` es de dónde sale la plata, cambiable al ejecutar; eliminar o purgar cualquiera de las dos cuentas lo pausa. Lleva `totalRepetitions` junto a `endDate`, con la semántica de RF7, y `referenceRate` para proyectar un monto fijo en otra moneda (decisión 44) |
 | 53 | La instancia de un ahorro calculado guarda 0 hasta ejecutarse | Su monto lo resuelven las cifras de su mes cada vez que se mira, y queda fijo al ejecutarla con lo que llegó a destino. Un monto puesto a mano la vuelve fija; editarla con 0 solo mueve su fecha. El mínimo se respeta aunque no sobre nada, y sin mínimo el resultado nunca baja de cero |
+| 54 | La moneda de una cuenta queda fija desde que algo se registra en ella | Sus transacciones, sus recurrencias y los ahorros que recibe guardan montos en esa moneda, y cambiarla los convertiría en montos de otra sin tocar una cifra. Mientras no tenga nada, se puede cambiar. Las transacciones eliminadas y las recurrencias o ahorros eliminados no la fijan |
 
 ---
 
@@ -227,6 +228,8 @@ Los campos nullable aplican según `type`:
 **La facturación es solo de la tarjeta** (decisión 22). Una línea de crédito cobra intereses y se repone a medida que se paga, pero no emite un estado de cuenta con fecha de pago como una tarjeta. Por eso tiene cupo y no tiene días de facturación ni cuenta de pago.
 
 El saldo actual es derivado: `initialBalance` más las transacciones de la cuenta. En crédito, el cupo disponible es `creditLimit + saldo`.
+
+`currency` se puede cambiar solo mientras nada esté registrado en ella (decisión 54): ni transacciones, ni recurrencias, ni ahorros que la tengan de destino.
 
 `paymentAccountId` apunta a una cuenta de débito del mismo usuario, distinta de la propia. Que sea del mismo usuario lo asegura la base de datos con una clave foránea compuesta `(paymentAccountId, userId)`: una FK no pasa por el RLS, y una simple permitiría apuntar al `id` de una cuenta ajena. Que sea de débito lo valida el cliente, porque cruza filas. Una cuenta de pago eliminada lógicamente se conserva en la tarjeta que ya la tenía, pero no se puede elegir de nuevo.
 
