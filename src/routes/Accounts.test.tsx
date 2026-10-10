@@ -99,6 +99,7 @@ function aTransaction(id: string, accountId: string, amount: number): Transactio
         accountId,
         name: "Compra",
         timestamp: "2026-09-29T15:00:00.000Z",
+        accountRate: null,
         statementId: null,
         paidDebtId: null,
         scheduledOccurrenceId: null,

@@ -323,6 +323,27 @@ describe("ensureOccurrences", () => {
         expect((await occurrenceOn(recurring.id, "2026-11-05")).baseAmount).toBe(19600);
     });
 
+    it("values a paid occurrence at the rate typed in its transaction, not the projected one", async () => {
+        // Projected at 940, paid at 990 (RF11).
+        const recurring = await createRecurring(
+            user.id,
+            rent({ accountId: dolares.id, amount: 20, referenceRate: 940 }),
+        );
+        const first = await occurrenceOn(recurring.id, "2026-10-05");
+        expect(first.baseAmount).toBe(18800);
+
+        const paid = await payOccurrence(first.id, {
+            ...payment(first),
+            accountId: dolares.id,
+            items: [{ ...payment(first).items[0], currency: "USD", exchangeRate: 990 }],
+        });
+
+        expect(paid.items[0]).toMatchObject({ amount: -20, exchangeRate: 990, baseAmount: -19800 });
+        expect(await occurrenceOn(recurring.id, "2026-10-05")).toMatchObject({ status: "PAID" });
+        // The ones still pending follow the newer rate.
+        expect((await occurrenceOn(recurring.id, "2026-11-05")).baseAmount).toBe(19800);
+    });
+
     it("finishes a recurrence once its last repetition is paid or skipped", async () => {
         const recurring = await createRecurring(user.id, rent({ totalRepetitions: 2 }));
         const [first, second] = await occurrencesOf(recurring.id);

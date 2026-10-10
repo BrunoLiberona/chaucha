@@ -14,6 +14,7 @@ import { createRecurring, listOccurrences, payOccurrence, updateRecurring } from
 import {
     createTransaction,
     deleteTransaction,
+    listTransactions,
     updateTransaction,
     type ItemInput,
     type TransactionInput,
@@ -28,6 +29,7 @@ import {
     updateType,
 } from "./transactionTypes";
 import { createUser } from "./users";
+import { currentBalance } from "../lib/accounts";
 import { db } from "../lib/db";
 import type { Account, Contact, Debt, TransactionType, User } from "../types";
 
@@ -337,6 +339,33 @@ describe("paying a debt", () => {
         await expect(
             createTransaction(user.id, payment(-5000), { paidDebtId: paid.id }),
         ).rejects.toThrow("La deuda ya está pagada");
+    });
+
+    it("pays a debt in dollars from a peso account, settling it in dollars (RF11)", async () => {
+        // USD 50 owed at 900, paid from the Cuenta RUT as $47.500.
+        const debt = await createDebt(
+            user.id,
+            dentist({ currency: "USD", amount: 50, exchangeRate: 900 }),
+        );
+
+        await createTransaction(
+            user.id,
+            {
+                ...payment(-50),
+                accountRate: 950,
+                items: [{ ...payment(-50).items[0], currency: "USD", exchangeRate: 950 }],
+            },
+            { paidDebtId: debt.id },
+        );
+
+        // Settled in its own currency, at the rate it was agreed at; the
+        // account lost what was charged to it.
+        expect(await stored(debt.id)).toMatchObject({
+            paidAmount: 50,
+            paidBaseAmount: 45000,
+            status: "PAID",
+        });
+        expect(currentBalance(rut, await listTransactions(user.id))).toBe(-47500);
     });
 
     it("refuses to share a payment with other people", async () => {

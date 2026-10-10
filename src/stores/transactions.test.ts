@@ -84,6 +84,18 @@ describe("load", () => {
 
         expect(useTransactions.getState().transactions.map((t) => t.id)).not.toContain(stale.id);
     });
+
+    it("keeps the list on screen when reloading for the same user, so an open form is not reset", async () => {
+        const created = await useTransactions.getState().create(purchase);
+        await useTransactions.getState().load();
+
+        const reloading = useTransactions.getState().load();
+        expect(useTransactions.getState()).toMatchObject({
+            status: "ready",
+            transactions: [created],
+        });
+        await reloading;
+    });
 });
 
 describe("writes", () => {

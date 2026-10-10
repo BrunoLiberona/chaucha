@@ -18,7 +18,7 @@ import { dayToText } from "../lib/dates";
 import { DEBT_STATUS_LABELS, contactName, remaining, surplus } from "../lib/debts";
 import { amountToText, formatMoney } from "../lib/money";
 import { debtSchema, type DebtFormValues, type DebtValues } from "../lib/schemas";
-import { timestampToDay } from "../lib/transactions";
+import { latestRate, timestampToDay } from "../lib/transactions";
 import { formatYearMonth, selectableTypes, typeLabel } from "../lib/transactionTypes";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
@@ -134,6 +134,12 @@ export default function DebtEditor(): JSX.Element | null {
                             }
                             contacts={contacts}
                             types={types}
+                            lastRate={(currency) =>
+                                latestRate(
+                                    transactions.flatMap((transaction) => transaction.items),
+                                    currency,
+                                )
+                            }
                             accounts={accounts}
                             user={user}
                             contactId={searchParams.get("persona")}
@@ -341,13 +347,15 @@ function typeName(typeId: string, types: TransactionType[]): string {
 /**
  * What the user decides about a debt. One adjudicated from an item stays owed
  * to the user and in the item's currency; one with payments keeps its
- * currency. A cancelled debt is only read.
+ * currency. A cancelled debt is only read. Choosing another currency starts
+ * its rate from the last one used for it (RF11).
  */
 function DebtForm({
     debt,
     locked,
     contacts,
     types,
+    lastRate,
     accounts,
     user,
     contactId,
@@ -356,6 +364,7 @@ function DebtForm({
     locked: boolean;
     contacts: Contact[];
     types: TransactionType[];
+    lastRate: (currency: string) => number | null;
     accounts: Account[];
     user: User;
     contactId: string | null;
@@ -519,7 +528,21 @@ function DebtForm({
                             {locked ? (
                                 <Input value={currency} readOnly />
                             ) : (
-                                <Select {...register("currency")}>
+                                <Select
+                                    {...register("currency", {
+                                        onChange: (event: { target: { value: string } }) => {
+                                            const next = event.target.value;
+                                            const rate =
+                                                next === debt?.currency
+                                                    ? debt.exchangeRate
+                                                    : lastRate(next);
+                                            setValue(
+                                                "exchangeRate",
+                                                rate === null ? "" : formatRate(rate),
+                                            );
+                                        },
+                                    })}
+                                >
                                     {currencies.map((code) => (
                                         <option key={code} value={code}>
                                             {code}
@@ -536,10 +559,12 @@ function DebtForm({
                             error={errors.exchangeRate?.message}
                             hint={`Cuántos ${user.baseCurrency} vale 1 ${currency}, fijo desde que se registra.`}
                         >
+                            {/* Keyed apart: the first payment locks a debt on screen. */}
                             {locked ? (
-                                <Input value={initial.exchangeRate} readOnly />
+                                <Input key="fixed" value={initial.exchangeRate} readOnly />
                             ) : (
                                 <Input
+                                    key="typed"
                                     {...register("exchangeRate")}
                                     inputMode="decimal"
                                     autoComplete="off"
@@ -611,16 +636,21 @@ function toFormValues(
         typeId: debt.typeId,
         currency: debt.currency,
         baseCurrency: user.baseCurrency,
-        exchangeRate:
-            debt.currency === user.baseCurrency
-                ? ""
-                : new Intl.NumberFormat("es-CL", {
-                      maximumFractionDigits: 6,
-                      useGrouping: false,
-                  }).format(debt.exchangeRate),
+        exchangeRate: debt.currency === user.baseCurrency ? "" : formatRate(debt.exchangeRate),
         amount: amountToText(debt.amount, debt.currency),
         dueDate: debt.dueDate ? dayToText(debt.dueDate) : "",
     };
+}
+
+/**
+ * A rate as the form writes it: decimal comma, no grouping, up to six
+ * decimals.
+ */
+function formatRate(rate: number): string {
+    return new Intl.NumberFormat("es-CL", {
+        maximumFractionDigits: 6,
+        useGrouping: false,
+    }).format(rate);
 }
 
 /**

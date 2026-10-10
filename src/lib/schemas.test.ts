@@ -333,9 +333,11 @@ describe("transactionSchema", () => {
         name: " Líder ",
         day: "29/09/2026",
         accountId: "rut",
+        accountCurrency: "CLP",
         currency: "CLP",
         baseCurrency: "CLP",
         exchangeRate: "",
+        charged: "",
         direction: "OUT",
         split: false,
         items: [{ id: "", name: "", typeId: "super", quantity: "1", amount: "25.990", shares: [] }],
@@ -346,6 +348,7 @@ describe("transactionSchema", () => {
             name: "Líder",
             day: "2026-09-29",
             accountId: "rut",
+            accountRate: null,
             items: [
                 {
                     id: undefined,
@@ -439,6 +442,7 @@ describe("transactionSchema", () => {
     it("asks for a rate only when the account is not in the base currency", () => {
         const dollars = {
             ...simple,
+            accountCurrency: "USD",
             currency: "USD",
             items: [{ ...simple.items[0], amount: "12,50" }],
         };
@@ -456,6 +460,74 @@ describe("transactionSchema", () => {
         expect(
             transactionSchema.parse({ ...simple, exchangeRate: "999" }).items[0].exchangeRate,
         ).toBe(1);
+    });
+
+    it("converts to an account in the base currency by what was charged, with no rate to ask", () => {
+        // USD 20 charged to the Cuenta RUT as $19.000: the peso rate is that one.
+        const parsed = transactionSchema.parse({
+            ...simple,
+            currency: "USD",
+            exchangeRate: "999",
+            charged: "19.000",
+            items: [{ ...simple.items[0], amount: "20" }],
+        });
+
+        expect(parsed.accountRate).toBe(950);
+        expect(parsed.items[0]).toMatchObject({ currency: "USD", amount: -20, exchangeRate: 950 });
+    });
+
+    it("converts what a breakdown adds up to, not its first line", () => {
+        const parsed = transactionSchema.parse({
+            ...simple,
+            currency: "USD",
+            charged: "19.000",
+            split: true,
+            items: [
+                { ...simple.items[0], name: "Libro", amount: "15" },
+                { ...simple.items[0], name: "Envío", amount: "5" },
+            ],
+        });
+
+        expect(parsed.accountRate).toBe(950);
+        expect(parsed.items.map((item) => item.exchangeRate)).toEqual([950, 950]);
+    });
+
+    it("asks for the rate to the base currency apart when neither side is in it", () => {
+        // EUR 10 on a dollar account, charged as USD 10,80.
+        const euros = {
+            ...simple,
+            accountCurrency: "USD",
+            currency: "EUR",
+            charged: "10,80",
+            items: [{ ...simple.items[0], amount: "10" }],
+        };
+
+        expect(transactionSchema.safeParse(euros).error?.issues[0].path).toEqual(["exchangeRate"]);
+        const parsed = transactionSchema.parse({ ...euros, exchangeRate: "1020" });
+        expect(parsed.accountRate).toBeCloseTo(1.08);
+        expect(parsed.items[0].exchangeRate).toBe(1020);
+    });
+
+    it("needs no rate to the base currency for a transaction in it on a foreign account", () => {
+        const parsed = transactionSchema.parse({
+            ...simple,
+            accountCurrency: "USD",
+            charged: "20",
+            items: [{ ...simple.items[0], amount: "19.000" }],
+        });
+
+        expect(parsed.accountRate).toBeCloseTo(20 / 19000);
+        expect(parsed.items[0].exchangeRate).toBe(1);
+    });
+
+    it("asks how much reached the account, on its own field", () => {
+        const result = transactionSchema.safeParse({
+            ...simple,
+            currency: "USD",
+            items: [{ ...simple.items[0], amount: "20" }],
+        });
+
+        expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(["charged"]);
     });
 
     it("reads the day as DD/MM/AAAA, reporting a day that does not exist on the field", () => {

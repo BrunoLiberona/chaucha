@@ -141,6 +141,7 @@ const farmacia: TransactionWithItems = {
     id: "farmacia",
     userId: "user-1",
     accountId: "rut",
+    accountRate: null,
     name: "Farmacia",
     timestamp: "2026-10-05T15:00:00.000Z",
     statementId: null,

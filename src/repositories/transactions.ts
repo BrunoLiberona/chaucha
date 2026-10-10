@@ -37,9 +37,13 @@ export interface OriginInput {
  * Everything about a manual transaction the user decides. The origin is not
  * here: a transaction created by hand is manual, and the other origins are
  * set by the flows that create them (RF5, RF7, RF9, RF10).
+ *
+ * `accountRate` converts the items' currency to the account's, and is left
+ * out or null when they are the same (decision 55).
  */
 export interface TransactionInput {
     accountId: string | null;
+    accountRate?: number | null;
     name: string;
     timestamp: string;
     items: ItemInput[];
@@ -102,6 +106,7 @@ export async function createTransaction(
             id: newId(),
             userId,
             accountId: input.accountId,
+            accountRate: input.accountRate ?? null,
             name: input.name.trim(),
             timestamp: input.timestamp,
             statementId: null,
@@ -229,6 +234,7 @@ export async function checkInput(
     }
 
     await checkAccount(userId, input.accountId, previous);
+    await checkAccountRate(input, user.baseCurrency);
     await checkTypes(userId, input.items, previous);
 }
 
@@ -251,6 +257,38 @@ async function checkAccount(
     if (account?.userId !== userId) throw new Error("La cuenta no existe");
     if (account.deletedAt && accountId !== previous?.accountId) {
         throw new Error("La cuenta está eliminada");
+    }
+}
+
+/**
+ * The conversion to the account's currency (decision 55): none when the items
+ * are in it, and above zero when they are not. On an account in the base
+ * currency it is the same conversion as the items' rate, so the balance and
+ * the budget cannot disagree. A transaction left without account by a purge
+ * keeps whatever it had.
+ */
+async function checkAccountRate(input: TransactionInput, baseCurrency: string): Promise<void> {
+    const accountRate = input.accountRate ?? null;
+    if (accountRate !== null && (!Number.isFinite(accountRate) || accountRate <= 0)) {
+        throw new Error("Lo cargado a la cuenta tiene que ser mayor que cero");
+    }
+
+    const account = input.accountId === null ? undefined : await db.accounts.get(input.accountId);
+    if (!account) return;
+    if (input.items[0].currency === account.currency) {
+        if (accountRate !== null) {
+            throw new Error("En la moneda de la cuenta no hay nada que convertir");
+        }
+        return;
+    }
+    if (accountRate === null) {
+        throw new Error(`Indica cuánto se cargó a la cuenta en ${account.currency}`);
+    }
+    if (
+        account.currency === baseCurrency &&
+        input.items.some((item) => item.exchangeRate !== accountRate)
+    ) {
+        throw new Error(`La cuenta está en ${baseCurrency}: el tipo de cambio es el de lo cargado`);
     }
 }
 
@@ -328,6 +366,7 @@ export async function updateTransaction(
         const updated: Transaction = {
             ...current,
             accountId: input.accountId,
+            accountRate: input.accountRate ?? null,
             name: input.name.trim(),
             timestamp: input.timestamp,
             updatedAt: timestamp,

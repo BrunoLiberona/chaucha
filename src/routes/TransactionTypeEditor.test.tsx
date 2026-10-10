@@ -282,6 +282,19 @@ describe("budget", () => {
         expect(actions.setConstantBudget).toHaveBeenCalledWith("cafe", 35000);
     });
 
+    it("is set only in the base currency, with no currency to choose (RF11)", async () => {
+        useSession.setState({ user: { ...user, baseCurrency: "USD" } });
+        const events = userEvent.setup();
+        renderAt("/categorias/cafe");
+
+        expect(screen.getByText(/^En USD\./)).toBeInTheDocument();
+        expect(screen.queryByRole("combobox", { name: /Moneda/ })).not.toBeInTheDocument();
+        await events.type(screen.getByLabelText(/Nuevo presupuesto constante/), "12,50");
+        await events.click(screen.getByRole("button", { name: "Guardar" }));
+
+        expect(actions.setConstantBudget).toHaveBeenCalledWith("cafe", 12.5);
+    });
+
     it("refuses an empty constant instead of storing a zero", async () => {
         const events = userEvent.setup();
         renderAt("/categorias/cafe");

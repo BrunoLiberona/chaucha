@@ -17,6 +17,8 @@ import { useSession } from "./session";
 interface RecurringState {
     /** `loading` while the lists are being read from the local replica. */
     status: "idle" | "loading" | "ready";
+    /** Whose lists these are: a load for someone else empties them first. */
+    userId: string | null;
     /** Live recurrences only, by name. */
     recurring: RecurringTransaction[];
     /** Live occurrences by date, the paid and skipped ones of deleted recurrences included. */
@@ -36,7 +38,7 @@ interface RecurringState {
     pay: (occurrenceId: string, input: TransactionInput) => Promise<TransactionWithItems>;
 }
 
-export const useRecurring = create<RecurringState>((set) => {
+export const useRecurring = create<RecurringState>((set, get) => {
     /**
      * The owner of every recurrence read or written: the device's user.
      */
@@ -63,14 +65,20 @@ export const useRecurring = create<RecurringState>((set) => {
 
     return {
         status: "idle",
+        userId: null,
         recurring: [],
         occurrences: [],
         splits: [],
 
         async load() {
-            // Emptied first: after signing out and in, the previous user's list
-            // must not flash on screen while the new one loads.
-            set({ status: "loading", recurring: [], occurrences: [], splits: [] });
+            // Emptied only for another user: after signing out and in, the
+            // previous user's list must not flash on screen. For the same user
+            // it reloads in place, since unmounting the screen would reset a
+            // form being typed into.
+            const userId = currentUserId();
+            if (get().userId !== userId) {
+                set({ status: "loading", userId, recurring: [], occurrences: [], splits: [] });
+            }
             await repository.ensureOccurrences(currentUserId());
             await refresh();
         },

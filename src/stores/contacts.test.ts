@@ -32,6 +32,15 @@ describe("load", () => {
         await loading;
         expect(useContacts.getState().contacts).toEqual([]);
     });
+
+    it("keeps the list on screen when reloading for the same user, so an open form is not reset", async () => {
+        const ana = await useContacts.getState().create({ name: "Ana" });
+        await useContacts.getState().load();
+
+        const reloading = useContacts.getState().load();
+        expect(useContacts.getState()).toMatchObject({ status: "ready", contacts: [ana] });
+        await reloading;
+    });
 });
 
 describe("actions", () => {

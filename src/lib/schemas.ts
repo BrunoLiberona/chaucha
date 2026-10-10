@@ -175,11 +175,16 @@ export type TransactionTypeValues = z.output<typeof transactionTypeSchema>;
  * transaction with a quantity of 1, so the breakdown never shows (RF4).
  *
  * Amounts are typed as positive numbers and `direction` gives them their
- * sign (decision 30). `currency` and `baseCurrency` are not typed: the
- * form sets them from the account and the user, and a rate is asked only when
- * they differ. `accountId` is "" only for a transaction whose account was
- * purged, and comes out as null. `day` is typed as DD/MM/AAAA and comes out
- * as `YYYY-MM-DD`.
+ * sign (decision 30). `currency` starts as the account's and may be another
+ * one (RF11); `accountCurrency` and `baseCurrency` are not typed, the form
+ * sets them from the account and the user. In another currency than the
+ * account's, `charged` is what reached the account, in its currency, and the
+ * conversion comes out as `accountRate` (decision 55). The rate to the base
+ * currency is asked only when the transaction is not in it and cannot be
+ * derived from what was charged, like a transfer's (decision 36).
+ * `accountId` is "" only for a transaction whose account was purged, and
+ * comes out as null, as does `accountCurrency`. `day` is typed as DD/MM/AAAA
+ * and comes out as `YYYY-MM-DD`.
  *
  * Each line may be shared with people of the circle (RF4, RF9), each part a
  * fixed amount or a percentage of the line, which comes out as an amount
@@ -195,9 +200,11 @@ export const transactionSchema = z
             .max(80, "Máximo 80 caracteres"),
         day: z.string(),
         accountId: z.string(),
+        accountCurrency: z.string(),
         currency: z.string(),
         baseCurrency: z.string(),
         exchangeRate: z.string(),
+        charged: z.string(),
         direction: z.enum(["OUT", "IN"]),
         split: z.boolean(),
         items: z
@@ -227,9 +234,20 @@ export const transactionSchema = z
             ctx.addIssue({ code: "custom", path: ["day"], message: parsedDay.error });
         }
 
-        // The rate, only for a currency other than the base one.
+        // What reached the account, only in a currency other than its own.
+        const converts =
+            values.accountCurrency !== "" && values.currency !== values.accountCurrency;
+        const charged = converts
+            ? positiveAmount(values.charged, values.accountCurrency, (message) => {
+                  ctx.addIssue({ code: "custom", path: ["charged"], message });
+              })
+            : 0;
+
+        // The rate to the base currency: 1 in it, what was charged on an
+        // account in it, and typed otherwise.
+        const derived = converts && values.accountCurrency === values.baseCurrency;
         let exchangeRate = 1;
-        if (values.currency !== values.baseCurrency) {
+        if (values.currency !== values.baseCurrency && !derived) {
             const parsed = parseRate(values.exchangeRate);
             if ("error" in parsed) {
                 ctx.addIssue({ code: "custom", path: ["exchangeRate"], message: parsed.error });
@@ -318,11 +336,18 @@ export const transactionSchema = z
             };
         });
 
+        // The conversion to the account, over what the lines add up to.
+        const total = items.reduce((sum, item) => sum + Math.abs(item.amount), 0);
+        const accountRate = converts && total > 0 && charged > 0 ? charged / total : null;
+
         return {
             name: values.name,
             day: "value" in parsedDay ? parsedDay.value : "",
             accountId: values.accountId === "" ? null : values.accountId,
-            items,
+            accountRate,
+            items: derived
+                ? items.map((item) => ({ ...item, exchangeRate: accountRate ?? 1 }))
+                : items,
         };
     });
 

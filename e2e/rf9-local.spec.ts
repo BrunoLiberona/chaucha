@@ -65,15 +65,6 @@ async function owe(page: Page, name: string, amount: string, due: string): Promi
 }
 
 /**
- * Opens what a link points to by its address. Arriving through the link
- * itself reloads the stores under the form a moment later, which can reset
- * what was just typed into it (every editor loads its stores on mount).
- */
-async function open(page: Page, link: Locator): Promise<void> {
-    await page.goto((await link.getAttribute("href")) ?? "");
-}
-
-/**
  * The month's summary on the dashboard.
  */
 function summary(page: Page): Locator {
@@ -109,7 +100,10 @@ test("commits what is owed, pays it in parts, and keeps what was adjudicated out
 
     // A first payment of 5.000: spent now, and 15.000 left committed.
     await page.getByRole("link", { name: /Dentista/ }).click();
-    await open(page, page.getByRole("link", { name: "Registrar pago" }));
+    await page.getByRole("link", { name: "Registrar pago" }).click();
+    // The debt page has an amount field too, and the address changes before
+    // the editor shows: wait for its heading before typing.
+    await expect(page.getByRole("heading", { name: /^(Pagar|Cobrar) deuda$/ })).toBeVisible();
     await expect(page.getByLabel("Monto (CLP)")).toHaveValue("20.000");
     await page.getByLabel("Monto (CLP)").fill("5000");
     await page.getByRole("button", { name: "Registrar pago" }).click();
@@ -141,7 +135,10 @@ test("commits what is owed, pays it in parts, and keeps what was adjudicated out
     await page.getByRole("link", { name: "$10.000 adjudicado a otros" }).click();
     await page.getByRole("link", { name: /Farmacia/ }).click();
     await expect(page.getByText(/Adjudicada desde/)).toContainText("octubre de 2026");
-    await open(page, page.getByRole("link", { name: "Registrar cobro" }));
+    await page.getByRole("link", { name: "Registrar cobro" }).click();
+    // The debt page has an amount field too, and the address changes before
+    // the editor shows: wait for its heading before typing.
+    await expect(page.getByRole("heading", { name: /^(Pagar|Cobrar) deuda$/ })).toBeVisible();
     await page.getByRole("button", { name: "Registrar cobro" }).click();
     await expect(page.getByText(/^Pagada · saldada el/)).toBeVisible();
     await page.goto("/dashboard");
@@ -165,7 +162,10 @@ test("turns an overpayment into its inverse, and purges a person only once settl
 
     // A lunch of 10.000 paid with 12.000: 2.000 overpaid, turned into what Ana owes.
     await owe(page, "Almuerzo", "10000", "15/10/2026");
-    await open(page, page.getByRole("link", { name: "Registrar pago" }));
+    await page.getByRole("link", { name: "Registrar pago" }).click();
+    // The debt page has an amount field too, and the address changes before
+    // the editor shows: wait for its heading before typing.
+    await expect(page.getByRole("heading", { name: /^(Pagar|Cobrar) deuda$/ })).toBeVisible();
     await page.getByLabel("Monto (CLP)").fill("12000");
     await page.getByRole("button", { name: "Registrar pago" }).click();
     await expect(page.getByText(/Está pagada en exceso por/)).toContainText("$2.000");

@@ -146,6 +146,21 @@ class AppDatabase extends Dexie {
                         transfer.scheduledOccurrenceId = null;
                     });
             });
+
+        // RF11. A transaction may be in a currency other than its account's,
+        // and `accountRate` converts it to the account's for the balance.
+        // Until now every transaction was in its account's currency, which
+        // the upgrade writes down as null so the field is always there.
+        this.version(11)
+            .stores({})
+            .upgrade(async (transaction) => {
+                await transaction
+                    .table<Transaction>("transactions")
+                    .toCollection()
+                    .modify((row) => {
+                        row.accountRate = null;
+                    });
+            });
     }
 }
 

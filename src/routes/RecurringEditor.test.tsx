@@ -198,6 +198,7 @@ beforeEach(() => {
         accountId: "dollars",
         name: "Amazon",
         timestamp: "2026-10-01T15:00:00.000Z",
+        accountRate: null,
         statementId: null,
         paidDebtId: null,
         scheduledOccurrenceId: null,

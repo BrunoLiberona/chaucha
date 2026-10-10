@@ -13,6 +13,8 @@ import { useSession } from "./session";
 interface ContactsState {
     /** `loading` while the list is being read from the local replica. */
     status: "idle" | "loading" | "ready";
+    /** Whose lists these are: a load for someone else empties them first. */
+    userId: string | null;
     /** Deleted people included; the screens filter on `deletedAt`. */
     contacts: Contact[];
 
@@ -27,7 +29,7 @@ interface ContactsState {
     purge: (id: string) => Promise<void>;
 }
 
-export const useContacts = create<ContactsState>((set) => {
+export const useContacts = create<ContactsState>((set, get) => {
     /**
      * The owner of every person read or written: the device's user.
      */
@@ -47,12 +49,18 @@ export const useContacts = create<ContactsState>((set) => {
 
     return {
         status: "idle",
+        userId: null,
         contacts: [],
 
         async load() {
-            // Emptied first: after signing out and in, the previous user's list
-            // must not flash on screen while the new one loads.
-            set({ status: "loading", contacts: [] });
+            // Emptied only for another user: after signing out and in, the
+            // previous user's list must not flash on screen. For the same user
+            // it reloads in place, since unmounting the screen would reset a
+            // form being typed into.
+            const userId = currentUserId();
+            if (get().userId !== userId) {
+                set({ status: "loading", userId, contacts: [] });
+            }
             await refresh();
         },
 

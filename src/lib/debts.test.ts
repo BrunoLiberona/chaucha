@@ -172,6 +172,7 @@ describe("originMonths", () => {
             id: "farmacia",
             userId: "user-1",
             accountId: "rut",
+            accountRate: null,
             name: "Farmacia",
             timestamp: "2026-10-01T02:00:00.000Z",
             statementId: null,

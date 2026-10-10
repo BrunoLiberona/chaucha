@@ -91,6 +91,7 @@ function aTransaction(
         id,
         userId: "user-1",
         accountId: "rut",
+        accountRate: null,
         name: id,
         timestamp,
         statementId: null,

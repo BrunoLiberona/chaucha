@@ -63,6 +63,15 @@ describe("load", () => {
 
         expect(useTransactionTypes.getState().types.every((t) => t.userId === user.id)).toBe(true);
     });
+
+    it("keeps the list on screen when reloading for the same user, so an open form is not reset", async () => {
+        await useTransactionTypes.getState().load();
+
+        const reloading = useTransactionTypes.getState().load();
+        expect(useTransactionTypes.getState().status).toBe("ready");
+        expect(useTransactionTypes.getState().types).toHaveLength(34);
+        await reloading;
+    });
 });
 
 describe("writes", () => {

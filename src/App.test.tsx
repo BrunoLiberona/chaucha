@@ -24,6 +24,9 @@ vi.mock("./services/auth", () => ({
 }));
 
 const initialState = useSession.getState();
+const initialTransactions = useTransactions.getState();
+const initialTypes = useTransactionTypes.getState();
+const initialRecurring = useRecurring.getState();
 
 const user: User = {
     id: "user-1",
@@ -42,6 +45,12 @@ beforeEach(() => {
     // `bootstrap` runs on mount; it has its own tests, and leaving the real one
     // here would race every assertion.
     useSession.setState({ bootstrap: vi.fn(), handleAuthChange: vi.fn() });
+
+    // Stores that never loaded, so the dashboard's first load goes through
+    // `loading` and the wait below sees it end.
+    useTransactions.setState(initialTransactions, true);
+    useTransactionTypes.setState(initialTypes, true);
+    useRecurring.setState(initialRecurring, true);
 });
 
 afterEach(async () => {

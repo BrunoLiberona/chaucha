@@ -84,6 +84,17 @@ describe("load", () => {
         expect(useRecurring.getState().occurrences).toEqual([]);
         await loading;
     });
+
+    it("keeps the lists on screen when reloading for the same user, so an open form is not reset", async () => {
+        const recurring = await useRecurring.getState().create(rent);
+        await useRecurring.getState().load();
+
+        const reloading = useRecurring.getState().load();
+        expect(useRecurring.getState().status).toBe("ready");
+        expect(useRecurring.getState().recurring.map((r) => r.id)).toEqual([recurring.id]);
+        expect(useRecurring.getState().occurrences).not.toEqual([]);
+        await reloading;
+    });
 });
 
 describe("actions", () => {
