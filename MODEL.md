@@ -74,6 +74,9 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 52 | Un ahorro tiene cuenta de origen y termina como una recurrencia | `SavingSchedule.sourceAccountId` es de dónde sale la plata, cambiable al ejecutar; eliminar o purgar cualquiera de las dos cuentas lo pausa. Lleva `totalRepetitions` junto a `endDate`, con la semántica de RF7, y `referenceRate` para proyectar un monto fijo en otra moneda (decisión 44) |
 | 53 | La instancia de un ahorro calculado guarda 0 hasta ejecutarse | Su monto lo resuelven las cifras de su mes cada vez que se mira, y queda fijo al ejecutarla con lo que llegó a destino. Un monto puesto a mano la vuelve fija; editarla con 0 solo mueve su fecha. El mínimo se respeta aunque no sobre nada, y sin mínimo el resultado nunca baja de cero |
 | 54 | La moneda de una cuenta queda fija desde que algo se registra en ella | Sus transacciones, sus recurrencias y los ahorros que recibe guardan montos en esa moneda, y cambiarla los convertiría en montos de otra sin tocar una cifra. Mientras no tenga nada, se puede cambiar. Las transacciones eliminadas y las recurrencias o ahorros eliminados no la fijan |
+| 55 | Una transacción en otra moneda que su cuenta dice cuánto llegó a la cuenta | `Transaction.accountRate` es cuántas unidades de la moneda de la cuenta vale 1 de la de sus ítems, y es null cuando son la misma. El saldo suma `amount × accountRate`. La interfaz pide lo cargado a la cuenta y deriva la tasa. Como en un traspaso (decisión 36), en una cuenta en moneda base esa misma tasa es la de los ítems y no se pide aparte; solo se pide cuando ni la transacción ni la cuenta están en moneda base. Va en la transacción y no en cada ítem porque todos comparten moneda, y no como monto porque la transacción no guarda montos (decisión 2) |
+| 56 | El pago de una deuda va en la moneda de la deuda, desde cualquier cuenta | Sus ítems están en la moneda de la deuda y `paidAmount` los suma sin convertir; si la cuenta está en otra moneda, el pago dice lo cargado como cualquier transacción (decisión 55). Convertir un pago en pesos a la tasa congelada de una deuda en dólares saldaría más o menos de lo que realmente se pagó cuando el dólar se movió |
+| 57 | La tasa que se sugiere es la última ingresada en una transacción | Es la misma que proyecta las instancias pendientes (decisión 16), así que lo que se sugiere y lo que se proyecta no se separan. Las tasas de las deudas no cuentan: crear una deuda no reproyecta las instancias. Se precarga al registrar una transacción, una deuda o un traspaso entre dos monedas extranjeras, y al editar se conserva la guardada |
 
 ---
 
@@ -227,7 +230,7 @@ Los campos nullable aplican según `type`:
 
 **La facturación es solo de la tarjeta** (decisión 22). Una línea de crédito cobra intereses y se repone a medida que se paga, pero no emite un estado de cuenta con fecha de pago como una tarjeta. Por eso tiene cupo y no tiene días de facturación ni cuenta de pago.
 
-El saldo actual es derivado: `initialBalance` más las transacciones de la cuenta. En crédito, el cupo disponible es `creditLimit + saldo`.
+El saldo actual es derivado: `initialBalance` más las transacciones de la cuenta, cada una por lo que llegó a la cuenta (decisión 55). En crédito, el cupo disponible es `creditLimit + saldo`.
 
 `currency` se puede cambiar solo mientras nada esté registrado en ella (decisión 54): ni transacciones, ni recurrencias, ni ahorros que la tengan de destino.
 
@@ -256,6 +259,7 @@ Una facturación de tarjeta. Las transacciones del período la referencian vía 
 Transaction
   userId: User [FK]
   accountId: Account? [FK]
+  accountRate: Number?     // a la moneda de la cuenta, si los ítems van en otra (decisión 55)
   name: String
   timestamp: Date
   statementId: CreditStatement? [FK]
@@ -280,6 +284,8 @@ Eliminar una transacción no es un borrado lógico como el de la decisión 6: no
 | Pata de un traspaso | `transferId` |
 
 Restricción: como máximo uno de los tres puede estar definido.
+
+**Moneda de la cuenta** (RF11). La moneda de la transacción es la de sus ítems, que empieza siendo la de la cuenta y puede ser otra: una compra en dólares cargada a una cuenta en pesos. Entonces `accountRate` dice cuántos pesos valió cada dólar en la cuenta, y el saldo suma el monto convertido (decisión 55). Es null exactamente cuando los ítems van en la moneda de la cuenta, y en una cuenta en moneda base coincide con el `exchangeRate` de los ítems. En Postgres lo verifica un trigger diferido al commit, como el desglose; una transacción que quedó sin cuenta por un purgado conserva lo que tenía.
 
 `statementId` **no** es un origen: indica a qué facturación pertenece la transacción y es ortogonal a los otros tres (una compra con tarjeta originada en una recurrencia tiene ambos).
 
@@ -345,7 +351,7 @@ Debt
 
 `typeId` es lo que permite que una deuda afecte un presupuesto: sin categoría no se puede imputar a ninguno. Cuando la deuda nace de adjudicar un ítem, se hereda del ítem y queda editable.
 
-**`paidAmount` es derivado, no editable** (decisión 17). Se recalcula como la suma de las transacciones con `paidDebtId` apuntando a esta deuda, expresadas en la moneda de la deuda; un pago registrado en otra moneda se convierte con el tipo de cambio de esa transacción. Es el mismo principio de la decisión 2 —el monto vive en los hechos que lo componen, no en un campo aparte— y aquí además es lo que hace la sincronización segura: dos pagos registrados sin conexión en dispositivos distintos son dos filas que se suman, mientras que dos ediciones de un contador se pisan y una se pierde.
+**`paidAmount` es derivado, no editable** (decisión 17). Se recalcula como la suma de las transacciones con `paidDebtId` apuntando a esta deuda, que van en la moneda de la deuda aunque salgan de una cuenta en otra (decisión 56). Es el mismo principio de la decisión 2 —el monto vive en los hechos que lo componen, no en un campo aparte— y aquí además es lo que hace la sincronización segura: dos pagos registrados sin conexión en dispositivos distintos son dos filas que se suman, mientras que dos ediciones de un contador se pisan y una se pierde.
 
 **Moneda.** `Debt` recibe el mismo tratamiento que `TransactionItem` (RF11): `amount` y `paidAmount` quedan en la moneda en que se acordó la deuda, y las columnas generadas los expresan en `User.baseCurrency` con un tipo de cambio congelado al crearla.
 
@@ -392,7 +398,7 @@ Las transacciones de pago ya registradas **no se tocan** en ninguno de estos cas
 
 **Lo que nace de un ítem.** Al adjudicar parte de un ítem (RF4) o al pagar una instancia con reparto (RF7) se crea una deuda a favor por persona, con el tipo, la moneda y la tasa del ítem, y el nombre del ítem. Sigue siendo del usuario y en esa moneda aunque se edite, y las deudas de un ítem no suman más que el ítem. Si el ítem cambia de tipo, sus deudas lo siguen, salvo la que el usuario ya movió a otro. Quitar el ítem o eliminar su transacción elimina sus deudas; sus cobros se conservan.
 
-**Pagos.** Un pago es una transacción con `paidDebtId`: sale de la cuenta en una deuda en contra y entra en una a favor, va en la moneda de la deuda hasta RF11, y no se reparte con nadie. Una deuda sin persona no se paga hasta que se le asigne una. En Postgres, un trigger deriva `paidAmount` y el estado en cada escritura de la deuda, y otro diferido al commit los recalcula cuando cambia un pago o uno de sus ítems, así que lo que mande el cliente en `paidAmount` no cuenta.
+**Pagos.** Un pago es una transacción con `paidDebtId`: sale de la cuenta en una deuda en contra y entra en una a favor, va en la moneda de la deuda desde cualquier cuenta, diciendo lo cargado si la cuenta está en otra (decisión 56), y no se reparte con nadie. Una deuda sin persona no se paga hasta que se le asigne una. En Postgres, un trigger deriva `paidAmount` y el estado en cada escritura de la deuda, y otro diferido al commit los recalcula cuando cambia un pago o uno de sus ítems, así que lo que mande el cliente en `paidAmount` no cuenta.
 
 Hasta RF12 ninguna deuda es compartida: `createdByUserId` es siempre el dueño, `sharedId` es null y `approvalStatus` vale `AUTO`.
 
@@ -442,7 +448,7 @@ El próximo vencimiento y el conteo de repeticiones se derivan de `startDate` + 
 
 Cada fecha se cuenta desde `startDate`, nunca desde la anterior: una mensual del 31 cae el último día de los meses cortos y vuelve al 31 en los largos, y una anual del 29 de febrero cae el 28 en los años comunes. Termina en `endDate` o tras `totalRepetitions`, nunca con las dos (restricción); sin ninguna, no termina.
 
-`amount` va en positivo y en `currency`, que es la de la cuenta: la naturaleza del tipo pone el signo al pagar, y solo se repiten gastos e ingresos (decisión 43). Como en un ítem, el tipo es siempre una hoja, y cuando una hoja recibe su primera subcategoría la recurrencia pasa a ella (decisión 31).
+`amount` va en positivo y en `currency`, que es la de la cuenta. Una recurrencia en otra moneda que su cuenta quedó fuera de RF11, aunque la transacción que paga una instancia sí puede ir en otra (decisión 55). La naturaleza del tipo pone el signo al pagar, y solo se repiten gastos e ingresos (decisión 43). Como en un ítem, el tipo es siempre una hoja, y cuando una hoja recibe su primera subcategoría la recurrencia pasa a ella (decisión 31).
 
 `status` lo cambia el usuario entre `ACTIVE` y `PAUSED`; `FINISHED` lo pone la generación cuando el calendario se acabó y no queda nada pendiente, y lo quita si algo vuelve a quedar pendiente. Eliminar la cuenta, aunque sea lógicamente, la pausa: para reanudarla hace falta una cuenta activa (RF2). Pausar y reanudar siguen la decisión 41.
 
