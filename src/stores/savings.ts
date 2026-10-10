@@ -17,6 +17,8 @@ import { useSession } from "./session";
 interface SavingsState {
     /** `loading` while the lists are being read from the local replica. */
     status: "idle" | "loading" | "ready";
+    /** Whose lists these are: a load for someone else empties them first. */
+    userId: string | null;
     /** Live savings only, by name. */
     savings: SavingSchedule[];
     /** Live occurrences by date, executed ones of deleted savings included. */
@@ -34,7 +36,7 @@ interface SavingsState {
     execute: (occurrenceId: string, input: TransferInput) => Promise<Transfer>;
 }
 
-export const useSavings = create<SavingsState>((set) => {
+export const useSavings = create<SavingsState>((set, get) => {
     /**
      * The owner of every saving read or written: the device's user.
      */
@@ -59,13 +61,19 @@ export const useSavings = create<SavingsState>((set) => {
 
     return {
         status: "idle",
+        userId: null,
         savings: [],
         occurrences: [],
 
         async load() {
-            // Emptied first: after signing out and in, the previous user's list
-            // must not flash on screen while the new one loads.
-            set({ status: "loading", savings: [], occurrences: [] });
+            // Emptied only for another user: after signing out and in, the
+            // previous user's list must not flash on screen. For the same user
+            // it reloads in place, since unmounting the screen would reset a
+            // form being typed into.
+            const userId = currentUserId();
+            if (get().userId !== userId) {
+                set({ status: "loading", userId, savings: [], occurrences: [] });
+            }
             await repository.ensureSavingOccurrences(currentUserId());
             await refresh();
         },

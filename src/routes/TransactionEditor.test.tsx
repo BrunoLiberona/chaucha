@@ -1,9 +1,10 @@
 import type { JSX } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import TransactionEditor from "./TransactionEditor";
+import { db } from "../lib/db";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useContacts } from "../stores/contacts";
@@ -808,5 +809,27 @@ describe("paying a debt", () => {
 
         expect(screen.getByText(/Esa deuda ya no está pendiente/)).toBeInTheDocument();
         expect(screen.queryByLabelText("Monto (CLP)")).not.toBeInTheDocument();
+    });
+});
+
+describe("arriving by a link", () => {
+    it("keeps what was typed while the stores reload under the form", async () => {
+        // The accounts were read before, as when coming from another screen,
+        // and the editor reloads them for real on mount.
+        await db.users.put(user);
+        await db.accounts.bulkPut([rut, dollars, closed]);
+        let reload: Promise<void> | undefined;
+        useAccounts.setState({
+            userId: "user-1",
+            load: () => (reload = initialAccounts.load()),
+        });
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        // Typed right away, before the reload ends.
+        await events.type(screen.getByLabelText("Nombre"), "Líder");
+        await act(() => reload);
+
+        expect(screen.getByLabelText("Nombre")).toHaveValue("Líder");
     });
 });

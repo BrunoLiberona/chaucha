@@ -54,6 +54,15 @@ describe("load", () => {
 
         expect(useAccounts.getState().accounts).toEqual([]);
     });
+
+    it("keeps the list on screen when reloading for the same user, so an open form is not reset", async () => {
+        const stored = await createAccount(user.id, debit);
+        await useAccounts.getState().load();
+
+        const reloading = useAccounts.getState().load();
+        expect(useAccounts.getState()).toMatchObject({ status: "ready", accounts: [stored] });
+        await reloading;
+    });
 });
 
 describe("writes", () => {

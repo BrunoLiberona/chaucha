@@ -16,6 +16,8 @@ import { useSession } from "./session";
 interface DebtsState {
     /** `loading` while the list is being read from the local replica. */
     status: "idle" | "loading" | "ready";
+    /** Whose lists these are: a load for someone else empties them first. */
+    userId: string | null;
     /** Deleted ones included, since payments still point to them; screens filter on `deletedAt`. */
     debts: Debt[];
 
@@ -28,7 +30,7 @@ interface DebtsState {
     pay: (id: string, input: TransactionInput) => Promise<TransactionWithItems>;
 }
 
-export const useDebts = create<DebtsState>((set) => {
+export const useDebts = create<DebtsState>((set, get) => {
     /**
      * The owner of every debt read or written: the device's user.
      */
@@ -48,12 +50,18 @@ export const useDebts = create<DebtsState>((set) => {
 
     return {
         status: "idle",
+        userId: null,
         debts: [],
 
         async load() {
-            // Emptied first: after signing out and in, the previous user's list
-            // must not flash on screen while the new one loads.
-            set({ status: "loading", debts: [] });
+            // Emptied only for another user: after signing out and in, the
+            // previous user's list must not flash on screen. For the same user
+            // it reloads in place, since unmounting the screen would reset a
+            // form being typed into.
+            const userId = currentUserId();
+            if (get().userId !== userId) {
+                set({ status: "loading", userId, debts: [] });
+            }
             await refresh();
         },
 

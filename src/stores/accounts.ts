@@ -13,6 +13,8 @@ import { useSession } from "./session";
 interface AccountsState {
     /** `loading` while the list is being read from the local replica. */
     status: "idle" | "loading" | "ready";
+    /** Whose lists these are: a load for someone else empties them first. */
+    userId: string | null;
     /** Deleted accounts included; the screens filter on `deletedAt`. */
     accounts: Account[];
 
@@ -24,7 +26,7 @@ interface AccountsState {
     purge: (id: string) => Promise<void>;
 }
 
-export const useAccounts = create<AccountsState>((set) => {
+export const useAccounts = create<AccountsState>((set, get) => {
     /**
      * The owner of every account read or written: the device's user.
      */
@@ -44,12 +46,18 @@ export const useAccounts = create<AccountsState>((set) => {
 
     return {
         status: "idle",
+        userId: null,
         accounts: [],
 
         async load() {
-            // Emptied first: after signing out and in, the previous user's list
-            // must not flash on screen while the new one loads.
-            set({ status: "loading", accounts: [] });
+            // Emptied only for another user: after signing out and in, the
+            // previous user's list must not flash on screen. For the same user
+            // it reloads in place, since unmounting the screen would reset a
+            // form being typed into.
+            const userId = currentUserId();
+            if (get().userId !== userId) {
+                set({ status: "loading", userId, accounts: [] });
+            }
             await refresh();
         },
 

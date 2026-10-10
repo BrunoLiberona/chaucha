@@ -17,6 +17,8 @@ import { useSession } from "./session";
 interface TransactionsState {
     /** `loading` while the list is being read from the local replica. */
     status: "idle" | "loading" | "ready";
+    /** Whose lists these are: a load for someone else empties them first. */
+    userId: string | null;
     /** Live transactions only, newest first, transfer legs included. */
     transactions: TransactionWithItems[];
 
@@ -29,7 +31,7 @@ interface TransactionsState {
     removeTransfer: (id: string) => Promise<void>;
 }
 
-export const useTransactions = create<TransactionsState>((set) => {
+export const useTransactions = create<TransactionsState>((set, get) => {
     /**
      * The owner of every transaction read or written: the device's user.
      */
@@ -52,12 +54,18 @@ export const useTransactions = create<TransactionsState>((set) => {
 
     return {
         status: "idle",
+        userId: null,
         transactions: [],
 
         async load() {
-            // Emptied first: after signing out and in, the previous user's list
-            // must not flash on screen while the new one loads.
-            set({ status: "loading", transactions: [] });
+            // Emptied only for another user: after signing out and in, the
+            // previous user's list must not flash on screen. For the same user
+            // it reloads in place, since unmounting the screen would reset a
+            // form being typed into.
+            const userId = currentUserId();
+            if (get().userId !== userId) {
+                set({ status: "loading", userId, transactions: [] });
+            }
             await refresh();
         },
 

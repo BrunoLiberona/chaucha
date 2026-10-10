@@ -16,6 +16,8 @@ import { useSession } from "./session";
 interface TransactionTypesState {
     /** `loading` while the list is being read from the local replica. */
     status: "idle" | "loading" | "ready";
+    /** Whose lists these are: a load for someone else empties them first. */
+    userId: string | null;
     /** Deleted types included; the screens filter on `deletedAt`. */
     types: TransactionType[];
     /** Constant budgets of every type, oldest first within each. */
@@ -38,7 +40,7 @@ interface TransactionTypesState {
     removeBudget: (typeId: string) => Promise<void>;
 }
 
-export const useTransactionTypes = create<TransactionTypesState>((set) => {
+export const useTransactionTypes = create<TransactionTypesState>((set, get) => {
     /**
      * The device's user, owner of every type read or written.
      */
@@ -64,14 +66,20 @@ export const useTransactionTypes = create<TransactionTypesState>((set) => {
 
     return {
         status: "idle",
+        userId: null,
         types: [],
         rules: [],
         monthBudgets: [],
 
         async load() {
-            // Emptied first: after signing out and in, the previous user's list
-            // must not flash on screen while the new one loads.
-            set({ status: "loading", types: [], rules: [], monthBudgets: [] });
+            // Emptied only for another user: after signing out and in, the
+            // previous user's list must not flash on screen. For the same user
+            // it reloads in place, since unmounting the screen would reset a
+            // form being typed into.
+            const userId = currentUser().id;
+            if (get().userId !== userId) {
+                set({ status: "loading", userId, types: [], rules: [], monthBudgets: [] });
+            }
 
             // The defaults are seeded here rather than at sign-up, so users who
             // existed before RF3, or whose replica was just replaced, get them too.
