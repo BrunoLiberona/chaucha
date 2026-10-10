@@ -164,10 +164,15 @@ export interface Budget extends Entity {
  * `transactionOrigin`). `statementId` is not an origin: a card purchase that
  * came from a recurrence has both. `statementId` waits for RF2's statements,
  * and the saving origin of `scheduledOccurrenceId` for RF10.
+ *
+ * `accountRate` is how many units of the account's currency 1 unit of the
+ * items' currency is worth, when they differ (RF11); null when they are the
+ * same. The balance converts with it (decision 55).
  */
 export interface Transaction extends Entity {
     userId: string;
     accountId: string | null;
+    accountRate: number | null;
     name: string;
     timestamp: string;
     statementId: string | null;

@@ -45,12 +45,12 @@ function anAccount(overrides: Partial<Account> = {}): Account {
 }
 
 describe("schema", () => {
-    it("declares version 10 with the indexes the queries need", () => {
+    it("declares version 11 with the indexes the queries need", () => {
         // A failure here means someone edited an existing `.version()` instead
         // of adding a new one. Doing that leaves devices that already ran the
         // old version with a schema nobody upgrades. Every new table or index
         // goes in as an additional version, with its own migration test below.
-        expect(db.verno).toBe(10);
+        expect(db.verno).toBe(11);
         expect(db.users.schema.primKey.keyPath).toBe("id");
         expect(db.users.schema.indexes.map((index) => index.name).sort()).toEqual([
             "uid",
@@ -258,6 +258,7 @@ describe("upgrade from version 5", () => {
             id: "t-1",
             userId: "user-1",
             transferId: null,
+            accountRate: null,
         });
         const legs = await db.transactions.where("transferId").equals("transfer-1").toArray();
         expect(legs.map((leg) => leg.id)).toEqual(["leg-1"]);
@@ -408,6 +409,7 @@ describe("upgrade from version 8", () => {
             id: "t-1",
             userId: "user-1",
             paidDebtId: null,
+            accountRate: null,
         });
         const payments = await db.transactions.where("paidDebtId").equals("debt-1").toArray();
         expect(payments.map((payment) => payment.id)).toEqual(["t-2"]);
@@ -475,6 +477,61 @@ describe("upgrade from version 9", () => {
         });
         const intoA1 = await db.savingSchedules.where("accountId").equals("a-1").toArray();
         expect(intoA1.map((saving) => saving.id)).toEqual(["s-1"]);
+    });
+});
+
+describe("upgrade from version 10", () => {
+    it("marks the transactions of a device that ran RF10 as in their account's currency", async () => {
+        // Rebuild the device as RF10 left it: version 10, with a transaction.
+        db.close();
+        await Dexie.delete("payments-app");
+        const old = new Dexie("payments-app");
+        old.version(1).stores({ users: "id, uid, updatedAt" });
+        old.version(2).stores({ accounts: "id, userId, paymentAccountId, updatedAt" });
+        old.version(3).stores({
+            transactionTypes: "id, userId, parentId, updatedAt",
+            budgetRules: "id, typeId, updatedAt",
+            budgets: "id, typeId, updatedAt",
+        });
+        old.version(4).stores({
+            transactions: "id, userId, accountId, updatedAt",
+            transactionItems: "id, userId, transactionId, typeId, updatedAt",
+        });
+        old.version(5).stores({});
+        old.version(6).stores({
+            transfers: "id, userId, fromAccountId, toAccountId, updatedAt",
+            transactions: "id, userId, accountId, transferId, updatedAt",
+        });
+        old.version(7).stores({
+            recurringTransactions: "id, userId, accountId, typeId, updatedAt",
+            scheduledOccurrences: "id, userId, recurringTransactionId, updatedAt",
+            transactions: "id, userId, accountId, transferId, scheduledOccurrenceId, updatedAt",
+        });
+        old.version(8).stores({
+            contacts: "id, userId, updatedAt",
+            recurringSplits: "id, userId, recurringTransactionId, contactId, updatedAt",
+        });
+        old.version(9).stores({
+            debts: "id, userId, contactId, typeId, originId, originDebtId, updatedAt",
+            transactions:
+                "id, userId, accountId, transferId, scheduledOccurrenceId, paidDebtId, updatedAt",
+        });
+        old.version(10).stores({
+            savingSchedules: "id, userId, accountId, sourceAccountId, updatedAt",
+            scheduledOccurrences: "id, userId, recurringTransactionId, savingScheduleId, updatedAt",
+            transfers: "id, userId, fromAccountId, toAccountId, scheduledOccurrenceId, updatedAt",
+        });
+        await old.table("transactions").add({ id: "t-1", userId: "user-1", accountId: "a-1" });
+        old.close();
+
+        await db.open();
+
+        expect(await db.transactions.get("t-1")).toEqual({
+            id: "t-1",
+            userId: "user-1",
+            accountId: "a-1",
+            accountRate: null,
+        });
     });
 });
 

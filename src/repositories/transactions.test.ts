@@ -11,6 +11,7 @@ import {
 import { createAccount, deleteAccount, purgeAccount, type AccountInput } from "./accounts";
 import { createType, deleteType, ensureDefaultTypes, listTypes } from "./transactionTypes";
 import { createUser } from "./users";
+import { currentBalance } from "../lib/accounts";
 import { db } from "../lib/db";
 import type { Account, TransactionType, User } from "../types";
 
@@ -98,6 +99,7 @@ describe("createTransaction", () => {
             accountId: rut.id,
             name: "Líder",
             timestamp: "2026-09-29T15:00:00.000Z",
+            accountRate: null,
             statementId: null,
             paidDebtId: null,
             scheduledOccurrenceId: null,
@@ -236,6 +238,108 @@ describe("createTransaction", () => {
         await expect(
             createTransaction(user.id, purchase({ items: [item(foreign.id, -1000)] })),
         ).rejects.toThrow("La categoría no existe");
+    });
+});
+
+describe("in a currency other than the account's (RF11)", () => {
+    it("moves the account's balance by what was charged to it, in its currency", async () => {
+        // A purchase of USD 20 on the Cuenta RUT, charged as $19.000.
+        const created = await createTransaction(
+            user.id,
+            purchase({
+                accountRate: 950,
+                items: [{ ...item(supermercado.id, -20), currency: "USD", exchangeRate: 950 }],
+            }),
+        );
+
+        expect(await db.transactions.get(created.id)).toMatchObject({ accountRate: 950 });
+        expect(created.items[0]).toMatchObject({
+            amount: -20,
+            currency: "USD",
+            baseAmount: -19000,
+        });
+        expect(currentBalance(rut, await listTransactions(user.id))).toBe(-19000);
+    });
+
+    it("keeps the rate to the base currency apart when neither side is in it", async () => {
+        // EUR 10 on a dollar account, with the peso as base.
+        const dollars = await createAccount(user.id, {
+            ...sight,
+            name: "Dólares",
+            currency: "USD",
+        });
+
+        const created = await createTransaction(
+            user.id,
+            purchase({
+                accountId: dollars.id,
+                accountRate: 1.08,
+                items: [{ ...item(supermercado.id, -10), currency: "EUR", exchangeRate: 1020 }],
+            }),
+        );
+
+        expect(created.items[0]).toMatchObject({ baseAmount: -10200 });
+        expect(currentBalance(dollars, await listTransactions(user.id))).toBeCloseTo(-10.8);
+    });
+
+    it("asks how much reached the account, which the balance cannot do without", async () => {
+        await expect(
+            createTransaction(
+                user.id,
+                purchase({
+                    items: [{ ...item(supermercado.id, -20), currency: "USD", exchangeRate: 950 }],
+                }),
+            ),
+        ).rejects.toThrow("Indica cuánto se cargó a la cuenta en CLP");
+    });
+
+    it("refuses a conversion when the transaction is already in the account's currency", async () => {
+        await expect(createTransaction(user.id, purchase({ accountRate: 1 }))).rejects.toThrow(
+            "En la moneda de la cuenta no hay nada que convertir",
+        );
+    });
+
+    it("refuses a rate to the base currency other than what reached an account in it", async () => {
+        // Two rates for the same conversion would leave the balance and the budget apart.
+        await expect(
+            createTransaction(
+                user.id,
+                purchase({
+                    accountRate: 950,
+                    items: [{ ...item(supermercado.id, -20), currency: "USD", exchangeRate: 900 }],
+                }),
+            ),
+        ).rejects.toThrow("La cuenta está en CLP: el tipo de cambio es el de lo cargado");
+    });
+
+    it("refuses a conversion of zero or less", async () => {
+        await expect(
+            createTransaction(
+                user.id,
+                purchase({
+                    accountRate: 0,
+                    items: [{ ...item(supermercado.id, -20), currency: "USD", exchangeRate: 950 }],
+                }),
+            ),
+        ).rejects.toThrow("Lo cargado a la cuenta tiene que ser mayor que cero");
+    });
+
+    it("corrects what was charged on an edit, and drops it when back in the account's currency", async () => {
+        const line = { ...item(supermercado.id, -20), currency: "USD", exchangeRate: 950 };
+        const created = await createTransaction(
+            user.id,
+            purchase({ accountRate: 950, items: [line] }),
+        );
+
+        await updateTransaction(
+            created.id,
+            purchase({ accountRate: 960, items: [{ ...line, exchangeRate: 960 }] }),
+        );
+        expect(currentBalance(rut, await listTransactions(user.id))).toBe(-19200);
+
+        await updateTransaction(created.id, purchase());
+        expect(await db.transactions.get(created.id)).toMatchObject({ accountRate: null });
+        expect(currentBalance(rut, await listTransactions(user.id))).toBe(-25990);
     });
 });
 

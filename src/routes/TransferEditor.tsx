@@ -18,7 +18,7 @@ import { monthFigures } from "../lib/budget";
 import { amountToText, formatAmountInput, formatMoney } from "../lib/money";
 import { SAVING_MODE_LABELS, occurrenceAmount, savingsOfMonth } from "../lib/savings";
 import { transferSchema, type TransferFormValues, type TransferValues } from "../lib/schemas";
-import { dayToTimestamp, timestampToDay } from "../lib/transactions";
+import { dayToTimestamp, latestRate, timestampToDay } from "../lib/transactions";
 import { selectableTypes, typeLabel } from "../lib/transactionTypes";
 import { transferLegs } from "../lib/transfers";
 import type { TransactionWithItems } from "../repositories/transactions";
@@ -199,6 +199,12 @@ export default function TransferEditor(): JSX.Element | null {
                             accounts={accounts}
                             types={types}
                             user={user}
+                            lastRate={(currency) =>
+                                latestRate(
+                                    transactions.flatMap((transaction) => transaction.items),
+                                    currency,
+                                )
+                            }
                         />
                         {legs && <DeleteTransfer legs={legs} />}
                     </>
@@ -260,7 +266,9 @@ function ExecutableNotice({ executable }: { executable: Executable }): JSX.Eleme
 
 /**
  * The transfer's properties: where the money leaves from and where it goes,
- * how much, and when. What arrives is asked apart only across currencies.
+ * how much, and when. What arrives is asked apart only across currencies, and
+ * the origin's rate to the base currency, which starts from the last one used
+ * for it (RF11), only when neither side is in the base currency.
  */
 function TransferForm({
     legs,
@@ -268,12 +276,14 @@ function TransferForm({
     accounts,
     types,
     user,
+    lastRate,
 }: {
     legs: Legs | undefined;
     executable: Executable | undefined;
     accounts: Account[];
     types: TransactionType[];
     user: User;
+    lastRate: (currency: string) => number | null;
 }): JSX.Element {
     const navigate = useNavigate();
     const create = useTransactions((s) => s.createTransfer);
@@ -290,7 +300,7 @@ function TransferForm({
         formState: { errors, isSubmitting },
     } = useForm<TransferFormValues, unknown, TransferValues>({
         resolver: zodResolver(transferSchema),
-        defaultValues: toFormValues(legs, executable, accounts, types, user),
+        defaultValues: toFormValues(legs, executable, accounts, types, user, lastRate),
     });
     const [fromCurrency, toCurrency] = useWatch({
         control,
@@ -307,7 +317,8 @@ function TransferForm({
 
     /**
      * Follows a new account on one side: its currency becomes that side's, and
-     * the amount typed for it is rewritten in it.
+     * the amount typed for it is rewritten in it. A new origin, or a rate not
+     * typed yet, starts from the last one used for the origin's currency.
      */
     function changeAccount(side: "from" | "to", accountId: string): void {
         const account = accounts.find((candidate) => candidate.id === accountId);
@@ -315,6 +326,12 @@ function TransferForm({
         const field = side === "from" ? "amount" : "received";
         setValue(side === "from" ? "fromCurrency" : "toCurrency", account.currency);
         setValue(field, formatAmountInput(getValues(field), account.currency, false));
+
+        const origin = side === "from" ? account.currency : getValues("fromCurrency");
+        if (origin !== user.baseCurrency && (side === "from" || getValues("baseRate") === "")) {
+            const rate = lastRate(origin);
+            setValue("baseRate", rate === null ? "" : formatRate(rate));
+        }
     }
 
     /**
@@ -487,7 +504,8 @@ function AccountSelect({
  * The form's starting text: the transfer as its legs store it; what a saving
  * being executed plans, between its accounts while they are active, on the
  * occurrence's day, in the Ahorro category; or a blank one for today from the
- * first active account to the second, in the Traspaso category.
+ * first active account to the second, in the Traspaso category. A new rate
+ * starts from the last one used for the origin's currency.
  */
 function toFormValues(
     legs: Legs | undefined,
@@ -495,7 +513,17 @@ function toFormValues(
     accounts: Account[],
     types: TransactionType[],
     user: User,
+    lastRate: (currency: string) => number | null,
 ): TransferFormValues {
+    /**
+     * The origin's last rate, when neither side is in the base currency.
+     */
+    function suggestedRate(from: Account, to: Account): string {
+        if (from.currency === user.baseCurrency || to.currency === user.baseCurrency) return "";
+        const rate = lastRate(from.currency);
+        return rate === null ? "" : formatRate(rate);
+    }
+
     if (executable) {
         const { occurrence, saving, amount } = executable;
         const active = accounts.filter((account) => !account.deletedAt);
@@ -522,7 +550,7 @@ function toFormValues(
             typeId: category?.id ?? "",
             amount: from.currency === to.currency ? planned : "",
             received: planned,
-            baseRate: "",
+            baseRate: suggestedRate(from, to),
         };
     }
 
@@ -540,7 +568,7 @@ function toFormValues(
             typeId: wildcard?.id ?? "",
             amount: "",
             received: "",
-            baseRate: "",
+            baseRate: suggestedRate(from, to),
         };
     }
 
@@ -557,11 +585,19 @@ function toFormValues(
         typeId: sent.typeId,
         amount: amountToText(-sent.amount, sent.currency),
         received: amountToText(arrived.amount, arrived.currency),
-        baseRate: new Intl.NumberFormat("es-CL", {
-            maximumFractionDigits: 6,
-            useGrouping: false,
-        }).format(sent.exchangeRate),
+        baseRate: formatRate(sent.exchangeRate),
     };
+}
+
+/**
+ * A rate as the form writes it: decimal comma, no grouping, up to six
+ * decimals.
+ */
+function formatRate(rate: number): string {
+    return new Intl.NumberFormat("es-CL", {
+        maximumFractionDigits: 6,
+        useGrouping: false,
+    }).format(rate);
 }
 
 /**

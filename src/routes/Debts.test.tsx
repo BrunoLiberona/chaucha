@@ -130,6 +130,7 @@ function aTransaction(
         id,
         userId: "user-1",
         accountId: "rut",
+        accountRate: null,
         name: id,
         timestamp: "2026-09-15T15:00:00.000Z",
         statementId: null,
@@ -302,6 +303,23 @@ describe("a new debt", () => {
             exchangeRate: 1,
             dueDate: "2026-11-15",
         });
+    });
+
+    it("suggests the last rate typed for a foreign currency, which the user can change (RF11)", async () => {
+        const amazon = aTransaction("Amazon", -20);
+        useTransactions.setState({
+            transactions: [
+                { ...amazon, items: [{ ...amazon.items[0], currency: "USD", exchangeRate: 945 }] },
+            ],
+        });
+        const events = userEvent.setup();
+        renderAt("/deudas/nueva");
+
+        expect(screen.queryByLabelText(/Tipo de cambio/)).not.toBeInTheDocument();
+        await events.selectOptions(screen.getByLabelText(/Moneda/), "USD");
+        expect(screen.getByLabelText(/Tipo de cambio/)).toHaveValue("945");
+        await events.selectOptions(screen.getByLabelText(/Moneda/), "EUR");
+        expect(screen.getByLabelText(/Tipo de cambio/)).toHaveValue("");
     });
 
     it("starts with the person it was opened for, offering only active people", () => {

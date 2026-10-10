@@ -215,6 +215,7 @@ beforeEach(() => {
                 id: "pago-septiembre",
                 userId: "user-1",
                 accountId: "rut",
+                accountRate: null,
                 name: "Arriendo",
                 timestamp: "2026-09-05T15:00:00.000Z",
                 statementId: null,

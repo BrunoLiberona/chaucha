@@ -97,6 +97,7 @@ function aTransaction(
         userId: "user-1",
         accountId,
         timestamp,
+        accountRate: null,
         statementId: null,
         paidDebtId: null,
         scheduledOccurrenceId: null,

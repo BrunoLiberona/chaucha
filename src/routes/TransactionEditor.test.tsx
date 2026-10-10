@@ -123,6 +123,7 @@ function aTransaction(
         name,
         userId: "user-1",
         accountId: "rut",
+        accountRate: null,
         timestamp: "2026-09-20T15:00:00.000Z",
         statementId: null,
         paidDebtId: null,
@@ -329,6 +330,7 @@ describe("a new transaction", () => {
             name: "Líder",
             day: "2026-09-28",
             accountId: "rut",
+            accountRate: null,
             // Noon of the 28th in Santiago.
             timestamp: "2026-09-28T15:00:00.000Z",
             items: [
@@ -551,6 +553,126 @@ describe("an existing transaction", () => {
     });
 });
 
+describe("in another currency than the account's (RF11)", () => {
+    it("registers a purchase in dollars on a peso account, by what reached the account", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        await events.type(screen.getByLabelText("Nombre"), "Amazon");
+        await events.selectOptions(screen.getByLabelText("Categoría"), "casa-otros");
+        await events.selectOptions(screen.getByLabelText(/Moneda/), "USD");
+        await events.type(screen.getByLabelText("Monto (USD)"), "20");
+        await events.type(screen.getByLabelText(/Cargado a la cuenta \(CLP\)/), "19000");
+        // The account is in pesos, so what was charged already is the rate.
+        expect(screen.queryByLabelText(/Tipo de cambio/)).not.toBeInTheDocument();
+        await events.click(screen.getByRole("button", { name: "Registrar transacción" }));
+
+        expect(actions.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                accountId: "rut",
+                accountRate: 950,
+                items: [
+                    expect.objectContaining({ currency: "USD", amount: -20, exchangeRate: 950 }),
+                ],
+            }),
+        );
+    });
+
+    it("asks for the rate apart when neither the account nor the purchase is in pesos", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        await events.selectOptions(screen.getByLabelText("Cuenta"), "dollars");
+        await events.selectOptions(screen.getByLabelText(/Moneda/), "EUR");
+
+        expect(screen.getByLabelText(/Cargado a la cuenta \(USD\)/)).toBeInTheDocument();
+        expect(screen.getByLabelText(/Tipo de cambio/)).toHaveAccessibleName(/1 EUR/);
+    });
+
+    it("follows the account's currency when the account changes", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        await events.selectOptions(screen.getByLabelText(/Moneda/), "EUR");
+        await events.selectOptions(screen.getByLabelText("Cuenta"), "dollars");
+
+        expect(screen.getByLabelText(/Moneda/)).toHaveValue("USD");
+        expect(screen.queryByLabelText(/Cargado a la cuenta/)).not.toBeInTheDocument();
+    });
+
+    it("suggests the last rate typed for the currency, which the user can still change", async () => {
+        // A dollar purchase typed at 940, and an older one at 900.
+        const older = aTransaction("antes", "Antes", [["Antes", "super", 1, -10]], {
+            accountId: "dollars",
+        });
+        const newer = aTransaction("despues", "Después", [["Después", "super", 1, -10]], {
+            accountId: "dollars",
+        });
+        useTransactions.setState({
+            transactions: [
+                {
+                    ...older,
+                    items: [{ ...older.items[0], currency: "USD", exchangeRate: 900 }],
+                },
+                {
+                    ...newer,
+                    items: [
+                        {
+                            ...newer.items[0],
+                            currency: "USD",
+                            exchangeRate: 940,
+                            updatedAt: "2026-09-28T12:00:00.000Z",
+                        },
+                    ],
+                },
+            ],
+        });
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        await events.selectOptions(screen.getByLabelText("Cuenta"), "dollars");
+
+        expect(screen.getByLabelText(/Tipo de cambio/)).toHaveValue("940");
+    });
+
+    it("shows what reached the account when editing, and corrects it", async () => {
+        const amazon = aTransaction("amazon", "Amazon", [["Amazon", "casa-otros", 1, -20]], {
+            accountRate: 950,
+        });
+        useTransactions.setState({
+            transactions: [
+                {
+                    ...amazon,
+                    items: [
+                        {
+                            ...amazon.items[0],
+                            currency: "USD",
+                            exchangeRate: 950,
+                            baseAmount: -19000,
+                        },
+                    ],
+                },
+            ],
+        });
+        const events = userEvent.setup();
+        renderAt("/movimientos/amazon");
+
+        const charged = screen.getByLabelText(/Cargado a la cuenta \(CLP\)/);
+        expect(charged).toHaveValue("19.000");
+        await events.clear(charged);
+        await events.type(charged, "19200");
+        await events.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+        expect(actions.update).toHaveBeenCalledWith(
+            "amazon",
+            expect.objectContaining({
+                accountRate: 960,
+                items: [expect.objectContaining({ currency: "USD", exchangeRate: 960 })],
+            }),
+        );
+    });
+});
+
 describe("paying an occurrence", () => {
     it("starts from what the occurrence projected, on its own day", () => {
         renderAt("/movimientos/nueva?instancia=arriendo-2026-10-05");
@@ -761,7 +883,7 @@ describe("paying a debt", () => {
         });
     });
 
-    it("starts from what is left, from an account in the debt's currency", () => {
+    it("starts from what is left, in the debt's currency, from any active account", () => {
         renderAt("/movimientos/nueva?deuda=almuerzo");
 
         expect(screen.getByRole("heading", { name: "Pagar deuda" })).toBeInTheDocument();
@@ -773,10 +895,56 @@ describe("paying a debt", () => {
         const accounts = within(screen.getByLabelText("Cuenta"))
             .getAllByRole("option")
             .map((option) => option.textContent);
-        expect(accounts).toEqual(["Cuenta RUT"]);
+        expect(accounts).toEqual(["Cuenta RUT", "Dólares"]);
         expect(
             screen.queryByRole("button", { name: "Adjudicar a alguien" }),
         ).not.toBeInTheDocument();
+    });
+
+    it("pays a debt in dollars from a peso account, saying what reached the account", async () => {
+        // USD 50 owed, paid from the Cuenta RUT as $47.500 (RF11).
+        useDebts.setState({
+            debts: [
+                aDebt("libro", { name: "Libro", currency: "USD", amount: 50, exchangeRate: 900 }),
+            ],
+        });
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva?deuda=libro");
+
+        expect(screen.getByLabelText(/Moneda/)).toHaveValue("USD");
+        expect(screen.getByLabelText(/Moneda/)).toHaveAttribute("readonly");
+        expect(screen.getByLabelText("Monto (USD)")).toHaveValue("50");
+        await events.type(screen.getByLabelText(/Cargado a la cuenta \(CLP\)/), "47500");
+        expect(screen.queryByLabelText(/Tipo de cambio/)).not.toBeInTheDocument();
+        await events.click(screen.getByRole("button", { name: "Registrar pago" }));
+
+        expect(payDebt).toHaveBeenCalledWith(
+            "libro",
+            expect.objectContaining({
+                accountId: "rut",
+                accountRate: 950,
+                items: [
+                    expect.objectContaining({ currency: "USD", amount: -50, exchangeRate: 950 }),
+                ],
+            }),
+        );
+    });
+
+    it("keeps paying in the debt's currency when the account changes", async () => {
+        useDebts.setState({
+            debts: [
+                aDebt("libro", { name: "Libro", currency: "USD", amount: 50, exchangeRate: 900 }),
+            ],
+        });
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva?deuda=libro");
+
+        await events.selectOptions(screen.getByLabelText("Cuenta"), "dollars");
+
+        expect(screen.getByLabelText(/Moneda/)).toHaveValue("USD");
+        expect(screen.queryByLabelText(/Cargado a la cuenta/)).not.toBeInTheDocument();
+        // No rate typed for dollars yet, so the debt's own stands in.
+        expect(screen.getByLabelText(/Tipo de cambio/)).toHaveValue("900");
     });
 
     it("collects a debt owed to the user as money coming in", () => {

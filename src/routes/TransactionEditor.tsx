@@ -20,6 +20,7 @@ import {
     Input,
     Select,
 } from "../components/form";
+import { COMMON_CURRENCIES } from "../lib/currencies";
 import { dayToText } from "../lib/dates";
 import { remaining } from "../lib/debts";
 import {
@@ -35,7 +36,7 @@ import {
     type TransactionFormValues,
     type TransactionValues,
 } from "../lib/schemas";
-import { dayToTimestamp, hasBreakdown, timestampToDay } from "../lib/transactions";
+import { dayToTimestamp, hasBreakdown, latestRate, timestampToDay } from "../lib/transactions";
 import { TYPE_KIND_LABELS, selectableTypes, typeLabel } from "../lib/transactionTypes";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
@@ -76,7 +77,11 @@ interface Payable {
  * anything before saving.
  *
  * RF9: paying a debt (`/movimientos/nueva?deuda=`) starts from what is still
- * owed, from an account in the debt's currency.
+ * owed, in the debt's currency, from any account (RF11).
+ *
+ * RF11: a transaction may be in a currency other than its account's, and then
+ * says what reached the account. A rate to type starts from the last one used
+ * for that currency.
  */
 export default function TransactionEditor(): JSX.Element | null {
     const { id } = useParams();
@@ -147,7 +152,7 @@ export default function TransactionEditor(): JSX.Element | null {
             : undefined;
 
     // The debt this transaction pays, or paid: a new payment needs one still
-    // owed, with a person, and an account in its currency.
+    // owed, with a person.
     const debt = debts.find(
         (candidate) => candidate.id === (debtId ?? transaction?.paidDebtId) && !candidate.deletedAt,
     );
@@ -158,11 +163,10 @@ export default function TransactionEditor(): JSX.Element | null {
         debt.contactId !== null
             ? debt
             : undefined;
-    const debtAccounts = (debt ? accounts : []).filter(
-        (account) =>
-            (!account.deletedAt || account.id === transaction?.accountId) &&
-            account.currency === debt?.currency,
-    );
+
+    // The last rate the user typed for each currency, suggested for the next.
+    const items = transactions.flatMap((candidate) => candidate.items);
+    const lastRate = (currency: string): number | null => latestRate(items, currency);
 
     // A leg of a transfer is edited through its transfer (RF5).
     if (transaction?.transferId) {
@@ -236,18 +240,6 @@ export default function TransactionEditor(): JSX.Element | null {
                     </Alert>
                 )}
 
-                {ready && owed && debtAccounts.length === 0 && (
-                    <Alert tone="info">
-                        Para pagar esta deuda necesitas una cuenta en {owed.currency}.{" "}
-                        <Link
-                            to="/cuentas/nueva"
-                            className="font-medium underline underline-offset-2"
-                        >
-                            Crear una cuenta
-                        </Link>
-                    </Alert>
-                )}
-
                 {ready && debt && (owed ?? transaction) && (
                     <Alert tone="info">
                         {owed
@@ -286,7 +278,7 @@ export default function TransactionEditor(): JSX.Element | null {
                         (!id &&
                             hasAccounts &&
                             (!occurrenceId || payable) &&
-                            (!debtId || (owed && debtAccounts.length > 0)))) && (
+                            (!debtId || owed))) && (
                         <>
                             {/* Keyed so that moving between transactions starts a fresh form. */}
                             <TransactionForm
@@ -294,11 +286,12 @@ export default function TransactionEditor(): JSX.Element | null {
                                 transaction={transaction}
                                 payable={payable}
                                 debt={owed ?? (transaction?.paidDebtId ? debt : undefined)}
-                                accounts={debt ? debtAccounts : accounts}
+                                accounts={accounts}
                                 types={types}
                                 contacts={contacts}
                                 debts={debts}
                                 user={user}
+                                lastRate={lastRate}
                             />
                             {transaction && (
                                 <DeleteTransaction
@@ -324,7 +317,7 @@ export default function TransactionEditor(): JSX.Element | null {
 /**
  * The transaction's properties. A single category and amount by default; the
  * breakdown into items shows only when the user asks for it, or when the
- * transaction already has one.
+ * transaction already has one. A debt's payment stays in the debt's currency.
  */
 function TransactionForm({
     transaction,
@@ -335,6 +328,7 @@ function TransactionForm({
     contacts,
     debts,
     user,
+    lastRate,
 }: {
     transaction: TransactionWithItems | undefined;
     payable: Payable | undefined;
@@ -344,6 +338,7 @@ function TransactionForm({
     contacts: Contact[];
     debts: Debt[];
     user: User;
+    lastRate: (currency: string) => number | null;
 }): JSX.Element {
     const navigate = useNavigate();
     const create = useTransactions((s) => s.create);
@@ -352,7 +347,16 @@ function TransactionForm({
     const payDebt = useDebts((s) => s.pay);
     const [failure, setFailure] = useState<string | null>(null);
 
-    const initial = toFormValues(transaction, payable, debt, accounts, types, debts, user);
+    const initial = toFormValues(
+        transaction,
+        payable,
+        debt,
+        accounts,
+        types,
+        debts,
+        user,
+        lastRate,
+    );
     const {
         register,
         handleSubmit,
@@ -365,10 +369,16 @@ function TransactionForm({
         defaultValues: initial,
     });
     const { fields, append, remove } = useFieldArray({ control, name: "items" });
-    const [split, currency, direction, items] = useWatch({
+    const [split, currency, accountCurrency, direction, items] = useWatch({
         control,
-        name: ["split", "currency", "direction", "items"],
+        name: ["split", "currency", "accountCurrency", "direction", "items"],
     });
+
+    // In another currency than the account's, what reached it is asked; the
+    // rate to the base currency only when that does not already say it.
+    const converts = accountCurrency !== "" && currency !== accountCurrency;
+    const asksRate =
+        currency !== user.baseCurrency && !(converts && accountCurrency === user.baseCurrency);
 
     // Active accounts, plus the transaction's own if it was deleted since.
     const accountOptions = accounts.filter(
@@ -384,20 +394,40 @@ function TransactionForm({
         ...types.filter((type) => used.has(type.id) && !selectable.includes(type)),
     ];
 
+    // The base currency, the accounts' and the common ones, each once.
+    const currencies = [
+        ...new Set([
+            user.baseCurrency,
+            initial.currency,
+            ...accountOptions.map((account) => account.currency),
+            ...COMMON_CURRENCIES.map((option) => option.code),
+        ]),
+    ];
+
     /**
-     * Follows a new account: its currency becomes the transaction's, and the
-     * amounts already typed are rewritten for it.
+     * Follows a new account: what was charged is rewritten in its currency,
+     * and its currency becomes the transaction's, except for a debt's payment,
+     * which stays in the debt's.
      */
     function changeAccount(accountId: string): void {
         const account = accounts.find((candidate) => candidate.id === accountId);
         if (!account) return;
-        setValue("currency", account.currency);
+        setValue("accountCurrency", account.currency);
+        setValue("charged", formatAmountInput(getValues("charged"), account.currency, false));
+        if (!debt) changeCurrency(account.currency);
+    }
+
+    /**
+     * Follows a new currency: the amounts already typed are rewritten for it,
+     * and the rate starts from the last one used for it.
+     */
+    function changeCurrency(next: string): void {
+        setValue("currency", next);
         getValues("items").forEach((item, index) => {
-            setValue(
-                itemField(index, "amount"),
-                formatAmountInput(item.amount, account.currency, false),
-            );
+            setValue(itemField(index, "amount"), formatAmountInput(item.amount, next, false));
         });
+        const rate = lastRate(next);
+        setValue("exchangeRate", rate === null ? "" : formatRate(rate));
     }
 
     /**
@@ -497,6 +527,46 @@ function TransactionForm({
                             ))}
                         </Select>
                     </Field>
+                </div>
+
+                <div className="grid gap-4 sm:grid-cols-2">
+                    <Field
+                        label="Moneda"
+                        hint={debt ? "La de la deuda." : undefined}
+                        error={errors.currency?.message}
+                    >
+                        {debt ? (
+                            <Input {...register("currency")} readOnly />
+                        ) : (
+                            <Select
+                                {...register("currency", {
+                                    onChange: (event: { target: { value: string } }) => {
+                                        changeCurrency(event.target.value);
+                                    },
+                                })}
+                            >
+                                {currencies.map((code) => (
+                                    <option key={code} value={code}>
+                                        {code}
+                                    </option>
+                                ))}
+                            </Select>
+                        )}
+                    </Field>
+
+                    {converts && (
+                        <Field
+                            label={`Cargado a la cuenta (${accountCurrency})`}
+                            hint="Lo que la cuenta mostró, en su moneda."
+                            error={errors.charged?.message}
+                        >
+                            <AmountInput
+                                {...register("charged")}
+                                currency={accountCurrency}
+                                placeholder="0"
+                            />
+                        </Field>
+                    )}
                 </div>
 
                 <fieldset>
@@ -678,7 +748,7 @@ function TransactionForm({
                     </>
                 )}
 
-                {currency !== user.baseCurrency && (
+                {asksRate && (
                     <Field
                         label="Tipo de cambio"
                         error={errors.exchangeRate?.message}
@@ -951,7 +1021,7 @@ function formatRate(rate: number): string {
  * being paid projected with its splits, what is left of a debt being paid, or
  * a blank one for today on the first active account. A breakdown shows as
  * such when there is more than one line, or when its only line differs from
- * the transaction.
+ * the transaction. A new rate starts from the last one used for its currency.
  */
 function toFormValues(
     transaction: TransactionWithItems | undefined,
@@ -961,18 +1031,25 @@ function toFormValues(
     types: TransactionType[],
     debts: Debt[],
     user: User,
+    lastRate: (currency: string) => number | null,
 ): TransactionFormValues {
     if (debt && !transaction) {
         // Out of the account for a debt the user owes, into it for one owed
-        // to them, in the debt's category and for what is left.
+        // to them, in the debt's category, currency and for what is left. Its
+        // own rate stands in until some rate was typed for its currency.
         const account = accounts.find((candidate) => !candidate.deletedAt);
         return {
             name: debt.name,
             day: dayToText(timestampToDay(new Date().toISOString(), user.timezone)),
             accountId: account?.id ?? "",
+            accountCurrency: account?.currency ?? "",
             currency: debt.currency,
             baseCurrency: user.baseCurrency,
-            exchangeRate: debt.currency === user.baseCurrency ? "" : formatRate(debt.exchangeRate),
+            exchangeRate:
+                debt.currency === user.baseCurrency
+                    ? ""
+                    : formatRate(lastRate(debt.currency) ?? debt.exchangeRate),
+            charged: "",
             direction: debt.direction === "PAYABLE" ? "OUT" : "IN",
             split: false,
             items: [
@@ -998,9 +1075,11 @@ function toFormValues(
             name: recurring.name,
             day: dayToText(occurrence.date),
             accountId: account?.id ?? "",
+            accountCurrency: currency,
             currency,
             baseCurrency: user.baseCurrency,
             exchangeRate: currency === user.baseCurrency ? "" : formatRate(occurrence.exchangeRate),
+            charged: "",
             direction: kind === "INCOME" ? "IN" : "OUT",
             split: false,
             items: [
@@ -1043,28 +1122,38 @@ function toFormValues(
     if (!transaction) {
         const account = accounts.find((candidate) => !candidate.deletedAt);
         const currency = account?.currency ?? user.baseCurrency;
+        const rate = currency === user.baseCurrency ? null : lastRate(currency);
         return {
             name: "",
             day: dayToText(timestampToDay(new Date().toISOString(), user.timezone)),
             accountId: account?.id ?? "",
+            accountCurrency: currency,
             currency,
             baseCurrency: user.baseCurrency,
-            exchangeRate: "",
+            exchangeRate: rate === null ? "" : formatRate(rate),
+            charged: "",
             direction: "OUT",
             split: false,
             items: [blankItem("")],
         };
     }
 
+    // What reached the account, when it was in another currency.
     const [first] = transaction.items;
     const total = transaction.items.reduce((sum, item) => sum + item.amount, 0);
+    const account = accounts.find((candidate) => candidate.id === transaction.accountId);
     return {
         name: transaction.name,
         day: dayToText(timestampToDay(transaction.timestamp, user.timezone)),
         accountId: transaction.accountId ?? "",
+        accountCurrency: account?.currency ?? "",
         currency: first.currency,
         baseCurrency: user.baseCurrency,
         exchangeRate: first.currency === user.baseCurrency ? "" : formatRate(first.exchangeRate),
+        charged:
+            account && transaction.accountRate !== null
+                ? amountToText(Math.abs(total) * transaction.accountRate, account.currency)
+                : "",
         direction: total > 0 ? "IN" : "OUT",
         split: hasBreakdown(transaction),
         items: transaction.items.map((item) => ({

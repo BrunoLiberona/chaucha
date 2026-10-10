@@ -27,10 +27,9 @@ export function isCreditType(type: AccountType): boolean {
 
 /**
  * Current balance: the initial balance plus the account's live transactions,
- * whose amounts are already signed from the account's side (decision 30).
- *
- * Items are added as they are: in RF4 they are always in the account's
- * currency. Transactions in another currency arrive with RF11.
+ * whose amounts are already signed from the account's side (decision 30). A
+ * transaction in another currency counts for what reached the account, at its
+ * `accountRate` (decision 55).
  *
  * On a credit account it is negative, and its magnitude is the debt.
  */
@@ -41,7 +40,8 @@ export function currentBalance(
     return transactions
         .filter((transaction) => transaction.accountId === account.id && !transaction.deletedAt)
         .reduce(
-            (balance, transaction) => balance + transactionTotal(transaction.items),
+            (balance, transaction) =>
+                balance + transactionTotal(transaction.items) * (transaction.accountRate ?? 1),
             account.initialBalance,
         );
 }

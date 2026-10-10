@@ -32,6 +32,7 @@ async function spend(id: string, typeId: string, deletedAt: string | null = null
         ...fields,
         id,
         accountId: null,
+        accountRate: null,
         name: "Compra",
         timestamp: "2026-09-28T15:00:00.000Z",
         statementId: null,

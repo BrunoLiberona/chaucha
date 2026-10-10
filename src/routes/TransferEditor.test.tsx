@@ -131,6 +131,7 @@ function aLeg(
         accountId,
         name: "Al ahorro",
         timestamp: "2026-09-20T15:00:00.000Z",
+        accountRate: null,
         statementId: null,
         paidDebtId: null,
         scheduledOccurrenceId: null,
@@ -292,12 +293,28 @@ describe("a new transfer", () => {
         await events.selectOptions(screen.getByLabelText("Hacia"), "euros");
         await events.type(screen.getByLabelText("Sale (USD)"), "100");
         await events.type(screen.getByLabelText("Llega (EUR)"), "90");
-        await events.type(screen.getByLabelText(/Tipo de cambio/), "950");
+        const rate = screen.getByLabelText(/Tipo de cambio/);
+        await events.clear(rate);
+        await events.type(rate, "960");
         await events.click(screen.getByRole("button", { name: "Registrar traspaso" }));
 
         expect(actions.createTransfer).toHaveBeenCalledWith(
-            expect.objectContaining({ amount: 100, received: 90, baseRate: 950 }),
+            expect.objectContaining({ amount: 100, received: 90, baseRate: 960 }),
         );
+    });
+
+    it("suggests the origin's last rate, and none for a currency never typed (RF11)", async () => {
+        // The dollar leg of t2 was typed at 950.
+        const events = userEvent.setup();
+        renderAt("/movimientos/traspasos/nuevo");
+
+        await events.selectOptions(screen.getByLabelText("Desde"), "dollars");
+        await events.selectOptions(screen.getByLabelText("Hacia"), "euros");
+        expect(screen.getByLabelText(/Tipo de cambio/)).toHaveValue("950");
+
+        await events.selectOptions(screen.getByLabelText("Desde"), "euros");
+        await events.selectOptions(screen.getByLabelText("Hacia"), "dollars");
+        expect(screen.getByLabelText(/Tipo de cambio/)).toHaveValue("");
     });
 
     it("refuses the same account on both sides", async () => {

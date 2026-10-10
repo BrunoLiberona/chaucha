@@ -194,6 +194,7 @@ async function writeLeg(
         id: existing?.id ?? newId(),
         userId: transfer.userId,
         accountId: input.accountId,
+        accountRate: null,
         name: input.name.trim(),
         timestamp: input.timestamp,
         statementId: null,

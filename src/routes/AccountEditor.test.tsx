@@ -84,6 +84,7 @@ const lider: TransactionWithItems = {
     deletedAt: null,
     userId: "user-1",
     accountId: "rut",
+    accountRate: null,
     name: "Líder",
     timestamp: "2026-09-27T15:00:00.000Z",
     statementId: null,
