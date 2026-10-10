@@ -1,6 +1,8 @@
 -- RF4 · Row level security on `public.transactions` and their items, and the
 -- rules that keep a transaction a unit: at least one live item, one currency,
--- one origin at most.
+-- one origin at most. RF11 · A transaction in another currency than its
+-- account's says what reached the account, and an account's currency is fixed
+-- once something is recorded in it.
 --
 -- The breakdown checks are deferred to commit, and this file rolls back, so
 -- they are made immediate: each statement is then checked as it ends. Writing
@@ -16,7 +18,7 @@ set local search_path = public, extensions;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(30);
+select plan(38);
 
 select table_privs_are(
     'public', 'transactions', 'authenticated',
@@ -63,6 +65,8 @@ values
      'Cuenta RUT', 'BancoEstado', 'SIGHT', 'CLP', 0, now(), now()),
     ('a3000000-0000-0000-0000-000000000002', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
      'Dólares', 'BancoEstado', 'SIGHT', 'USD', 0, now(), now()),
+    ('a3000000-0000-0000-0000-000000000003', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+     'Sin uso', 'BancoEstado', 'SIGHT', 'CLP', 0, now(), now()),
     ('b3000000-0000-0000-0000-000000000001', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
      'Cuenta de Beto', 'Santander', 'CHECKING', 'CLP', 0, now(), now());
 
@@ -195,6 +199,118 @@ select throws_ok(
     'the base amount cannot be written, only derived'
 );
 
+-- RF11: a purchase in another currency than its account's (decision 55).
+select lives_ok(
+    $$
+        with t as (
+            insert into public.transactions (id, user_id, account_id, account_rate, name,
+                                             "timestamp", created_at, updated_at)
+            values ('a4000000-0000-0000-0000-000000000011', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+                    'a3000000-0000-0000-0000-000000000001', 950, 'Libro', now(), now(), now())
+            returning id
+        )
+        insert into public.transaction_items (id, user_id, transaction_id, type_id, name,
+                                              currency, quantity, amount, exchange_rate,
+                                              created_at, updated_at)
+        select 'a5000000-0000-0000-0000-000000000011', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', id,
+               'a0000000-0000-0000-0000-000000000002', 'Libro', 'USD', 1, -20, 950, now(), now()
+        from t
+    $$,
+    'a purchase in dollars on a peso account is registered with what reached the account'
+);
+
+select lives_ok(
+    $$
+        with t as (
+            insert into public.transactions (id, user_id, account_id, account_rate, name,
+                                             "timestamp", created_at, updated_at)
+            values ('a4000000-0000-0000-0000-000000000012', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+                    'a3000000-0000-0000-0000-000000000002', 1.08, 'Hotel', now(), now(), now())
+            returning id
+        )
+        insert into public.transaction_items (id, user_id, transaction_id, type_id, name,
+                                              currency, quantity, amount, exchange_rate,
+                                              created_at, updated_at)
+        select 'a5000000-0000-0000-0000-000000000012', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', id,
+               'a0000000-0000-0000-0000-000000000002', 'Hotel', 'EUR', 1, -10, 1020, now(), now()
+        from t
+    $$,
+    'and one in euros on a dollar account keeps its rate to the base currency apart'
+);
+
+select throws_ok(
+    $$
+        with t as (
+            insert into public.transactions (id, user_id, account_id, name, "timestamp",
+                                             created_at, updated_at)
+            values ('a4000000-0000-0000-0000-000000000013', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+                    'a3000000-0000-0000-0000-000000000001', 'Sin cargo', now(), now(), now())
+            returning id
+        )
+        insert into public.transaction_items (id, user_id, transaction_id, type_id, name,
+                                              currency, quantity, amount, exchange_rate,
+                                              created_at, updated_at)
+        select 'a5000000-0000-0000-0000-000000000013', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', id,
+               'a0000000-0000-0000-0000-000000000002', 'Sin cargo', 'USD', 1, -20, 950,
+               now(), now()
+        from t
+    $$,
+    '23514',
+    null,
+    'one in another currency without what reached the account is refused'
+);
+
+select throws_ok(
+    $$
+        update public.transactions set account_rate = 1
+        where id = 'a4000000-0000-0000-0000-000000000001'
+    $$,
+    '23514',
+    null,
+    'as is a conversion on one already in its account''s currency'
+);
+
+select throws_ok(
+    $$
+        update public.transaction_items set exchange_rate = 900
+        where id = 'a5000000-0000-0000-0000-000000000011'
+    $$,
+    '23514',
+    null,
+    'and a rate to the base currency other than what reached an account in it'
+);
+
+select throws_ok(
+    $$
+        update public.accounts set currency = 'EUR'
+        where id = 'a3000000-0000-0000-0000-000000000002'
+    $$,
+    '23514',
+    null,
+    'an account with transactions keeps its currency (decision 54)'
+);
+
+select lives_ok(
+    $$
+        update public.accounts set currency = 'EUR'
+        where id = 'a3000000-0000-0000-0000-000000000003'
+    $$,
+    'while one with nothing recorded can still change it'
+);
+
+-- Done with; deleted so the rest of the file deals with live ones only.
+update public.transactions set deleted_at = now()
+where id in ('a4000000-0000-0000-0000-000000000011', 'a4000000-0000-0000-0000-000000000012');
+update public.transaction_items set deleted_at = now()
+where id in ('a5000000-0000-0000-0000-000000000011', 'a5000000-0000-0000-0000-000000000012');
+
+select is(
+    (select account_rate from public.transactions
+     where id = 'a4000000-0000-0000-0000-000000000011'),
+    950::numeric,
+    'the conversion is stored with the transaction'
+);
+
 -- The transaction and its items may also come in separate statements, as long
 -- as the unit is whole by commit.
 set constraints all deferred;
@@ -303,13 +419,13 @@ select throws_ok(
 
 select is(
     (select count(*) from public.transactions),
-    2::bigint,
+    4::bigint,
     'a user sees only their own transactions'
 );
 
 select is(
     (select count(*) from public.transaction_items),
-    2::bigint,
+    4::bigint,
     'and only their own items'
 );
 
