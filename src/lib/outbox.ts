@@ -83,9 +83,14 @@ export function nextStamp(): number {
  * writes of a schema upgrade, which reshape the replica rather than change
  * it, and run before the outbox exists on a device that predates it.
  *
+ * Nor what `fromCloud` says came from the cloud: it is already there.
+ *
  * `onWrite` runs after each recorded write, to schedule an upload.
  */
-export function outboxMiddleware(onWrite: () => void): Middleware<DBCore> {
+export function outboxMiddleware(
+    onWrite: () => void,
+    fromCloud: (trans: IDBTransaction) => boolean,
+): Middleware<DBCore> {
     const synced = new Set<string>(SYNCED_TABLES);
 
     return {
@@ -108,9 +113,9 @@ export function outboxMiddleware(onWrite: () => void): Middleware<DBCore> {
                         async mutate(req) {
                             const result = await table.mutate(req);
                             // The core hands over the IndexedDB transaction itself.
-                            const upgrading =
-                                (req.trans as unknown as IDBTransaction).mode === "versionchange";
-                            const rowIds = (upgrading ? [] : writtenIds(req)).filter(
+                            const trans = req.trans as unknown as IDBTransaction;
+                            const skip = trans.mode === "versionchange" || fromCloud(trans);
+                            const rowIds = (skip ? [] : writtenIds(req)).filter(
                                 (_, at) => !(at in result.failures),
                             );
                             if (rowIds.length > 0) {

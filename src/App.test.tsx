@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import App from "./App";
+import { startSync } from "./services/sync";
+import { useAccounts } from "./stores/accounts";
+import { useContacts } from "./stores/contacts";
+import { useDebts } from "./stores/debts";
 import { useRecurring } from "./stores/recurring";
+import { useSavings } from "./stores/savings";
 import { useSession } from "./stores/session";
 import { useTransactions } from "./stores/transactions";
 import { useTransactionTypes } from "./stores/transactionTypes";
@@ -22,6 +27,9 @@ vi.mock("./services/auth", () => ({
     signOut: vi.fn(),
     onAuthChange: vi.fn(),
 }));
+
+// The sync loop has its own tests; here only what the app hands it matters.
+vi.mock("./services/sync", () => ({ startSync: vi.fn(() => () => undefined) }));
 
 const initialState = useSession.getState();
 const initialTransactions = useTransactions.getState();
@@ -188,5 +196,33 @@ describe("with an account signed in", () => {
         renderAt("/dashboard");
 
         expect(screen.getByText("Sincronizando con tu cuenta")).toBeVisible();
+    });
+
+    it("reloads the user and the lists on screen after a pull brought something", async () => {
+        // What came from another device has to show without reopening the
+        // screen; lists no screen loaded read the replica when opened.
+        renderAt("/dashboard");
+        await waitFor(() => {
+            expect(useTransactions.getState().status).toBe("ready");
+        });
+        const reloadUser = vi.fn().mockResolvedValue(undefined);
+        const reloadTransactions = vi.fn().mockResolvedValue(undefined);
+        const loadDebts = vi.fn().mockResolvedValue(undefined);
+        useSession.setState({ reloadUser });
+        useTransactions.setState({ load: reloadTransactions });
+        useDebts.setState({ status: "idle", load: loadDebts });
+        const idle = (): Promise<void> => Promise.resolve();
+        useAccounts.setState({ load: idle });
+        useTransactionTypes.setState({ load: idle });
+        useRecurring.setState({ load: idle });
+        useContacts.setState({ load: idle });
+        useSavings.setState({ load: idle });
+
+        const [onPulled] = vi.mocked(startSync).mock.lastCall ?? [];
+        onPulled?.();
+
+        expect(reloadUser).toHaveBeenCalled();
+        expect(reloadTransactions).toHaveBeenCalled();
+        expect(loadDebts).not.toHaveBeenCalled();
     });
 });

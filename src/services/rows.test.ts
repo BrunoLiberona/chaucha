@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { REMOTE_TABLES, toRemoteRow } from "./rows";
+import { REMOTE_TABLES, toLocalRow, toRemoteRow } from "./rows";
 import type { SyncedTable } from "../lib/outbox";
 import type {
     Account,
@@ -338,5 +338,48 @@ describe("toRemoteRow", () => {
             amount: -20,
         });
         expect(toRemoteRow(rows.debts)).not.toHaveProperty("paid_base_amount");
+    });
+});
+
+describe("toLocalRow", () => {
+    it.each(Object.keys(REMOTE_TABLES) as SyncedTable[])(
+        "brings a %s row back exactly as the replica wrote it",
+        (table) => {
+            // Postgres answers with its generated columns and `synced_at` too.
+            const generated: Record<string, unknown> = {};
+            for (const field of ["baseAmount", "paidBaseAmount"]) {
+                if (field in rows[table]) {
+                    generated[field === "baseAmount" ? "base_amount" : "paid_base_amount"] =
+                        rows[table][field as keyof (typeof rows)[typeof table]];
+                }
+            }
+            const remote = {
+                ...toRemoteRow(rows[table]),
+                ...generated,
+                synced_at: "2026-10-14T12:00:01.123456+00:00",
+            };
+
+            expect(toLocalRow(remote)).toEqual(rows[table]);
+        },
+    );
+
+    it("writes instants as the client does, so they compare and sort as text", () => {
+        const local = toLocalRow({
+            id: "row-1",
+            created_at: "2026-10-14T12:00:00+00:00",
+            updated_at: "2026-10-14T12:00:00.123456+00:00",
+            deleted_at: null,
+            timestamp: "2026-10-14T15:00:00-03:00",
+            start_date: "2026-10-01",
+        });
+
+        expect(local).toEqual({
+            id: "row-1",
+            createdAt: "2026-10-14T12:00:00.000Z",
+            updatedAt: "2026-10-14T12:00:00.123Z",
+            deletedAt: null,
+            timestamp: "2026-10-14T18:00:00.000Z",
+            startDate: "2026-10-01",
+        });
     });
 });

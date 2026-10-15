@@ -1,10 +1,11 @@
 import type { Session } from "@supabase/supabase-js";
-import { db, onSyncedWrite } from "../lib/db";
+import { db, onSyncedWrite, writeFromCloud } from "../lib/db";
 import { requireSupabase } from "../lib/supabase";
 import { enqueueReplica, markReplicaEnqueued } from "../repositories/outbox";
 import { getCurrentUser, updateUser } from "../repositories/users";
 import type { User } from "../types";
 import { getSession } from "./auth";
+import { pullChanges } from "./pull";
 import { pushPending } from "./push";
 
 /**
@@ -97,11 +98,13 @@ export async function pushUser(user: User): Promise<void> {
  *
  * - **The account already has a user in the cloud** — either an existing
  *   account was signed into, or the page was reloaded with a live session. The
- *   cloud's user row wins. If it is a different user from the one on the device,
- *   the whole replica is replaced, accounts included: Settings warns about it
- *   before signing in, and leaving them would keep rows pointing at a user no
- *   longer on the device. If it is the same user, their data stays: whatever
- *   the outbox still holds has not reached the cloud yet.
+ *   If it is a different user from the one on the device, the whole replica is
+ *   replaced by the account's, pulled before returning: Settings warns about
+ *   it before signing in, and leaving the old rows would keep them pointing at
+ *   a user no longer on the device. Pulling first also keeps the screens from
+ *   creating the default types anew, stamped now, which would beat the ones
+ *   the user already edited in the cloud. If it is the same user, their data
+ *   stays, pending changes included, and the sync loop brings what is new.
  * - **The account has no user** — this is the sign-up of someone who had been
  *   using the app in local mode. The local row keeps its `id` and only gets
  *   `uid` and `email` filled in (decision 18), which is what later allows
@@ -117,23 +120,24 @@ export async function adoptSession(session: Session): Promise<User> {
     const email = session.user.email ?? null;
     const remote = await fetchRemoteUser(uid);
 
-    // An existing account was signed into: the cloud wins.
+    // A reload with a live session: the device already has this user.
+    const local = await getCurrentUser();
+    if (remote && local?.id === remote.id) return local;
+
+    // An existing account was signed into: the cloud's replica replaces this
+    // one. Nothing on the device is theirs yet, so there is nothing to upload.
     if (remote) {
-        const local = await getCurrentUser();
-        await db.transaction("rw", db.tables, async () => {
-            if (local?.id !== remote.id) {
-                await Promise.all(db.tables.map((table) => table.clear()));
-                // Nothing on the device is theirs yet, so there is nothing to upload.
-                await markReplicaEnqueued(remote.id);
-            }
+        await writeFromCloud(async () => {
+            await Promise.all(db.tables.map((table) => table.clear()));
+            await markReplicaEnqueued(remote.id);
             await db.users.put(remote);
         });
+        await pullChanges();
         return remote;
     }
 
     // This is the sign-up of someone who was in local mode, so a local row must
     // exist; without one there is nothing to migrate nor to associate.
-    const local = await getCurrentUser();
     if (!local) {
         throw new Error(
             "La cuenta no tiene un usuario asociado y no hay datos locales que migrar.",
@@ -147,25 +151,29 @@ export async function adoptSession(session: Session): Promise<User> {
 }
 
 /**
- * Keeps the outbox going up while the device's user has an account (RF12):
- * right away, a couple of seconds after each write, when the connection
- * comes back, when the app gets the focus again, and every minute. Returns
- * the function that stops it.
+ * Keeps the device and the cloud in step while the device's user has an
+ * account (RF12): right away, a couple of seconds after each write, when the
+ * connection comes back, when the app gets the focus again, and every minute.
+ * `onPulled` runs when a pull changed the replica, to reload what is on
+ * screen. Returns the function that stops it.
  *
- * Before the first upload the whole replica is enqueued once, which is what
- * takes what was created in local mode, or before RF12, to the cloud (RF1).
+ * Each turn pulls before it uploads: a purge done on another device is
+ * replayed here first, so a pending edit of the purged row is dropped
+ * instead of bringing it back in the cloud. Before the first turn the whole
+ * replica is enqueued once, which is what takes what was created in local
+ * mode, or before RF12, to the cloud (RF1).
  * A failed attempt is left for the next one: everything stays in the outbox.
  * So is an attempt without a session, such as after signing out in another
  * tab: the cloud would refuse every row, and they would be set aside.
  */
-export function startSync(): () => void {
+export function startSync(onPulled: () => void): () => void {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let running: Promise<void> | null = null;
     let again = false;
     let retryRefused = true;
 
     /**
-     * One upload at a time in this tab; a trigger during one runs another
+     * One turn at a time in this tab; a trigger during one runs another
      * right after, so no write is left waiting for the next minute.
      */
     function run(): void {
@@ -177,6 +185,7 @@ export function startSync(): () => void {
             const user = await getCurrentUser();
             if (!user?.uid || !(await getSession())) return;
             await enqueueReplica(user.id);
+            if ((await pullChanges()).applied > 0) onPulled();
             await pushPending(retryRefused);
             retryRefused = false;
         })

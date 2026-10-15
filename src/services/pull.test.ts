@@ -1,0 +1,437 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { pullChanges } from "./pull";
+import { toRemoteRow } from "./rows";
+import { db } from "../lib/db";
+import { requireSupabase } from "../lib/supabase";
+import { fakeCloud, type CloudTables } from "../test/cloud";
+import { createAccount, updateAccount, type AccountInput } from "../repositories/accounts";
+import { createContact } from "../repositories/contacts";
+import { createDebt } from "../repositories/debts";
+import { ensureDefaultTypes, listTypes } from "../repositories/transactionTypes";
+import { createTransaction, type TransactionInput } from "../repositories/transactions";
+import { createUser } from "../repositories/users";
+import type { Account, TransactionType, User } from "../types";
+
+/**
+ * RF12 with the real replica and outbox, and the cloud as rows in memory
+ * behind the mocked `src/lib/supabase.ts` (CLAUDE.md § Testing). What is
+ * under test is what a pull does to this device: what it brings, what local
+ * edit it keeps or replaces, and the purges it replays.
+ */
+vi.mock("../lib/supabase", () => ({
+    getSupabase: vi.fn(),
+    requireSupabase: vi.fn(),
+    isSupabaseConfigured: true,
+}));
+
+const sight: AccountInput = {
+    name: "Cuenta RUT",
+    institution: "BancoEstado",
+    type: "SIGHT",
+    currency: "CLP",
+    initialBalance: 0,
+    creditLimit: null,
+    statementClosingDay: null,
+    paymentDueDay: null,
+    paymentAccountId: null,
+};
+
+let tables: CloudTables;
+let failWith: (message: string | null) => void;
+let user: User;
+
+beforeEach(async () => {
+    tables = {};
+    const cloud = fakeCloud(tables, vi.fn());
+    failWith = cloud.failWith;
+    vi.mocked(requireSupabase).mockReturnValue(cloud.client);
+
+    user = await createUser({
+        name: "Bruno",
+        baseCurrency: "CLP",
+        timezone: "America/Santiago",
+        uid: "auth-uid",
+    });
+});
+
+/**
+ * Puts a row in the cloud as Postgres would answer it, stamped `syncedAt`.
+ */
+function inCloud(table: string, row: object, syncedAt: string): void {
+    const remote: Record<string, unknown> = { ...toRemoteRow(row), synced_at: syncedAt };
+    if ("baseAmount" in row) remote.base_amount = row.baseAmount;
+    if ("paidBaseAmount" in row) remote.paid_base_amount = row.paidBaseAmount;
+    (tables[table] ??= []).push(remote);
+}
+
+/**
+ * Records in the cloud a purge done on another device.
+ */
+function purgedInCloud(table: string, rowId: string, syncedAt: string): void {
+    (tables.purges ??= []).push({
+        id: crypto.randomUUID(),
+        user_id: user.id,
+        table_name: table,
+        row_id: rowId,
+        replacement_id: null,
+        purged_at: syncedAt,
+        synced_at: syncedAt,
+    });
+}
+
+/**
+ * An account as another device would have written it.
+ */
+function anAccount(overrides: Partial<Account> = {}): Account {
+    return {
+        ...sight,
+        id: crypto.randomUUID(),
+        userId: user.id,
+        createdAt: "2026-10-14T10:00:00.000Z",
+        updatedAt: "2026-10-14T10:00:00.000Z",
+        deletedAt: null,
+        ...overrides,
+    };
+}
+
+/**
+ * The user's type with that name.
+ */
+async function typeNamed(name: string): Promise<TransactionType> {
+    const type = (await listTypes(user.id)).find((t) => t.name === name);
+    if (!type) throw new Error(`No type named ${name}`);
+    return type;
+}
+
+describe("pullChanges", () => {
+    it("brings what another device wrote, without sending it back", async () => {
+        const account = anAccount({ name: "Desde el otro teléfono" });
+        inCloud("accounts", account, "2026-10-14T10:00:01.000001+00:00");
+        await db.outbox.clear();
+
+        const result = await pullChanges();
+
+        expect(result.applied).toBe(1);
+        expect(await db.accounts.get(account.id)).toEqual(account);
+        expect(await db.outbox.count()).toBe(0);
+    });
+
+    it("asks only for what is new since the last pull, with a margin", async () => {
+        // A row stamped just before the last pull may commit just after it.
+        inCloud("accounts", anAccount(), "2026-10-14T10:00:00.000000+00:00");
+        await pullChanges();
+        const late = anAccount({ name: "Llegó tarde" });
+        const old = anAccount({ name: "Ya pasó" });
+        inCloud("accounts", late, "2026-10-14T09:59:50.000000+00:00");
+        inCloud("accounts", old, "2026-10-14T09:58:00.000000+00:00");
+
+        await pullChanges();
+
+        expect(await db.accounts.get(late.id)).toBeDefined();
+        expect(await db.accounts.get(old.id)).toBeUndefined();
+    });
+
+    it("keeps a pending local edit newer than the cloud's, to upload it", async () => {
+        const account = await createAccount(user.id, sight);
+        const edited = await updateAccount(account.id, { ...sight, name: "Editada aquí" });
+        inCloud(
+            "accounts",
+            { ...account, name: "Más vieja", updatedAt: "2000-01-01T00:00:00.000Z" },
+            "2026-10-14T10:00:00.000000+00:00",
+        );
+
+        const result = await pullChanges();
+
+        expect(await db.accounts.get(account.id)).toEqual(edited);
+        expect(await db.outbox.get(`accounts:${account.id}`)).toBeDefined();
+        expect(result.discarded).toEqual([]);
+    });
+
+    it("replaces a pending local edit with a newer one from the cloud, and says so", async () => {
+        // Last write wins by when it was made (decision 17); the pending one
+        // must not go up afterwards and undo the newer.
+        const account = await createAccount(user.id, sight);
+        const newer = {
+            ...account,
+            name: "Editada en el otro",
+            updatedAt: "2099-01-01T00:00:00.000Z",
+        };
+        inCloud("accounts", newer, "2026-10-14T10:00:00.000000+00:00");
+
+        const result = await pullChanges();
+
+        expect(await db.accounts.get(account.id)).toEqual(newer);
+        expect(await db.outbox.get(`accounts:${account.id}`)).toBeUndefined();
+        expect(result.discarded).toEqual([`accounts:${account.id}`]);
+    });
+
+    describe("transactions", () => {
+        let rut: Account;
+        let supermercado: TransactionType;
+
+        beforeEach(async () => {
+            await ensureDefaultTypes(user.id);
+            rut = await createAccount(user.id, sight);
+            supermercado = await typeNamed("Supermercado");
+        });
+
+        /**
+         * A purchase on the account with one line per amount.
+         */
+        function purchase(...amounts: number[]): TransactionInput {
+            return {
+                accountId: rut.id,
+                name: "Líder",
+                timestamp: "2026-10-14T15:00:00.000Z",
+                items: amounts.map((amount) => ({
+                    name: "Compra",
+                    typeId: supermercado.id,
+                    currency: "CLP",
+                    quantity: 1,
+                    amount,
+                    exchangeRate: 1,
+                })),
+            };
+        }
+
+        it("replaces a transaction whole when another device edited it later", async () => {
+            // The breakdown never mixes two versions (decision 60): the line
+            // only this device added, never uploaded, goes with its version.
+            const created = await createTransaction(user.id, purchase(-1000, -2000));
+            const [first, second] = await db.transactionItems
+                .where("transactionId")
+                .equals(created.id)
+                .sortBy("position");
+            await db.outbox.clear();
+            const added = {
+                ...first,
+                id: crypto.randomUUID(),
+                amount: -9000,
+                baseAmount: -9000,
+                updatedAt: "2026-10-14T16:00:00.000Z",
+            };
+            await db.transactionItems.put(added);
+
+            // In the cloud, the other device changed the first line later; the
+            // second did not change, so the pull does not bring it.
+            const transaction = await db.transactions.get(created.id);
+            if (!transaction) throw new Error("missing transaction");
+            const later = "2099-01-01T00:00:00.000Z";
+            inCloud(
+                "transactions",
+                { ...transaction, updatedAt: later },
+                "2026-10-14T17:00:01+00:00",
+            );
+            inCloud(
+                "transaction_items",
+                { ...first, amount: -1500, baseAmount: -1500, updatedAt: later },
+                "2026-10-14T17:00:01+00:00",
+            );
+            (tables.transaction_items ??= []).push({
+                ...toRemoteRow(second),
+                base_amount: second.baseAmount,
+                synced_at: "2026-10-14T12:00:00+00:00",
+            });
+            await db.syncState.put({
+                key: "pulled:transaction_items",
+                value: "2026-10-14T13:00:00+00:00",
+            });
+
+            const result = await pullChanges();
+
+            const items = await db.transactionItems
+                .where("transactionId")
+                .equals(created.id)
+                .toArray();
+            expect(items.map((item) => item.amount).sort()).toEqual([-1500, -2000]);
+            expect(await db.transactionItems.get(added.id)).toBeUndefined();
+            expect(await db.outbox.count()).toBe(0);
+            expect(result.discarded).toEqual([`transactionItems:${added.id}`]);
+        });
+
+        it("keeps a transaction whole when this device edited it later", async () => {
+            const created = await createTransaction(user.id, purchase(-1000));
+            const [line] = await db.transactionItems
+                .where("transactionId")
+                .equals(created.id)
+                .toArray();
+            const transaction = await db.transactions.get(created.id);
+            if (!transaction) throw new Error("missing transaction");
+            const older = "2000-01-01T00:00:00.000Z";
+            inCloud(
+                "transactions",
+                { ...transaction, name: "Vieja", updatedAt: older },
+                "2026-10-14T17:00:00+00:00",
+            );
+            inCloud(
+                "transaction_items",
+                { ...line, amount: -5, baseAmount: -5, updatedAt: older },
+                "2026-10-14T17:00:00+00:00",
+            );
+
+            await pullChanges();
+
+            expect((await db.transactions.get(created.id))?.name).toBe("Líder");
+            expect((await db.transactionItems.get(line.id))?.amount).toBe(-1000);
+            expect(await db.outbox.get(`transactions:${created.id}`)).toBeDefined();
+        });
+
+        it("derives what was paid of a debt again, counting payments not uploaded yet", async () => {
+            // Two payments made offline on two devices both count (decision 17).
+            const ana = await createContact(user.id, { name: "Ana" });
+            const debt = await createDebt(user.id, {
+                direction: "PAYABLE",
+                contactId: ana.id,
+                typeId: supermercado.id,
+                name: "Almuerzo",
+                currency: "CLP",
+                amount: 10000,
+                exchangeRate: 1,
+                dueDate: null,
+            });
+            await createTransaction(user.id, purchase(-3000), { paidDebtId: debt.id });
+
+            const elsewhere = {
+                id: crypto.randomUUID(),
+                userId: user.id,
+                accountId: rut.id,
+                accountRate: null,
+                name: "Pago desde el otro",
+                timestamp: "2026-10-14T18:00:00.000Z",
+                statementId: null,
+                paidDebtId: debt.id,
+                scheduledOccurrenceId: null,
+                transferId: null,
+                createdAt: "2026-10-14T18:00:00.000Z",
+                updatedAt: "2026-10-14T18:00:00.000Z",
+                deletedAt: null,
+            };
+            inCloud("transactions", elsewhere, "2026-10-14T18:00:01+00:00");
+            inCloud(
+                "transaction_items",
+                {
+                    id: crypto.randomUUID(),
+                    userId: user.id,
+                    transactionId: elsewhere.id,
+                    typeId: supermercado.id,
+                    name: "Pago",
+                    currency: "CLP",
+                    quantity: 1,
+                    amount: -4000,
+                    exchangeRate: 1,
+                    baseAmount: -4000,
+                    position: 0,
+                    createdAt: elsewhere.createdAt,
+                    updatedAt: elsewhere.updatedAt,
+                    deletedAt: null,
+                },
+                "2026-10-14T18:00:01+00:00",
+            );
+
+            await pullChanges();
+
+            expect(await db.debts.get(debt.id)).toMatchObject({
+                paidAmount: 7000,
+                status: "PARTIALLY_PAID",
+            });
+        });
+    });
+
+    describe("purges done on another device", () => {
+        it("leave an account's transactions here without it, as purging did there", async () => {
+            await ensureDefaultTypes(user.id);
+            const rut = await createAccount(user.id, sight);
+            const supermercado = await typeNamed("Supermercado");
+            const bought = await createTransaction(user.id, {
+                accountId: rut.id,
+                name: "Líder",
+                timestamp: "2026-10-14T15:00:00.000Z",
+                items: [
+                    {
+                        name: "Compra",
+                        typeId: supermercado.id,
+                        currency: "CLP",
+                        quantity: 1,
+                        amount: -1000,
+                        exchangeRate: 1,
+                    },
+                ],
+            });
+            await db.outbox.clear();
+            purgedInCloud("accounts", rut.id, "2026-10-14T18:00:00+00:00");
+
+            const result = await pullChanges();
+
+            expect(result.applied).toBe(1);
+            expect(await db.accounts.get(rut.id)).toBeUndefined();
+            expect((await db.transactions.get(bought.id))?.accountId).toBeNull();
+            expect(await db.outbox.count()).toBe(0);
+        });
+
+        it("send a type's references here to the wildcard of its kind (decision 13)", async () => {
+            await ensureDefaultTypes(user.id);
+            const mascotas = await typeNamed("Mascotas");
+            const otros = (await listTypes(user.id)).find(
+                (type) => type.isSystem && type.kind === "EXPENSE",
+            );
+            const rut = await createAccount(user.id, sight);
+            const vet = await createTransaction(user.id, {
+                accountId: rut.id,
+                name: "Veterinario",
+                timestamp: "2026-10-14T15:00:00.000Z",
+                items: [
+                    {
+                        name: "Consulta",
+                        typeId: mascotas.id,
+                        currency: "CLP",
+                        quantity: 1,
+                        amount: -20000,
+                        exchangeRate: 1,
+                    },
+                ],
+            });
+            purgedInCloud("transaction_types", mascotas.id, "2026-10-14T18:00:00+00:00");
+
+            await pullChanges();
+
+            expect(await db.transactionTypes.get(mascotas.id)).toBeUndefined();
+            const [item] = await db.transactionItems
+                .where("transactionId")
+                .equals(vet.id)
+                .toArray();
+            expect(item.typeId).toBe(otros?.id);
+        });
+
+        it("leave without person an open debt created here, still to go up (decision 47)", async () => {
+            await ensureDefaultTypes(user.id);
+            const ana = await createContact(user.id, { name: "Ana" });
+            const debt = await createDebt(user.id, {
+                direction: "PAYABLE",
+                contactId: ana.id,
+                typeId: (await typeNamed("Salud")).id,
+                name: "Dentista",
+                currency: "CLP",
+                amount: 20000,
+                exchangeRate: 1,
+                dueDate: null,
+            });
+            purgedInCloud("contacts", ana.id, "2026-10-14T18:00:00+00:00");
+
+            await pullChanges();
+
+            expect(await db.contacts.get(ana.id)).toBeUndefined();
+            expect((await db.debts.get(debt.id))?.contactId).toBeNull();
+            expect(await db.outbox.get(`debts:${debt.id}`)).toBeDefined();
+        });
+    });
+
+    it("leaves the replica and its markers as they were when the cloud cannot be reached", async () => {
+        inCloud("accounts", anAccount(), "2026-10-14T10:00:00+00:00");
+        failWith("Failed to fetch");
+
+        await expect(pullChanges()).rejects.toMatchObject({ message: "Failed to fetch" });
+
+        expect(await db.accounts.count()).toBe(0);
+        expect(await db.syncState.count()).toBe(0);
+    });
+});
