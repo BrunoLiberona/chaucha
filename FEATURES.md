@@ -407,4 +407,4 @@ Tres notas sobre el orden:
     - [ ] **Bajada y borrados:** bajar lo nuevo por `synced_at`, repetir en cada dispositivo los purgados, recalcular `paidAmount` y regenerar las instancias tras bajar, bajar todo en un dispositivo nuevo, y subir lo pendiente antes de cerrar sesión. Segunda etapa.
     - [ ] **Conflictos y sus excepciones:** `PAID` derivado de su pago, el comodín para lo que llega de un tipo purgado sin resucitar predeterminados, cuentas y personas purgadas en null, el reloj adelantado, y anotar las ediciones descartadas. Tercera etapa.
     - [ ] **Estado en la interfaz:** sin conexión, sincronizando o al día; el aviso de lo descartado; cerrar sesión con cambios pendientes; y la prueba end-to-end con dos dispositivos. Cuarta etapa.
-    - [ ] **Proyecto real:** `0013_sync.sql` aplicada solo en el stack local.
+    - [x] **Proyecto real** (2026-10-14): `0013_sync.sql` aplicada en el proyecto hospedado; `supabase test db --linked` pasa las 10 suites, 224 de 224.
