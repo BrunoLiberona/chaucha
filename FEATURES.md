@@ -33,7 +33,7 @@ Tres notas sobre el orden:
     - [x] Se debe ingresar un nombre para usar la aplicación.
     - [ ] Si se crea una cuenta, los cambios locales se sincronizarán con la nube.
     - [x] Si no se crea una cuenta, la aplicación debe funcionar completamente en modo local, sin bloquear ninguna funcionalidad salvo las que requieren conexión con otros usuarios (RF8, adjudicación de deudas a contactos vinculados).
-    - [ ] Un usuario en modo local puede crear una cuenta posteriormente, migrando todos sus datos locales existentes a la nube sin pérdida.
+    - [x] Un usuario en modo local puede crear una cuenta posteriormente, migrando todos sus datos locales existentes a la nube sin pérdida.
     - [x] Configurar las preferencias del usuario: moneda base y zona horaria, usadas para todos los cálculos de presupuesto y para determinar a qué mes pertenece cada transacción.
     - [x] Recuperar el acceso con una contraseña olvidada, mediante un enlace enviado por correo que permite elegir una nueva.
     - [x] Cambiar la contraseña desde los ajustes con la sesión iniciada.
@@ -50,6 +50,8 @@ Tres notas sobre el orden:
     - [x] **Sesión perdida** (2026-09-27): con una sesión revocada en el servidor (probado borrando `auth.sessions` en el stack local), la app ya no arranca como conectada ni falla con "Auth session missing!": verifica la sesión con `getUser` al arrancar y, si se revoca a mitad de uso, el cambio de contraseña lo detecta; en ambos casos Ajustes pide volver a iniciar sesión. Cerrar sesión en otra pestaña también deja de mostrar la cuenta como conectada. Contra el proyecto real se comprobó el cambio de contraseña tras volver a iniciar sesión y el aviso de sesión cerrada.
     - [x] **Recuperación contra el proyecto real** (2026-09-27): el enlace del correo vuelve a `/restablecer` con la sesión iniciada y la contraseña nueva queda activa. Requiere `http://localhost:5173/**` en las Redirect URLs del proyecto.
     - [x] **Suite end-to-end tras estos cambios** (2026-09-27): los 8 casos de Playwright del camino local siguen pasando con el mensaje nuevo del registro y las rutas de recuperación. Se repitió tras los arreglos de sesión perdida, con el mismo resultado.
+    - [x] **Migración de los datos locales, contra el stack local** (2026-10-14, con RF12): un usuario en modo local con dos cuentas, los 34 tipos predeterminados, una compra y un traspaso crea su cuenta desde Ajustes, la confirma desde Mailpit, y al volver todo queda en Postgres con su `user_id` local (decisión 18) y la cola vacía. Lo cubren además `outbox.test.ts` de `repositories` y `sync.test.ts`.
+    - [ ] **Cambios locales sincronizados:** desde RF12 suben solos mientras haya cuenta; falta bajar lo que escriban otros dispositivos, que llega con la segunda etapa de RF12.
 
 ## RF2: Gestionar Cuentas Bancarias
 
@@ -98,7 +100,7 @@ Tres notas sobre el orden:
     - [x] Editar las propiedades de un tipo de transacción.
     - [x] Eliminar un tipo de transacción. La eliminación es lógica: el tipo deja de aparecer en selectores, pero las transacciones históricas conservan su clasificación y los presupuestos de meses ya cerrados no cambian.
     - [x] Al eliminar un tipo padre, sus subcategorías se promueven a raíz conservando sus presupuestos.
-    - [ ] Purgar definitivamente un tipo eliminado, reasignando automáticamente al tipo comodín de su misma naturaleza todas las transacciones, deudas y recurrencias que lo usen. Sus presupuestos se eliminan.
+    - [x] Purgar definitivamente un tipo eliminado, reasignando automáticamente al tipo comodín de su misma naturaleza todas las transacciones, deudas y recurrencias que lo usen. Sus presupuestos se eliminan.
     - [x] Antes de purgar, advertir cuántas transacciones, deudas y recurrencias se van a reasignar y a qué tipo comodín, exigiendo confirmación explícita. La operación no se puede deshacer.
     - [x] Los tipos comodín son Otros (Gasto), Otros ingresos (Ingreso) y Traspaso (Traspaso). Son tipos de sistema: no se pueden eliminar, ni purgar, ni anidar como subcategoría, ni recibir subcategorías.
     - [x] Anidar tipos de transacción como subcategorías de otro tipo, con al menos un nivel de profundidad.
@@ -117,7 +119,7 @@ Tres notas sobre el orden:
     - [x] **Políticas RLS contra el proyecto real** (2026-09-28): con `0004_transaction_types.sql` aplicada, `supabase test db --linked` pasa 23 de 23 en `rls_transaction_types`, 16 de 16 en `rls_accounts` y 12 de 12 en `rls_users`.
     - [x] **Reasignación de transacciones al purgar** (2026-09-29, con RF4): purgar pasa los ítems del tipo al comodín de su naturaleza, también los borrados, y el aviso cuenta las transacciones vivas. En navegador, purgar Mascotas avisa "1 transacción" y la deja en Otros. En Postgres, la clave del tipo impide purgar un tipo con ítems sin reasignarlos antes.
     - [x] **Reasignación de recurrencias** (2026-10-06, con RF7): purgar un tipo pasa sus recurrencias, también las eliminadas, al comodín de su naturaleza, y el aviso las cuenta. Cuando una hoja recibe su primera subcategoría, sus recurrencias pasan a ella como sus ítems, y un tipo con recurrencias no puede pasar a ser traspaso. En Postgres, la clave del tipo impide purgarlo sin reasignar antes sus recurrencias. Lo cubren `recurring.test.ts` y `rls_recurring.test.sql`.
-    - [ ] **Reasignación de deudas:** su conteo es 0 hasta RF9, que agrega su tabla a `purgePreview` y a `purgeType`.
+    - [x] **Reasignación de deudas** (2026-10-07 con RF9, verificada el 2026-10-14): purgar un tipo pasa sus deudas al comodín de su naturaleza y el aviso las cuenta (`countDebtsOfTypes` y `retypeDebts`). En Postgres, la clave del tipo impide purgarlo sin reasignar antes sus deudas. Lo cubren `debts.test.ts`, que falla si se quita la reasignación, y `rls_debts.test.sql`.
     - [x] **Clasificación histórica al eliminar** (2026-09-29, con RF4): la lista de movimientos sigue mostrando el tipo eliminado, marcado "(eliminada)", y el editor lo conserva en la transacción que ya lo tenía.
     - [x] **Meses cerrados al eliminar** (2026-10-03, con RF6): un tipo eliminado conserva su presupuesto hasta el mes en que se eliminó y sus gastos siguen en su mes (decisión 37). Lo cubre `budget.test.ts`.
     - [x] **Aviso de reclasificación con conteo** (2026-09-29, con RF4): el aviso dice cuántas transacciones del tipo y de sus subcategorías cambian de naturaleza.
@@ -150,7 +152,8 @@ Tres notas sobre el orden:
     - [x] **Asociar ítems a otras personas, y borrar sus deudas en cascada** (2026-10-07, con RF9): cada ítem de un gasto que sale de la cuenta se adjudica por persona, por monto o porcentaje, y cada parte es una deuda a favor con el tipo, la moneda y la tasa del ítem. Editar la transacción edita esas deudas, y quitar el ítem o eliminar la transacción las elimina, conservando sus cobros. Lo cubren `debts.test.ts`, `schemas.test.ts`, `TransactionEditor.test.tsx` y `e2e/rf9-local.spec.ts`.
     - [x] **Orígenes distintos del manual** (2026-10-08, con RF10): las columnas existen y el origen se deriva de ellas, con la restricción de uno como máximo en el cliente y en Postgres. El de traspaso llegó con RF5 (2026-10-02), el de instancia con RF7 y el de pago de deuda con RF9, cada uno con su clave foránea. El aporte a un ahorro es una pata de traspaso, y es el traspaso el que sabe qué instancia ejecutó (decisión 51), así que no necesita columna propia en la transacción.
     - [x] **Bug: el formulario se reinicia al llegar por un enlace** (encontrado el 2026-10-07 con RF9, corregido el 2026-10-09 antes de RF11): cada editor llama al montarse a `load()` de los stores que usa, y `load()` ponía el estado en `loading` y vaciaba la lista aunque ya estuviera cargada, así que el formulario se desmontaba un instante y volvía con sus valores iniciales. Ahora cada store recuerda para qué usuario cargó: solo vacía y pasa a `loading` si es otro (para que la lista del anterior no se vea tras cambiar de sesión), y para el mismo relee en su lugar. Lo cubren una prueba por store, una de `TransactionEditor.test.tsx` que escribe mientras los stores se recargan bajo el formulario (sin el arreglo, el campo desaparece), y `e2e/rf9-local.spec.ts`, que ahora entra a las páginas de pago por el enlace.
-    - [ ] **Sincronización:** las transacciones viven solo en el dispositivo hasta RF12. Como la unidad se verifica al commit, RF12 tiene que subir cada transacción con sus ítems en una sola transacción de Postgres, y sin `base_amount`, que es generada.
+    - [x] **Subida como unidad** (2026-10-14, con RF12): cada transacción sube con todos sus ítems, también los borrados, en una sola transacción de Postgres y sin `base_amount`. Lo cubren `push.test.ts`, `rows.test.ts` y `sync_push.test.sql`.
+    - [ ] **Sincronización:** falta bajar las transacciones de otros dispositivos, con la misma unidad, en la segunda etapa de RF12.
 
 ## RF5: Registrar Traspasos entre Cuentas
 
@@ -175,7 +178,8 @@ Tres notas sobre el orden:
     - [x] **Políticas RLS contra el proyecto real** (2026-10-03): con `0007_transfers.sql` aplicada, `supabase test db --linked` pasa 18 de 18 en `rls_transfers`, 30 de 30 en `rls_transactions`, 23 de 23 en `rls_transaction_types`, 16 de 16 en `rls_accounts` y 12 de 12 en `rls_users`.
     - [x] **Fuera del presupuesto** (2026-10-03, con RF6): las patas quedan fuera de las cifras del mes por su `transferId`, aunque su categoría pase después a ser de gasto. Lo cubre `budget.test.ts`.
     - [ ] **Pagos de facturación y ahorros:** ejecutar un ahorro crea su traspaso por este mismo repositorio, con `Transfer.scheduledOccurrenceId` apuntando a la instancia (2026-10-08, con RF10). Falta el pago de una facturación, que necesita `CreditStatement`.
-    - [ ] **Sincronización:** los traspasos viven solo en el dispositivo hasta RF12. Como las patas se verifican al commit, RF12 tiene que subir cada traspaso con sus dos patas y sus ítems en una sola transacción de Postgres.
+    - [x] **Subida como unidad** (2026-10-14, con RF12): cada traspaso sube con sus dos patas y sus ítems en una sola transacción de Postgres, y una pata nunca sube sola. Lo cubren `push.test.ts` y `sync_push.test.sql`, y en navegador un traspaso registrado en modo local llegó entero al registrarse.
+    - [ ] **Sincronización:** falta bajar los traspasos de otros dispositivos, en la segunda etapa de RF12.
 
 ## RF6: Visualizar Movimientos vs. Presupuesto
 
@@ -382,7 +386,7 @@ Tres notas sobre el orden:
 
 - Criterios de Aceptación:
 
-    - [ ] Todas las operaciones de escritura funcionan sin conexión, encolándose localmente hasta poder sincronizarse.
+    - [x] Todas las operaciones de escritura funcionan sin conexión, encolándose localmente hasta poder sincronizarse.
     - [ ] Al recuperar la conexión, los cambios locales pendientes se envían a la nube y los cambios remotos se descargan, sin intervención del usuario.
     - [ ] Las eliminaciones se propagan a todos los dispositivos, incluidos los que estaban sin conexión al momento de eliminar.
     - [ ] Ante ediciones concurrentes del mismo registro en dos dispositivos, gana la edición más reciente según la marca de tiempo del dispositivo que la hizo, no la del momento en que llegó al servidor.
@@ -394,3 +398,13 @@ Tres notas sobre el orden:
     - [ ] El reloj de un dispositivo desajustado no puede hacer que sus cambios ganen indefinidamente: el servidor rechaza marcas de tiempo muy adelantadas respecto de la suya.
     - [ ] Un usuario solo puede leer y escribir sus propios datos, salvo los que le hayan sido compartidos explícitamente por una conexión aceptada (RF8).
     - [ ] Mostrar el estado de sincronización: sin conexión, sincronizando, o al día.
+
+- Verificación:
+
+    - [x] **Cola y subida, suite automatizada** (2026-10-14, etapa 1): 41 pruebas nuevas de Vitest (884 en total), sobre la cola (una entrada por fila, en el orden de su primera escritura, en la misma transacción que la escritura, el purgado como eliminación, y sin anotar el vaciado ni las migraciones de esquema), el encolado de la réplica una vez por usuario y delante de lo pendiente, la forma de las filas de las 14 tablas contra las columnas de Postgres, las unidades de transacción y de traspaso, el orden de las filas que se apuntan dentro de un lote, lo que se edita mientras sube, lo rechazado apartado sin frenar lo demás, la nube que no responde, y el ciclo que sube al arrancar, tras una escritura y al volver la conexión, solo con sesión. La réplica pasa a la versión 12. Se comprobó, rompiendo el código a propósito, que cada regla clave hace fallar su prueba.
+    - [x] **Subida en Postgres** (2026-10-14): `supabase/tests/sync_push.test.sql` (pgTAP) pasa 25 de 25 contra el stack local con `0013_sync.sql` aplicada, y las 10 suites 224 de 224. Comprueba que solo una sesión iniciada sube; que una edición más vieja o igual de vieja que la guardada pierda y lo diga; que `synced_at` lo selle el servidor y avance con cada escritura; que nadie suba filas a nombre de otro ni se adueñe de una ajena por su id; que una transacción con sus ítems y un traspaso con sus patas pasen los chequeos diferidos; que una versión vieja de una transacción no escriba ninguno de sus ítems y una más nueva, aunque solo edite un ítem, reemplace el desglose entero; que una segunda instancia para la misma fecha se descarte sin error; y que purgar un tipo reasigne al comodín lo que el dispositivo no conocía. Se comprobó que quitar la comparación de `updatedAt`, la lápida de los ítems que faltan, la decisión por unidad y la reasignación hace fallar sus pruebas.
+    - [x] **Sin conexión y de vuelta, contra el stack local** (2026-10-14): con la API detenida, editar una compra la deja en la cola; al volver la conexión sube sola y Postgres queda con el monto nuevo. Esta prueba encontró que, abierta sin conexión, la aplicación arrancaba como local y el ciclo de subida no corría al reconectar; corregido (decisión 62) y cubierto por `sync.test.ts`.
+    - [ ] **Bajada y borrados:** bajar lo nuevo por `synced_at`, repetir en cada dispositivo los purgados, recalcular `paidAmount` y regenerar las instancias tras bajar, bajar todo en un dispositivo nuevo, y subir lo pendiente antes de cerrar sesión. Segunda etapa.
+    - [ ] **Conflictos y sus excepciones:** `PAID` derivado de su pago, el comodín para lo que llega de un tipo purgado sin resucitar predeterminados, cuentas y personas purgadas en null, el reloj adelantado, y anotar las ediciones descartadas. Tercera etapa.
+    - [ ] **Estado en la interfaz:** sin conexión, sincronizando o al día; el aviso de lo descartado; cerrar sesión con cambios pendientes; y la prueba end-to-end con dos dispositivos. Cuarta etapa.
+    - [x] **Proyecto real** (2026-10-14): `0013_sync.sql` aplicada en el proyecto hospedado; `supabase test db --linked` pasa las 10 suites, 224 de 224.

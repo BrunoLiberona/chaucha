@@ -1,0 +1,342 @@
+import { describe, expect, it } from "vitest";
+import { REMOTE_TABLES, toRemoteRow } from "./rows";
+import type { SyncedTable } from "../lib/outbox";
+import type {
+    Account,
+    Budget,
+    BudgetRule,
+    Contact,
+    Debt,
+    RecurringSplit,
+    RecurringTransaction,
+    SavingSchedule,
+    ScheduledOccurrence,
+    Transaction,
+    TransactionItem,
+    TransactionType,
+    Transfer,
+    User,
+} from "../types";
+
+/**
+ * Pins the shape of every synced row, as `sync.test.ts` did for `users`.
+ * Postgres ignores a field it does not have instead of failing, so a field
+ * renamed on one side would simply never reach the cloud. The expected
+ * columns are those of the migrations, without the generated ones and
+ * `synced_at`; the rows are typed `Required`, so a field added to the model
+ * fails to compile here until it is listed.
+ */
+
+interface Rows {
+    users: User;
+    accounts: Account;
+    transactionTypes: TransactionType;
+    budgetRules: BudgetRule;
+    budgets: Budget;
+    contacts: Contact;
+    recurringTransactions: RecurringTransaction;
+    recurringSplits: RecurringSplit;
+    savingSchedules: SavingSchedule;
+    scheduledOccurrences: ScheduledOccurrence;
+    transfers: Transfer;
+    transactions: Transaction;
+    transactionItems: TransactionItem;
+    debts: Debt;
+}
+
+const stamps = {
+    id: "row-1",
+    createdAt: "2026-10-14T12:00:00.000Z",
+    updatedAt: "2026-10-14T12:00:00.000Z",
+    deletedAt: null,
+};
+
+const rows: { [T in SyncedTable]: Required<Rows[T]> } = {
+    users: {
+        ...stamps,
+        uid: "auth-uid",
+        name: "Bruno",
+        email: "bruno@correo.com",
+        baseCurrency: "CLP",
+        timezone: "America/Santiago",
+    },
+    accounts: {
+        ...stamps,
+        userId: "user-1",
+        name: "Visa",
+        institution: "Banco de Chile",
+        type: "CREDIT_CARD",
+        currency: "CLP",
+        initialBalance: -300000,
+        creditLimit: 1500000,
+        statementClosingDay: 25,
+        paymentDueDay: 5,
+        paymentAccountId: "account-2",
+    },
+    transactionTypes: {
+        ...stamps,
+        userId: "user-1",
+        parentId: null,
+        name: "Mascotas",
+        icon: "🐶",
+        color: "#64748b",
+        kind: "EXPENSE",
+        isSystem: false,
+    },
+    budgetRules: { ...stamps, typeId: "type-1", validFrom: "2026-10", amount: 50000 },
+    budgets: { ...stamps, typeId: "type-1", year: 2026, month: 10, amount: 0 },
+    contacts: {
+        ...stamps,
+        userId: "user-1",
+        linkedUserId: null,
+        name: "Ana",
+        status: "NONE",
+        debtPermission: "NONE",
+    },
+    recurringTransactions: {
+        ...stamps,
+        userId: "user-1",
+        accountId: "account-1",
+        typeId: "type-1",
+        name: "Arriendo",
+        currency: "CLP",
+        amount: 400000,
+        recurrence: "MONTHLY",
+        startDate: "2026-10-01",
+        endDate: null,
+        totalRepetitions: 12,
+        referenceRate: null,
+        status: "ACTIVE",
+    },
+    recurringSplits: {
+        ...stamps,
+        userId: "user-1",
+        recurringTransactionId: "recurring-1",
+        contactId: "contact-1",
+        mode: "PERCENT",
+        value: 50,
+    },
+    savingSchedules: {
+        ...stamps,
+        userId: "user-1",
+        accountId: "account-2",
+        sourceAccountId: "account-1",
+        name: "Vacaciones",
+        currency: "CLP",
+        recurrence: "MONTHLY",
+        startDate: "2026-10-01",
+        endDate: null,
+        totalRepetitions: null,
+        status: "ACTIVE",
+        amountMode: "FIXED",
+        amount: 50000,
+        minAmount: null,
+        maxAmount: null,
+        referenceRate: null,
+    },
+    scheduledOccurrences: {
+        ...stamps,
+        userId: "user-1",
+        recurringTransactionId: "recurring-1",
+        savingScheduleId: null,
+        scheduledDate: "2026-11-01",
+        date: "2026-11-03",
+        amount: 400000,
+        exchangeRate: 1,
+        baseAmount: 400000,
+        status: "PENDING",
+        edited: true,
+    },
+    transfers: {
+        ...stamps,
+        userId: "user-1",
+        fromAccountId: "account-1",
+        toAccountId: "account-2",
+        timestamp: "2026-10-14T15:00:00.000Z",
+        exchangeRate: null,
+        scheduledOccurrenceId: null,
+    },
+    transactions: {
+        ...stamps,
+        userId: "user-1",
+        accountId: "account-1",
+        accountRate: 950,
+        name: "Libro",
+        timestamp: "2026-10-14T15:00:00.000Z",
+        statementId: null,
+        paidDebtId: null,
+        scheduledOccurrenceId: null,
+        transferId: null,
+    },
+    transactionItems: {
+        ...stamps,
+        userId: "user-1",
+        transactionId: "transaction-1",
+        typeId: "type-1",
+        name: "Libro",
+        currency: "USD",
+        quantity: 1,
+        amount: -20,
+        exchangeRate: 950,
+        baseAmount: -19000,
+        position: 0,
+    },
+    debts: {
+        ...stamps,
+        userId: "user-1",
+        createdByUserId: "user-1",
+        contactId: "contact-1",
+        sharedId: null,
+        direction: "RECEIVABLE",
+        typeId: "type-1",
+        name: "Farmacia",
+        currency: "CLP",
+        amount: 10000,
+        paidAmount: 4000,
+        exchangeRate: 1,
+        baseAmount: 10000,
+        paidBaseAmount: 4000,
+        status: "PARTIALLY_PAID",
+        approvalStatus: "AUTO",
+        dueDate: "2026-10-31",
+        paidAt: null,
+        originId: "item-1",
+        originDebtId: null,
+    },
+};
+
+const stampColumns = ["created_at", "deleted_at", "id", "updated_at"];
+
+const columns: Record<string, string[]> = {
+    users: ["base_currency", "email", "name", "timezone", "uid"],
+    accounts: [
+        "credit_limit",
+        "currency",
+        "initial_balance",
+        "institution",
+        "name",
+        "payment_account_id",
+        "payment_due_day",
+        "statement_closing_day",
+        "type",
+        "user_id",
+    ],
+    transaction_types: ["color", "icon", "is_system", "kind", "name", "parent_id", "user_id"],
+    budget_rules: ["amount", "type_id", "valid_from"],
+    budgets: ["amount", "month", "type_id", "year"],
+    contacts: ["debt_permission", "linked_user_id", "name", "status", "user_id"],
+    recurring_transactions: [
+        "account_id",
+        "amount",
+        "currency",
+        "end_date",
+        "name",
+        "recurrence",
+        "reference_rate",
+        "start_date",
+        "status",
+        "total_repetitions",
+        "type_id",
+        "user_id",
+    ],
+    recurring_splits: ["contact_id", "mode", "recurring_transaction_id", "user_id", "value"],
+    saving_schedules: [
+        "account_id",
+        "amount",
+        "amount_mode",
+        "currency",
+        "end_date",
+        "max_amount",
+        "min_amount",
+        "name",
+        "recurrence",
+        "reference_rate",
+        "source_account_id",
+        "start_date",
+        "status",
+        "total_repetitions",
+        "user_id",
+    ],
+    scheduled_occurrences: [
+        "amount",
+        "date",
+        "edited",
+        "exchange_rate",
+        "recurring_transaction_id",
+        "saving_schedule_id",
+        "scheduled_date",
+        "status",
+        "user_id",
+    ],
+    transfers: [
+        "exchange_rate",
+        "from_account_id",
+        "scheduled_occurrence_id",
+        "timestamp",
+        "to_account_id",
+        "user_id",
+    ],
+    transactions: [
+        "account_id",
+        "account_rate",
+        "name",
+        "paid_debt_id",
+        "scheduled_occurrence_id",
+        "statement_id",
+        "timestamp",
+        "transfer_id",
+        "user_id",
+    ],
+    transaction_items: [
+        "amount",
+        "currency",
+        "exchange_rate",
+        "name",
+        "position",
+        "quantity",
+        "transaction_id",
+        "type_id",
+        "user_id",
+    ],
+    debts: [
+        "amount",
+        "approval_status",
+        "contact_id",
+        "created_by_user_id",
+        "currency",
+        "direction",
+        "due_date",
+        "exchange_rate",
+        "name",
+        "origin_debt_id",
+        "origin_id",
+        "paid_amount",
+        "paid_at",
+        "shared_id",
+        "status",
+        "type_id",
+        "user_id",
+    ],
+};
+
+describe("toRemoteRow", () => {
+    it.each(Object.keys(REMOTE_TABLES) as SyncedTable[])(
+        "sends a %s row as exactly the columns of its Postgres table",
+        (table) => {
+            const remote = toRemoteRow(rows[table]);
+
+            expect(Object.keys(remote).sort()).toEqual(
+                [...stampColumns, ...columns[REMOTE_TABLES[table]]].sort(),
+            );
+        },
+    );
+
+    it("keeps the values, and leaves out what Postgres generates", () => {
+        expect(toRemoteRow(rows.transactionItems)).toMatchObject({
+            transaction_id: "transaction-1",
+            exchange_rate: 950,
+            amount: -20,
+        });
+        expect(toRemoteRow(rows.debts)).not.toHaveProperty("paid_base_amount");
+    });
+});

@@ -45,12 +45,12 @@ function anAccount(overrides: Partial<Account> = {}): Account {
 }
 
 describe("schema", () => {
-    it("declares version 11 with the indexes the queries need", () => {
+    it("declares version 12 with the indexes the queries need", () => {
         // A failure here means someone edited an existing `.version()` instead
         // of adding a new one. Doing that leaves devices that already ran the
         // old version with a schema nobody upgrades. Every new table or index
         // goes in as an additional version, with its own migration test below.
-        expect(db.verno).toBe(11);
+        expect(db.verno).toBe(12);
         expect(db.users.schema.primKey.keyPath).toBe("id");
         expect(db.users.schema.indexes.map((index) => index.name).sort()).toEqual([
             "uid",
@@ -119,6 +119,10 @@ describe("schema", () => {
             "updatedAt",
             "userId",
         ]);
+        expect(db.outbox.schema.primKey.keyPath).toBe("key");
+        expect(db.outbox.schema.indexes.map((index) => index.name)).toEqual(["seq"]);
+        expect(db.syncState.schema.primKey.keyPath).toBe("key");
+        expect(db.syncState.schema.indexes).toEqual([]);
     });
 
     it("stores fields that are not indexed, such as the name", async () => {
@@ -532,6 +536,61 @@ describe("upgrade from version 10", () => {
             accountId: "a-1",
             accountRate: null,
         });
+    });
+});
+
+describe("upgrade from version 11", () => {
+    it("keeps the rows of a device that ran RF11, with an empty outbox", async () => {
+        // Rebuild the device as RF11 left it: version 11, with an account. Its
+        // rows reach the outbox when the replica is enqueued, not here.
+        db.close();
+        await Dexie.delete("payments-app");
+        const old = new Dexie("payments-app");
+        old.version(1).stores({ users: "id, uid, updatedAt" });
+        old.version(2).stores({ accounts: "id, userId, paymentAccountId, updatedAt" });
+        old.version(3).stores({
+            transactionTypes: "id, userId, parentId, updatedAt",
+            budgetRules: "id, typeId, updatedAt",
+            budgets: "id, typeId, updatedAt",
+        });
+        old.version(4).stores({
+            transactions: "id, userId, accountId, updatedAt",
+            transactionItems: "id, userId, transactionId, typeId, updatedAt",
+        });
+        old.version(5).stores({});
+        old.version(6).stores({
+            transfers: "id, userId, fromAccountId, toAccountId, updatedAt",
+            transactions: "id, userId, accountId, transferId, updatedAt",
+        });
+        old.version(7).stores({
+            recurringTransactions: "id, userId, accountId, typeId, updatedAt",
+            scheduledOccurrences: "id, userId, recurringTransactionId, updatedAt",
+            transactions: "id, userId, accountId, transferId, scheduledOccurrenceId, updatedAt",
+        });
+        old.version(8).stores({
+            contacts: "id, userId, updatedAt",
+            recurringSplits: "id, userId, recurringTransactionId, contactId, updatedAt",
+        });
+        old.version(9).stores({
+            debts: "id, userId, contactId, typeId, originId, originDebtId, updatedAt",
+            transactions:
+                "id, userId, accountId, transferId, scheduledOccurrenceId, paidDebtId, updatedAt",
+        });
+        old.version(10).stores({
+            savingSchedules: "id, userId, accountId, sourceAccountId, updatedAt",
+            scheduledOccurrences: "id, userId, recurringTransactionId, savingScheduleId, updatedAt",
+            transfers: "id, userId, fromAccountId, toAccountId, scheduledOccurrenceId, updatedAt",
+        });
+        old.version(11).stores({});
+        await old.table("users").add(aUser());
+        await old.table("accounts").add(anAccount());
+        old.close();
+
+        await db.open();
+
+        expect(await db.accounts.get("account-1")).toEqual(anAccount());
+        expect(await db.outbox.count()).toBe(0);
+        expect(await db.syncState.count()).toBe(0);
     });
 });
 

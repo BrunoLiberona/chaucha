@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from "dexie";
+import { outboxMiddleware, type OutboxEntry, type SyncStateEntry } from "./outbox";
 import type {
     Account,
     Budget,
@@ -39,6 +40,8 @@ class AppDatabase extends Dexie {
     recurringSplits!: EntityTable<RecurringSplit, "id">;
     debts!: EntityTable<Debt, "id">;
     savingSchedules!: EntityTable<SavingSchedule, "id">;
+    outbox!: EntityTable<OutboxEntry, "key">;
+    syncState!: EntityTable<SyncStateEntry, "key">;
 
     constructor() {
         super("payments-app");
@@ -161,10 +164,37 @@ class AppDatabase extends Dexie {
                         row.accountRate = null;
                     });
             });
+
+        // RF12. Each synced row with changes the cloud has not received has
+        // an outbox entry, uploaded in the order of `seq` (decision 61).
+        // `syncState` keeps the device's sync bookkeeping by name.
+        this.version(12).stores({
+            outbox: "key, seq",
+            syncState: "key",
+        });
+
+        this.use(
+            outboxMiddleware(() => {
+                for (const listener of writeListeners) listener();
+            }),
+        );
     }
 }
 
+const writeListeners = new Set<() => void>();
+
 export const db = new AppDatabase();
+
+/**
+ * Runs `listener` after every write that leaves something for the cloud, so
+ * the upload can be scheduled. Returns the function that stops it.
+ */
+export function onSyncedWrite(listener: () => void): () => void {
+    writeListeners.add(listener);
+    return () => {
+        writeListeners.delete(listener);
+    };
+}
 
 /**
  * Wipes the local replica. Used on sign-out: cloud data is pulled again on the
