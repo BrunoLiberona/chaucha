@@ -2,6 +2,7 @@ import type { JSX } from "react";
 import { useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { onAuthChange } from "./services/auth";
+import { startSync } from "./services/sync";
 import AccountEditor from "./routes/AccountEditor";
 import Accounts from "./routes/Accounts";
 import ContactEditor from "./routes/ContactEditor";
@@ -83,6 +84,7 @@ function RequireSignedOut({ children }: { children: React.ReactNode }): JSX.Elem
 function App(): JSX.Element {
     const bootstrap = useSession((s) => s.bootstrap);
     const handleAuthChange = useSession((s) => s.handleAuthChange);
+    const accountUid = useSession((s) => s.user?.uid ?? null);
 
     useEffect(() => {
         void bootstrap();
@@ -90,6 +92,11 @@ function App(): JSX.Element {
             void handleAuthChange(session);
         });
     }, [bootstrap, handleAuthChange]);
+
+    // RF12: while an account backs the device, its changes keep going up. Not
+    // `isSignedIn`: opened offline, the session cannot be confirmed and the
+    // app starts as local, but its writes still have to go up on reconnecting.
+    useEffect(() => (accountUid ? startSync() : undefined), [accountUid]);
 
     return (
         <BrowserRouter>

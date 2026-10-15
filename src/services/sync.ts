@@ -1,14 +1,17 @@
 import type { Session } from "@supabase/supabase-js";
-import { db } from "../lib/db";
+import { db, onSyncedWrite } from "../lib/db";
 import { requireSupabase } from "../lib/supabase";
+import { enqueueReplica, markReplicaEnqueued } from "../repositories/outbox";
 import { getCurrentUser, updateUser } from "../repositories/users";
 import type { User } from "../types";
+import { getSession } from "./auth";
+import { pushPending } from "./push";
 
 /**
- * Synchronization of the `User` entity (RF1). The rest of RF12 — mutation
- * queue, incremental pull, conflict resolution — arrives with the other
- * entities; this holds only the piece RF1 needs: adopting a session and leaving
- * the user row consistent between device and cloud.
+ * Synchronization with the cloud (RF12): adopting a session, which leaves the
+ * user row consistent between device and cloud (RF1), and the loop that keeps
+ * uploading the outbox while there is an account. The upload itself is in
+ * `push.ts`.
  */
 
 /**
@@ -97,15 +100,16 @@ export async function pushUser(user: User): Promise<void> {
  *   cloud's user row wins. If it is a different user from the one on the device,
  *   the whole replica is replaced, accounts included: Settings warns about it
  *   before signing in, and leaving them would keep rows pointing at a user no
- *   longer on the device. If it is the same user, their data stays: until RF12
- *   uploads it, the device holds the only copy.
+ *   longer on the device. If it is the same user, their data stays: whatever
+ *   the outbox still holds has not reached the cloud yet.
  * - **The account has no user** — this is the sign-up of someone who had been
  *   using the app in local mode. The local row keeps its `id` and only gets
  *   `uid` and `email` filled in (decision 18), which is what later allows
  *   uploading everything already created without reassigning its `userId`.
  *
- * Merging the local data into the existing account instead of discarding it is
- * RF12's job, once there is a queue to upload it through.
+ * Merging the local data into the existing account instead of discarding it
+ * was left out of RF12: the default types and their budgets have ids derived
+ * from the user (decision 25), so merging means remapping them.
  */
 export async function adoptSession(session: Session): Promise<User> {
     // Find out whether the account already came with data in the cloud.
@@ -119,6 +123,8 @@ export async function adoptSession(session: Session): Promise<User> {
         await db.transaction("rw", db.tables, async () => {
             if (local?.id !== remote.id) {
                 await Promise.all(db.tables.map((table) => table.clear()));
+                // Nothing on the device is theirs yet, so there is nothing to upload.
+                await markReplicaEnqueued(remote.id);
             }
             await db.users.put(remote);
         });
@@ -138,4 +144,94 @@ export async function adoptSession(session: Session): Promise<User> {
     const migrated = await updateUser(local.id, { uid, email });
     await pushUser(migrated);
     return migrated;
+}
+
+/**
+ * Keeps the outbox going up while the device's user has an account (RF12):
+ * right away, a couple of seconds after each write, when the connection
+ * comes back, when the app gets the focus again, and every minute. Returns
+ * the function that stops it.
+ *
+ * Before the first upload the whole replica is enqueued once, which is what
+ * takes what was created in local mode, or before RF12, to the cloud (RF1).
+ * A failed attempt is left for the next one: everything stays in the outbox.
+ * So is an attempt without a session, such as after signing out in another
+ * tab: the cloud would refuse every row, and they would be set aside.
+ */
+export function startSync(): () => void {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let running: Promise<void> | null = null;
+    let again = false;
+    let retryRefused = true;
+
+    /**
+     * One upload at a time in this tab; a trigger during one runs another
+     * right after, so no write is left waiting for the next minute.
+     */
+    function run(): void {
+        if (running) {
+            again = true;
+            return;
+        }
+        running = exclusive(async () => {
+            const user = await getCurrentUser();
+            if (!user?.uid || !(await getSession())) return;
+            await enqueueReplica(user.id);
+            await pushPending(retryRefused);
+            retryRefused = false;
+        })
+            .catch(() => {
+                // Offline or unreachable: the next trigger tries again.
+            })
+            .finally(() => {
+                running = null;
+                if (again) {
+                    again = false;
+                    run();
+                }
+            });
+    }
+
+    /** Uploads once the writes in progress settle. */
+    function soon(): void {
+        clearTimeout(timer);
+        timer = setTimeout(run, 2000);
+    }
+
+    /** Uploads when the app comes back to the screen. */
+    function onVisible(): void {
+        if (document.visibilityState === "visible") run();
+    }
+
+    const stopWrites = onSyncedWrite(soon);
+    const every = setInterval(run, 60_000);
+    window.addEventListener("online", run);
+    window.addEventListener("focus", run);
+    document.addEventListener("visibilitychange", onVisible);
+    run();
+
+    return () => {
+        stopWrites();
+        clearTimeout(timer);
+        clearInterval(every);
+        window.removeEventListener("online", run);
+        window.removeEventListener("focus", run);
+        document.removeEventListener("visibilitychange", onVisible);
+    };
+}
+
+/**
+ * Runs a sync step in one tab at a time: two tabs uploading the same outbox
+ * would send everything twice. When another tab holds it, this one skips the
+ * turn. Without the Web Locks API, as in tests, it just runs.
+ */
+async function exclusive(task: () => Promise<void>): Promise<void> {
+    const locks = navigator.locks as LockManager | undefined;
+    if (!locks) {
+        await task();
+        return;
+    }
+    await locks.request("payments-app-sync", { ifAvailable: true }, async (lock) => {
+        if (lock) await task();
+    });
 }

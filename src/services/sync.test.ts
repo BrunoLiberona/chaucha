@@ -1,9 +1,10 @@
-import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { PostgrestError, type Session, type SupabaseClient } from "@supabase/supabase-js";
-import { adoptSession, pushUser } from "./sync";
-import { requireSupabase } from "../lib/supabase";
+import { adoptSession, pushUser, startSync } from "./sync";
+import { getSupabase, requireSupabase } from "../lib/supabase";
 import { db } from "../lib/db";
 import { createAccount } from "../repositories/accounts";
+import { enqueueReplica } from "../repositories/outbox";
 import { createUser } from "../repositories/users";
 import type { User } from "../types";
 
@@ -27,6 +28,7 @@ let eq: Mock;
 let maybeSingle: Mock;
 let upsert: Mock;
 let from: Mock;
+let rpc: Mock;
 
 beforeEach(() => {
     // PostgREST is a fluent builder: each call returns the next link of the
@@ -37,8 +39,12 @@ beforeEach(() => {
     select = vi.fn(() => ({ eq }));
     upsert = vi.fn().mockResolvedValue({ error: null });
     from = vi.fn(() => ({ select, upsert }));
+    rpc = vi.fn().mockResolvedValue({ data: { now: "", stale: [] }, error: null });
 
-    vi.mocked(requireSupabase).mockReturnValue({ from } as unknown as SupabaseClient);
+    vi.mocked(requireSupabase).mockReturnValue({ from, rpc } as unknown as SupabaseClient);
+    vi.mocked(getSupabase).mockReturnValue({
+        auth: { getSession: () => Promise.resolve({ data: { session }, error: null }) },
+    } as unknown as SupabaseClient);
 });
 
 const session = {
@@ -155,6 +161,29 @@ describe("adoptSession, signing into an account that already has data", () => {
 
         expect(upsert).not.toHaveBeenCalled();
     });
+
+    it("does not upload again what came from the cloud with the replaced replica", async () => {
+        // Whatever lands in the replica from the account is already in the
+        // cloud; enqueuing the whole replica would send all of it back.
+        await createUser({ name: "Local", baseCurrency: "CLP", timezone: "America/Santiago" });
+
+        await adoptSession(session);
+        await createAccount("cloud-id", {
+            name: "Cuenta RUT",
+            institution: "BancoEstado",
+            type: "SIGHT",
+            currency: "CLP",
+            initialBalance: 0,
+            creditLimit: null,
+            statementClosingDay: null,
+            paymentDueDay: null,
+            paymentAccountId: null,
+        });
+        await db.outbox.clear();
+        await enqueueReplica("cloud-id");
+
+        expect(await db.outbox.count()).toBe(0);
+    });
 });
 
 describe("adoptSession, signing up from local mode", () => {
@@ -265,5 +294,112 @@ describe("pushUser", () => {
         });
 
         await expect(pushUser(local)).rejects.toThrow("row level security");
+    });
+});
+
+/** The part of a `push_changes` batch these tests look at. */
+interface Changes {
+    rows: Record<string, { id: string }[]>;
+}
+
+describe("startSync", () => {
+    const account = {
+        name: "Cuenta RUT",
+        institution: "BancoEstado",
+        type: "SIGHT" as const,
+        currency: "CLP",
+        initialBalance: 0,
+        creditLimit: null,
+        statementClosingDay: null,
+        paymentDueDay: null,
+        paymentAccountId: null,
+    };
+
+    let user: User;
+    let stop: () => void = () => undefined;
+
+    beforeEach(async () => {
+        user = await createUser({
+            name: "Bruno",
+            baseCurrency: "CLP",
+            timezone: "America/Santiago",
+            uid: "auth-uid",
+        });
+    });
+
+    afterEach(() => {
+        stop();
+    });
+
+    /**
+     * Starts the loop and waits for its first upload to finish.
+     */
+    async function started(): Promise<void> {
+        stop = startSync();
+        await vi.waitFor(async () => {
+            expect(await db.outbox.count()).toBe(0);
+        });
+        rpc.mockClear();
+    }
+
+    it("uploads the whole replica right away, also what predates the account (RF1)", async () => {
+        const created = await createAccount(user.id, account);
+        await db.outbox.clear();
+
+        stop = startSync();
+
+        await vi.waitFor(() => {
+            expect(rpc).toHaveBeenCalled();
+        });
+        const [, { changes }] = rpc.mock.calls[0] as [string, { changes: Changes }];
+        expect(changes.rows.accounts.map((row) => row.id)).toEqual([created.id]);
+        await vi.waitFor(async () => {
+            expect(await db.outbox.count()).toBe(0);
+        });
+    });
+
+    it("uploads a write a couple of seconds after it happens", async () => {
+        await started();
+
+        await createAccount(user.id, account);
+
+        expect(rpc).not.toHaveBeenCalled();
+        await vi.waitFor(
+            () => {
+                expect(rpc).toHaveBeenCalled();
+            },
+            { timeout: 4000 },
+        );
+    });
+
+    it("uploads nothing without a session, rather than having every row refused", async () => {
+        // Signing out in another tab leaves the user with its uid but no
+        // session; the cloud would answer each row as forbidden.
+        vi.mocked(getSupabase).mockReturnValue({
+            auth: { getSession: () => Promise.resolve({ data: { session: null }, error: null }) },
+        } as unknown as SupabaseClient);
+        await createAccount(user.id, account);
+
+        stop = startSync();
+        await new Promise((resolve) => setTimeout(resolve, 100));
+
+        expect(rpc).not.toHaveBeenCalled();
+        expect(await db.outbox.count()).toBeGreaterThan(0);
+    });
+
+    it("uploads when the connection comes back, and stops once signed out", async () => {
+        await started();
+        await createAccount(user.id, account);
+
+        window.dispatchEvent(new Event("online"));
+        await vi.waitFor(() => {
+            expect(rpc).toHaveBeenCalledTimes(1);
+        });
+
+        stop();
+        await createAccount(user.id, account);
+        window.dispatchEvent(new Event("online"));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(rpc).toHaveBeenCalledTimes(1);
     });
 });
