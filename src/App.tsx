@@ -25,7 +25,14 @@ import TransactionTypeEditor from "./routes/TransactionTypeEditor";
 import Transactions from "./routes/Transactions";
 import TransactionTypes from "./routes/TransactionTypes";
 import TransferEditor from "./routes/TransferEditor";
+import { useAccounts } from "./stores/accounts";
+import { useContacts } from "./stores/contacts";
+import { useDebts } from "./stores/debts";
+import { useRecurring } from "./stores/recurring";
+import { useSavings } from "./stores/savings";
 import { useSession } from "./stores/session";
+import { useTransactions } from "./stores/transactions";
+import { useTransactionTypes } from "./stores/transactionTypes";
 
 /**
  * Waiting screen shown while it is resolved whether this device already had a
@@ -96,7 +103,7 @@ function App(): JSX.Element {
     // RF12: while an account backs the device, its changes keep going up. Not
     // `isSignedIn`: opened offline, the session cannot be confirmed and the
     // app starts as local, but its writes still have to go up on reconnecting.
-    useEffect(() => (accountUid ? startSync() : undefined), [accountUid]);
+    useEffect(() => (accountUid ? startSync(reloadAfterPull) : undefined), [accountUid]);
 
     return (
         <BrowserRouter>
@@ -333,6 +340,28 @@ function App(): JSX.Element {
             </Routes>
         </BrowserRouter>
     );
+}
+
+/**
+ * Brings what is on screen up to date after a pull changed the replica (RF12):
+ * the user, and each list some screen already loaded. The rest read the
+ * replica when they are opened.
+ */
+function reloadAfterPull(): void {
+    void useSession.getState().reloadUser();
+    const stores = [
+        useAccounts,
+        useTransactionTypes,
+        useTransactions,
+        useRecurring,
+        useContacts,
+        useDebts,
+        useSavings,
+    ];
+    for (const store of stores) {
+        const { status, load } = store.getState();
+        if (status === "ready") void load();
+    }
 }
 
 export default App;

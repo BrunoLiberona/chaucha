@@ -2,7 +2,9 @@ import { create } from "zustand";
 import type { Session } from "@supabase/supabase-js";
 import { clearLocalData } from "../lib/db";
 import { isSupabaseConfigured } from "../lib/supabase";
+import { listPending } from "../repositories/outbox";
 import { createUser, getCurrentUser, updateUser, type UserPatch } from "../repositories/users";
+import { pushPending } from "../services/push";
 import { adoptSession, pushUser } from "../services/sync";
 import * as auth from "../services/auth";
 import type { Currency, User } from "../types";
@@ -38,6 +40,7 @@ interface SessionState {
     requestPasswordReset: (email: string) => Promise<void>;
     changePassword: (password: string) => Promise<void>;
     savePreferences: (patch: UserPatch) => Promise<void>;
+    reloadUser: () => Promise<void>;
     handleAuthChange: (session: Session | null) => Promise<void>;
 }
 
@@ -130,6 +133,14 @@ export const useSession = create<SessionState>((set, get) => ({
     },
 
     async logOut() {
+        // The replica is wiped next, and with it the only copy of whatever has
+        // not gone up yet: it goes up first, or the user stays signed in.
+        if (get().user?.uid && !(await uploadedEverything())) {
+            throw new Error(
+                "No se pudieron subir tus últimos cambios. Conéctate a internet y vuelve a intentarlo: si cierras sesión ahora, se perderían.",
+            );
+        }
+
         await auth.signOut();
         await clearLocalData();
         set({ user: null, isSignedIn: false, awaitingEmailConfirmation: false });
@@ -156,6 +167,10 @@ export const useSession = create<SessionState>((set, get) => ({
         }
     },
 
+    async reloadUser() {
+        set({ user: await getCurrentUser() });
+    },
+
     async savePreferences(patch) {
         const current = get().user;
         if (!current) throw new Error("No hay usuario activo");
@@ -174,3 +189,17 @@ export const useSession = create<SessionState>((set, get) => ({
         }
     },
 }));
+
+/**
+ * Uploads what is pending and says whether nothing is left, false when the
+ * cloud could not be reached. What the cloud refused cannot go up, and does
+ * not count.
+ */
+async function uploadedEverything(): Promise<boolean> {
+    try {
+        await pushPending();
+    } catch {
+        return false;
+    }
+    return (await listPending(false)).length === 0;
+}

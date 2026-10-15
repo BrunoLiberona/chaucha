@@ -39,3 +39,26 @@ export function toRemoteRow(row: object): Record<string, unknown> {
     }
     return remote;
 }
+
+/**
+ * Translates a Postgres row into its replica row: the same fields in
+ * camelCase, generated columns included, since the replica stores what
+ * Postgres derives, and without `synced_at`, which only the pull reads.
+ *
+ * Instants come back as the client writes them, `toISOString()` with
+ * milliseconds: Postgres answers `+00:00` and microseconds, and the replica
+ * compares and sorts them as text.
+ */
+export function toLocalRow(row: Record<string, unknown>): Record<string, unknown> {
+    const instants = new Set(["created_at", "updated_at", "deleted_at", "timestamp", "paid_at"]);
+    const local: Record<string, unknown> = {};
+    for (const [column, value] of Object.entries(row)) {
+        if (column === "synced_at") continue;
+        const field = column.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase());
+        local[field] =
+            instants.has(column) && typeof value === "string"
+                ? new Date(value).toISOString()
+                : value;
+    }
+    return local;
+}

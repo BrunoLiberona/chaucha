@@ -174,14 +174,18 @@ class AppDatabase extends Dexie {
         });
 
         this.use(
-            outboxMiddleware(() => {
-                for (const listener of writeListeners) listener();
-            }),
+            outboxMiddleware(
+                () => {
+                    for (const listener of writeListeners) listener();
+                },
+                (trans) => cloudTransactions.has(trans),
+            ),
         );
     }
 }
 
 const writeListeners = new Set<() => void>();
+const cloudTransactions = new WeakSet<IDBTransaction>();
 
 export const db = new AppDatabase();
 
@@ -194,6 +198,20 @@ export function onSyncedWrite(listener: () => void): () => void {
     return () => {
         writeListeners.delete(listener);
     };
+}
+
+/**
+ * Writes to the replica what came from the cloud, in one transaction over
+ * every table, without putting it in the outbox: sending it back would only
+ * lose against itself. Repositories called inside join this transaction, so
+ * their writes are left out too.
+ */
+export async function writeFromCloud<T>(write: () => Promise<T>): Promise<T> {
+    return db.transaction("rw", db.tables, async () => {
+        const current = Dexie.currentTransaction as unknown as { idbtrans: IDBTransaction };
+        cloudTransactions.add(current.idbtrans);
+        return write();
+    });
 }
 
 /**

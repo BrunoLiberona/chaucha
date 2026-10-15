@@ -5,7 +5,8 @@ import { getSupabase, requireSupabase } from "../lib/supabase";
 import { db } from "../lib/db";
 import { createAccount } from "../repositories/accounts";
 import { enqueueReplica } from "../repositories/outbox";
-import { createUser } from "../repositories/users";
+import { createUser, updateUser } from "../repositories/users";
+import { fakeCloud } from "../test/cloud";
 import type { User } from "../types";
 
 /**
@@ -32,11 +33,16 @@ let rpc: Mock;
 
 beforeEach(() => {
     // PostgREST is a fluent builder: each call returns the next link of the
-    // chain. The double reproduces the two chains sync.ts actually uses,
-    // `from().select().eq().maybeSingle()` and `from().upsert()`.
+    // chain. The double reproduces the chains sync.ts uses,
+    // `from().select().eq().maybeSingle()` and `from().upsert()`, and answers
+    // the pull's with an empty cloud (pull.test.ts covers the pull itself).
     maybeSingle = vi.fn().mockResolvedValue({ data: null, error: null });
     eq = vi.fn(() => ({ maybeSingle }));
-    select = vi.fn(() => ({ eq }));
+    const emptyPage = { data: [], error: null };
+    select = vi.fn(() => ({
+        eq,
+        gte: () => ({ order: () => ({ order: () => ({ range: () => emptyPage }) }) }),
+    }));
     upsert = vi.fn().mockResolvedValue({ error: null });
     from = vi.fn(() => ({ select, upsert }));
     rpc = vi.fn().mockResolvedValue({ data: { now: "", stale: [] }, error: null });
@@ -156,10 +162,69 @@ describe("adoptSession, signing into an account that already has data", () => {
         expect(await db.accounts.count()).toBe(1);
     });
 
+    it("keeps this user's pending edits when a reload adopts the same session", async () => {
+        // The pull decides between both versions by when each was made; the
+        // row in the cloud must not simply overwrite one not uploaded yet.
+        await db.users.put({
+            id: "cloud-id",
+            uid: "auth-uid",
+            name: "Bruno",
+            email: "bruno@correo.com",
+            baseCurrency: "USD",
+            timezone: "Europe/Madrid",
+            createdAt: "2026-01-01T10:00:00.000Z",
+            updatedAt: "2026-08-01T10:00:00.000Z",
+            deletedAt: null,
+        });
+        await updateUser("cloud-id", { name: "Editado sin conexión" });
+
+        const user = await adoptSession(session);
+
+        expect(user.name).toBe("Editado sin conexión");
+        expect((await db.users.get("cloud-id"))?.name).toBe("Editado sin conexión");
+    });
+
     it("uploads nothing: there was nothing local to migrate", async () => {
         await adoptSession(session);
 
         expect(upsert).not.toHaveBeenCalled();
+    });
+
+    it("pulls the account's data before letting a new device in", async () => {
+        // Otherwise the screens would create the default types anew, stamped
+        // now, and they would beat the ones edited in the cloud.
+        await createUser({ name: "Local", baseCurrency: "CLP", timezone: "America/Santiago" });
+        const cloud = fakeCloud(
+            {
+                users: [remoteRow],
+                accounts: [
+                    {
+                        id: "cloud-account",
+                        user_id: "cloud-id",
+                        name: "Cuenta en la nube",
+                        institution: "BancoEstado",
+                        type: "SIGHT",
+                        currency: "CLP",
+                        initial_balance: 0,
+                        credit_limit: null,
+                        statement_closing_day: null,
+                        payment_due_day: null,
+                        payment_account_id: null,
+                        created_at: "2026-09-01T10:00:00+00:00",
+                        updated_at: "2026-09-01T10:00:00+00:00",
+                        deleted_at: null,
+                        synced_at: "2026-09-01T10:00:01+00:00",
+                    },
+                ],
+            },
+            rpc,
+        );
+        vi.mocked(requireSupabase).mockReturnValue(cloud.client);
+
+        await adoptSession(session);
+
+        expect(await db.accounts.get("cloud-account")).toMatchObject({ name: "Cuenta en la nube" });
+        expect(await db.outbox.count()).toBe(0);
     });
 
     it("does not upload again what came from the cloud with the replaced replica", async () => {
@@ -317,8 +382,10 @@ describe("startSync", () => {
 
     let user: User;
     let stop: () => void = () => undefined;
+    let onPulled: Mock;
 
     beforeEach(async () => {
+        onPulled = vi.fn();
         user = await createUser({
             name: "Bruno",
             baseCurrency: "CLP",
@@ -335,7 +402,7 @@ describe("startSync", () => {
      * Starts the loop and waits for its first upload to finish.
      */
     async function started(): Promise<void> {
-        stop = startSync();
+        stop = startSync(onPulled);
         await vi.waitFor(async () => {
             expect(await db.outbox.count()).toBe(0);
         });
@@ -346,7 +413,7 @@ describe("startSync", () => {
         const created = await createAccount(user.id, account);
         await db.outbox.clear();
 
-        stop = startSync();
+        stop = startSync(onPulled);
 
         await vi.waitFor(() => {
             expect(rpc).toHaveBeenCalled();
@@ -372,6 +439,46 @@ describe("startSync", () => {
         );
     });
 
+    it("pulls before uploading, and reloads the screens when something came", async () => {
+        // Pulling first replays here a purge done elsewhere before a pending
+        // edit of the purged row could bring it back in the cloud.
+        await createAccount(user.id, account);
+        const cloud = fakeCloud(
+            {
+                accounts: [
+                    {
+                        id: "cloud-account",
+                        user_id: user.id,
+                        name: "Cuenta en la nube",
+                        institution: "BancoEstado",
+                        type: "SIGHT",
+                        currency: "CLP",
+                        initial_balance: 0,
+                        credit_limit: null,
+                        statement_closing_day: null,
+                        payment_due_day: null,
+                        payment_account_id: null,
+                        created_at: "2026-09-01T10:00:00+00:00",
+                        updated_at: "2026-09-01T10:00:00+00:00",
+                        deleted_at: null,
+                        synced_at: "2026-09-01T10:00:01+00:00",
+                    },
+                ],
+            },
+            rpc,
+        );
+        vi.mocked(requireSupabase).mockReturnValue(cloud.client);
+
+        stop = startSync(onPulled);
+
+        await vi.waitFor(() => {
+            expect(rpc).toHaveBeenCalled();
+        });
+        expect(onPulled).toHaveBeenCalledTimes(1);
+        expect(onPulled.mock.invocationCallOrder[0]).toBeLessThan(rpc.mock.invocationCallOrder[0]);
+        expect(await db.accounts.get("cloud-account")).toBeDefined();
+    });
+
     it("uploads nothing without a session, rather than having every row refused", async () => {
         // Signing out in another tab leaves the user with its uid but no
         // session; the cloud would answer each row as forbidden.
@@ -380,7 +487,7 @@ describe("startSync", () => {
         } as unknown as SupabaseClient);
         await createAccount(user.id, account);
 
-        stop = startSync();
+        stop = startSync(onPulled);
         await new Promise((resolve) => setTimeout(resolve, 100));
 
         expect(rpc).not.toHaveBeenCalled();

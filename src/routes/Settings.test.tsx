@@ -188,6 +188,17 @@ describe("with an account", () => {
         expect(logOut).toHaveBeenCalled();
     });
 
+    it("says why it stays signed in when the pending changes could not go up", async () => {
+        logOut.mockRejectedValue(new Error("No se pudieron subir tus últimos cambios."));
+        const user = userEvent.setup();
+        renderSettings();
+
+        await user.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+
+        expect(await screen.findByText("No se pudieron subir tus últimos cambios.")).toBeVisible();
+        expect(screen.getByRole("button", { name: "Cerrar sesión" })).toBeVisible();
+    });
+
     it("changes the password and confirms it", async () => {
         const person = userEvent.setup();
         renderSettings();

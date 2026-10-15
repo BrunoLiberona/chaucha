@@ -26,6 +26,7 @@ export default function Settings(): JSX.Element | null {
     const isSignedIn = useSession((s) => s.isSignedIn);
     const cloudAvailable = useSession((s) => s.cloudAvailable);
     const logOut = useSession((s) => s.logOut);
+    const [signOutFailure, setSignOutFailure] = useState<string | null>(null);
 
     if (!user) return null;
 
@@ -68,12 +69,23 @@ export default function Settings(): JSX.Element | null {
                         <Button
                             variant="secondary"
                             onClick={async () => {
-                                await logOut();
+                                setSignOutFailure(null);
+                                try {
+                                    await logOut();
+                                } catch (error) {
+                                    setSignOutFailure(
+                                        error instanceof Error
+                                            ? error.message
+                                            : "No se pudo cerrar la sesión.",
+                                    );
+                                    return;
+                                }
                                 await navigate("/bienvenida", { replace: true });
                             }}
                         >
                             Cerrar sesión
                         </Button>
+                        {signOutFailure && <Alert>{signOutFailure}</Alert>}
                     </Card>
                 )}
 

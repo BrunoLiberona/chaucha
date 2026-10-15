@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { db, onSyncedWrite } from "./db";
+import { db, onSyncedWrite, writeFromCloud } from "./db";
 import {
     createAccount,
     deleteAccount,
@@ -121,5 +121,37 @@ describe("the outbox", () => {
         await createAccount("user-1", debit);
 
         expect(listener).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("writes from the cloud", () => {
+    it("leave nothing in the outbox, also through repositories called inside", async () => {
+        // What was pulled is already in the cloud; sending it back would only
+        // lose against itself, and a purge replayed locally must not go up.
+        const pending = await createAccount("user-1", debit);
+
+        await writeFromCloud(async () => {
+            await db.accounts.put({ ...pending, id: "pulled", name: "Bajada" });
+            await updateAccount(pending.id, { ...debit, name: "Editada al bajar" });
+        });
+
+        expect((await db.outbox.toArray()).map((entry) => entry.rowId)).toEqual([pending.id]);
+        expect(await db.accounts.get("pulled")).toBeDefined();
+    });
+
+    it("do not stop the writes around them from being recorded", async () => {
+        await writeFromCloud(async () => {
+            await db.accounts.put({
+                ...debit,
+                id: "pulled",
+                userId: "user-1",
+                createdAt: "2026-10-14T12:00:00.000Z",
+                updatedAt: "2026-10-14T12:00:00.000Z",
+                deletedAt: null,
+            });
+        });
+        const local = await createAccount("user-1", debit);
+
+        expect((await db.outbox.toArray()).map((entry) => entry.rowId)).toEqual([local.id]);
     });
 });

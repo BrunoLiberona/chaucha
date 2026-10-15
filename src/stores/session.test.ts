@@ -41,6 +41,7 @@ const profile = { name: "Bruno", baseCurrency: "CLP", timezone: "America/Santiag
 
 let maybeSingle: Mock;
 let upsert: Mock;
+let rpc: Mock;
 
 beforeEach(() => {
     // Every test starts on a device that never ran onboarding and a cloud that
@@ -53,7 +54,8 @@ beforeEach(() => {
         select: () => ({ eq: () => ({ maybeSingle }) }),
         upsert,
     }));
-    vi.mocked(requireSupabase).mockReturnValue({ from } as unknown as SupabaseClient);
+    rpc = vi.fn().mockResolvedValue({ data: { now: "", stale: [] }, error: null });
+    vi.mocked(requireSupabase).mockReturnValue({ from, rpc } as unknown as SupabaseClient);
 
     vi.mocked(auth.getSession).mockResolvedValue(null);
     vi.mocked(auth.getVerifiedSession).mockResolvedValue(null);
@@ -182,6 +184,37 @@ describe("logOut", () => {
 
         expect(useSession.getState()).toMatchObject({ user: null, isSignedIn: false });
         expect(await db.users.count()).toBe(0);
+    });
+
+    it("uploads what is pending before wiping it, since the device holds the only copy", async () => {
+        vi.mocked(auth.signIn).mockResolvedValue(session);
+        vi.mocked(auth.signOut).mockResolvedValue(undefined);
+        await createUser(profile);
+        await useSession.getState().logIn("bruno@correo.com", "12345678");
+
+        await useSession.getState().logOut();
+
+        expect(rpc).toHaveBeenCalledWith("push_changes", expect.anything());
+        expect(vi.mocked(auth.signOut).mock.invocationCallOrder[0]).toBeGreaterThan(
+            rpc.mock.invocationCallOrder[0],
+        );
+    });
+
+    it("stays signed in with the replica intact when the pending changes cannot go up", async () => {
+        vi.mocked(auth.signIn).mockResolvedValue(session);
+        vi.mocked(auth.signOut).mockResolvedValue(undefined);
+        await createUser(profile);
+        await useSession.getState().logIn("bruno@correo.com", "12345678");
+        rpc.mockResolvedValue({ data: null, error: { code: "", message: "Failed to fetch" } });
+
+        await expect(useSession.getState().logOut()).rejects.toThrow(
+            "No se pudieron subir tus últimos cambios",
+        );
+
+        expect(auth.signOut).not.toHaveBeenCalled();
+        expect(useSession.getState().isSignedIn).toBe(true);
+        expect(await db.users.count()).toBe(1);
+        expect(await db.outbox.count()).toBeGreaterThan(0);
     });
 });
 

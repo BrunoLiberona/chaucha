@@ -82,6 +82,10 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 60 | Una unidad gana o pierde por la fila más nueva de cada lado | Para una transacción con sus ítems, o un traspaso con sus patas y sus ítems, se compara el `updatedAt` más reciente de lo que llega contra el más reciente de lo guardado. Así, editar solo un ítem, o reasignarlo al purgar un tipo, cuenta como una versión más nueva de su transacción. La que pierde no escribe ninguna de sus filas; la que gana deja lápida en los ítems guardados que ella no trae, y el desglose queda exactamente como el suyo |
 | 61 | Lo que falta subir se anota por fila, en la misma transacción que la escritura | La tabla `outbox` de la réplica guarda una entrada por fila pendiente, no una por escritura: al subir se lee la fila tal como está, y tres ediciones sin conexión suben como una. La escribe un middleware de Dexie, así que ningún repositorio puede olvidarse de encolar, y una escritura que se deshace se lleva su entrada. `seq` ordena por la primera escritura pendiente, lo que sube una fila después de las que la referencian; `version` cambia en cada escritura, y una fila editada mientras subía queda pendiente. Vaciar la réplica y las migraciones de esquema no se anotan. Lo escrito antes de que existiera la cola, o antes de tener cuenta, se encola entero una vez por usuario |
 | 62 | Se sube mientras el usuario tenga cuenta, no solo mientras la sesión esté verificada | Abierta sin conexión, la aplicación no puede verificar la sesión y arranca como local, pero lo que se escriba tiene que subir al volver la conexión. Cada intento exige igual una sesión guardada: sin ella, la nube contestaría cada fila como prohibida y quedarían todas apartadas como rechazadas |
+| 63 | Cada purgado deja un registro que todos los dispositivos repiten | Una fila borrada para siempre no se baja nunca, así que la tabla `purges` guarda la cuenta, el tipo o la persona purgados, y para un tipo el comodín que recibió sus referencias. La escribe un trigger, se guarda para siempre porque nadie sabe cuánto puede estar sin conexión un dispositivo, y cada dispositivo repite el purgado con las mismas reglas. Borrar un usuario entero no es un purgado y no deja registro |
+| 64 | Cada vuelta baja antes de subir | Un purgado hecho en otro dispositivo se repite aquí primero, y la edición pendiente de esa fila se descarta en vez de revivirla en la nube. La bajada pide desde su marcador menos 30 segundos, porque una escritura sellada justo antes puede confirmarse justo después; bajar una fila dos veces no cambia nada |
+| 65 | Un dispositivo nuevo baja la cuenta entera antes de entrar | Si entrara antes, las pantallas crearían los tipos predeterminados con la hora actual y les ganarían a los que el usuario ya editó en la nube. Una recarga con la sesión del mismo usuario no reemplaza nada: lo pendiente se queda, y la bajada decide fila por fila |
+| 66 | Cerrar sesión sube primero lo pendiente, o no cierra | Cerrar sesión vacía la réplica, y con ella la única copia de lo que no ha subido. Si la nube no responde, la sesión sigue abierta y Ajustes dice por qué. Lo que la nube rechazó no puede subir y no lo impide |
 
 ---
 
@@ -696,7 +700,7 @@ Tres situaciones donde aplicar la regla base al pie de la letra corrompe datos.
 
 El purgado borra filas físicamente, y un dispositivo desconectado puede haber creado mientras tanto filas que apuntan a lo purgado. Al sincronizar, esas referencias reciben el mismo tratamiento que se aplicó al purgar, en vez de rechazarse por clave foránea:
 
-- **`TransactionType`**: se reasignan al comodín de su misma naturaleza (decisión 13). Hay que conservar a qué comodín se reasignó cada tipo purgado el tiempo suficiente para aplicarla a lo que llegue tarde. Ese mismo registro evita que un predeterminado purgado reaparezca: un dispositivo cuya réplica todavía no tiene tipos los crea con los mismos ids derivados (decisiones 25 y 26), y al sincronizar debe descartar los que ya se purgaron.
+- **`TransactionType`**: se reasignan al comodín de su misma naturaleza (decisión 13). El registro de purgados guarda a qué comodín se reasignó cada tipo, para siempre (decisión 63), para aplicarlo a lo que llegue tarde. Ese mismo registro evita que un predeterminado purgado reaparezca: un dispositivo cuya réplica todavía no tiene tipos los crea con los mismos ids derivados (decisiones 25 y 26), y al sincronizar debe descartar los que ya se purgaron.
 - **`Account`**: se ponen en null, igual que al purgar (decisión 23). Una transacción creada sin conexión en una cuenta que otro dispositivo purgó queda sin cuenta, como las que ya existían. No hace falta recordar nada: el destino es siempre null.
 - **`Contact`**: el purgado se bloquea si hay deudas abiertas, pero una deuda nueva puede llegar después de purgar. Queda sin persona, igual que una transacción de una cuenta purgada, y la interfaz pide asignarle otra antes de pagarla (decisión 47).
 
@@ -709,6 +713,15 @@ Cada escritura en una tabla sincronizada deja su fila en la `outbox` de la répl
 Si la nube rechaza un lote, se reintenta unidad por unidad en el mismo orden, y solo las rechazadas quedan en la cola con el motivo, sin reintentarse hasta que cambien. Si la nube no responde, todo queda pendiente para el siguiente intento.
 
 Al purgar un tipo, `push_changes` reasigna al comodín de su naturaleza lo que todavía lo use antes de borrarlo, también lo que escribió otro dispositivo y el que purga nunca vio (decisión 13).
+
+### Cómo baja un cambio
+
+En cada vuelta, antes de subir (decisión 64), la aplicación pide a cada tabla las filas con `synced_at` posterior a su marcador, y el registro de purgados. Lo que baja se escribe en una sola transacción de la réplica que no deja nada en la `outbox`: mandarlo de vuelta solo perdería contra sí mismo.
+
+- **Una fila** se escribe si es más nueva que la local, o si no hay local. Si la local tenía una edición pendiente más vieja, se reemplaza y la edición se anota como descartada; si era más nueva, se queda para subir.
+- **Una transacción con sus ítems, o un traspaso con sus patas**, se decide como en la nube (decisión 60). Si el dispositivo no tiene nada pendiente en ella, sus filas se escriben una a una; si tiene algo y gana la nube, se trae la unidad completa y reemplaza a la local, ítems nunca subidos incluidos.
+- **Un purgado** se repite con las reglas de su entidad: las referencias a una cuenta o a una persona quedan en null, y las de un tipo pasan al comodín. Una deuda abierta de este dispositivo para una persona purgada queda sin persona (decisión 47).
+- Después se recalcula `paidAmount` de las deudas que la bajada tocó, con los pagos de este dispositivo que todavía no subieron (decisión 17), y se recargan las pantallas abiertas, que regeneran las instancias.
 
 ### Qué se le avisa al usuario
 
