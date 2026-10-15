@@ -98,7 +98,7 @@ Tres notas sobre el orden:
     - [x] Editar las propiedades de un tipo de transacción.
     - [x] Eliminar un tipo de transacción. La eliminación es lógica: el tipo deja de aparecer en selectores, pero las transacciones históricas conservan su clasificación y los presupuestos de meses ya cerrados no cambian.
     - [x] Al eliminar un tipo padre, sus subcategorías se promueven a raíz conservando sus presupuestos.
-    - [ ] Purgar definitivamente un tipo eliminado, reasignando automáticamente al tipo comodín de su misma naturaleza todas las transacciones, deudas y recurrencias que lo usen. Sus presupuestos se eliminan.
+    - [x] Purgar definitivamente un tipo eliminado, reasignando automáticamente al tipo comodín de su misma naturaleza todas las transacciones, deudas y recurrencias que lo usen. Sus presupuestos se eliminan.
     - [x] Antes de purgar, advertir cuántas transacciones, deudas y recurrencias se van a reasignar y a qué tipo comodín, exigiendo confirmación explícita. La operación no se puede deshacer.
     - [x] Los tipos comodín son Otros (Gasto), Otros ingresos (Ingreso) y Traspaso (Traspaso). Son tipos de sistema: no se pueden eliminar, ni purgar, ni anidar como subcategoría, ni recibir subcategorías.
     - [x] Anidar tipos de transacción como subcategorías de otro tipo, con al menos un nivel de profundidad.
@@ -117,7 +117,7 @@ Tres notas sobre el orden:
     - [x] **Políticas RLS contra el proyecto real** (2026-09-28): con `0004_transaction_types.sql` aplicada, `supabase test db --linked` pasa 23 de 23 en `rls_transaction_types`, 16 de 16 en `rls_accounts` y 12 de 12 en `rls_users`.
     - [x] **Reasignación de transacciones al purgar** (2026-09-29, con RF4): purgar pasa los ítems del tipo al comodín de su naturaleza, también los borrados, y el aviso cuenta las transacciones vivas. En navegador, purgar Mascotas avisa "1 transacción" y la deja en Otros. En Postgres, la clave del tipo impide purgar un tipo con ítems sin reasignarlos antes.
     - [x] **Reasignación de recurrencias** (2026-10-06, con RF7): purgar un tipo pasa sus recurrencias, también las eliminadas, al comodín de su naturaleza, y el aviso las cuenta. Cuando una hoja recibe su primera subcategoría, sus recurrencias pasan a ella como sus ítems, y un tipo con recurrencias no puede pasar a ser traspaso. En Postgres, la clave del tipo impide purgarlo sin reasignar antes sus recurrencias. Lo cubren `recurring.test.ts` y `rls_recurring.test.sql`.
-    - [ ] **Reasignación de deudas:** su conteo es 0 hasta RF9, que agrega su tabla a `purgePreview` y a `purgeType`.
+    - [x] **Reasignación de deudas** (2026-10-07 con RF9, verificada el 2026-10-14): purgar un tipo pasa sus deudas al comodín de su naturaleza y el aviso las cuenta (`countDebtsOfTypes` y `retypeDebts`). En Postgres, la clave del tipo impide purgarlo sin reasignar antes sus deudas. Lo cubren `debts.test.ts`, que falla si se quita la reasignación, y `rls_debts.test.sql`.
     - [x] **Clasificación histórica al eliminar** (2026-09-29, con RF4): la lista de movimientos sigue mostrando el tipo eliminado, marcado "(eliminada)", y el editor lo conserva en la transacción que ya lo tenía.
     - [x] **Meses cerrados al eliminar** (2026-10-03, con RF6): un tipo eliminado conserva su presupuesto hasta el mes en que se eliminó y sus gastos siguen en su mes (decisión 37). Lo cubre `budget.test.ts`.
     - [x] **Aviso de reclasificación con conteo** (2026-09-29, con RF4): el aviso dice cuántas transacciones del tipo y de sus subcategorías cambian de naturaleza.
