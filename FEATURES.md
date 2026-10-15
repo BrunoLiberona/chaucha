@@ -411,4 +411,4 @@ Tres notas sobre el orden:
     - [ ] **Conflictos y sus excepciones:** `PAID` derivado de su pago, el comodín para lo que llega de un tipo purgado sin resucitar predeterminados, cuentas y personas purgadas en null para lo que llega tarde a la nube, que una edición pendiente no reviva en la nube una fila purgada, el reloj adelantado, y avisar las ediciones descartadas que la bajada ya anota. Tercera etapa.
     - [ ] **Estado en la interfaz:** sin conexión, sincronizando o al día; el aviso de lo descartado; cerrar sesión con cambios pendientes; y la prueba end-to-end con dos dispositivos. Cuarta etapa.
     - [x] **Proyecto real** (2026-10-14): `0013_sync.sql` aplicada en el proyecto hospedado; `supabase test db --linked` pasa las 10 suites, 224 de 224.
-    - [ ] **Proyecto real, etapa 2:** `0014_purges.sql` aplicada solo en el stack local.
+    - [x] **Proyecto real, etapa 2** (2026-10-15): `0014_purges.sql` aplicada en el proyecto hospedado; `supabase test db --linked` pasa las 11 suites, 234 de 234.
