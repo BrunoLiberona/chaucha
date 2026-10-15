@@ -31,7 +31,7 @@ Tres notas sobre el orden:
 
     - [x] Al ingresar a la aplicación por primera vez, preguntar si es que desea crearse una cuenta o no.
     - [x] Se debe ingresar un nombre para usar la aplicación.
-    - [ ] Si se crea una cuenta, los cambios locales se sincronizarán con la nube.
+    - [x] Si se crea una cuenta, los cambios locales se sincronizarán con la nube.
     - [x] Si no se crea una cuenta, la aplicación debe funcionar completamente en modo local, sin bloquear ninguna funcionalidad salvo las que requieren conexión con otros usuarios (RF8, adjudicación de deudas a contactos vinculados).
     - [x] Un usuario en modo local puede crear una cuenta posteriormente, migrando todos sus datos locales existentes a la nube sin pérdida.
     - [x] Configurar las preferencias del usuario: moneda base y zona horaria, usadas para todos los cálculos de presupuesto y para determinar a qué mes pertenece cada transacción.
@@ -51,7 +51,7 @@ Tres notas sobre el orden:
     - [x] **Recuperación contra el proyecto real** (2026-09-27): el enlace del correo vuelve a `/restablecer` con la sesión iniciada y la contraseña nueva queda activa. Requiere `http://localhost:5173/**` en las Redirect URLs del proyecto.
     - [x] **Suite end-to-end tras estos cambios** (2026-09-27): los 8 casos de Playwright del camino local siguen pasando con el mensaje nuevo del registro y las rutas de recuperación. Se repitió tras los arreglos de sesión perdida, con el mismo resultado.
     - [x] **Migración de los datos locales, contra el stack local** (2026-10-14, con RF12): un usuario en modo local con dos cuentas, los 34 tipos predeterminados, una compra y un traspaso crea su cuenta desde Ajustes, la confirma desde Mailpit, y al volver todo queda en Postgres con su `user_id` local (decisión 18) y la cola vacía. Lo cubren además `outbox.test.ts` de `repositories` y `sync.test.ts`.
-    - [ ] **Cambios locales sincronizados:** desde RF12 suben solos mientras haya cuenta; falta bajar lo que escriban otros dispositivos, que llega con la segunda etapa de RF12.
+    - [x] **Cambios locales sincronizados, contra el stack local** (2026-10-15, con RF12): suben solos mientras haya cuenta (2026-10-14), y lo que escribe otro dispositivo baja solo. Un segundo navegador que inicia sesión baja la cuenta entera antes de entrar, sin crear de nuevo los tipos predeterminados.
 
 ## RF2: Gestionar Cuentas Bancarias
 
@@ -87,7 +87,7 @@ Tres notas sobre el orden:
     - [x] **Seguir contando en el presupuesto** (2026-10-03, con RF6): las cifras del mes no miran la cuenta, así que las transacciones de una cuenta eliminada o purgada siguen sumando en su mes. Lo cubre `budget.test.ts`.
     - [x] **Pausar recurrencias al eliminar** (2026-10-06, con RF7): eliminar la cuenta pausa sus recurrencias y quita sus instancias pendientes desde hoy, y reanudarlas exige una cuenta activa; purgarla además las deja sin cuenta. En Postgres, la clave compuesta pone la cuenta en null y un trigger pausa la recurrencia. Lo cubren `recurring.test.ts`, `rls_recurring.test.sql` y el segundo caso de `e2e/rf7-local.spec.ts`.
     - [ ] **Otros efectos de eliminar:** pausar los ahorros de la cuenta, de origen o de destino, y dejarlos sin ella al purgarla quedó probado con RF10 (2026-10-08) en `savings.test.ts` y `rls_savings.test.sql`. Falta borrar las facturaciones, que llegan con `CreditStatement`.
-    - [ ] **Sincronización:** las cuentas viven solo en el dispositivo hasta RF12. La tabla y su RLS ya existen en Supabase, pero nada las sube todavía. Una prueba manual con sesión iniciada encontró que las cuentas desaparecían al recargar: cada recarga vuelve a adoptar la sesión, y eso vaciaba la réplica aunque el usuario fuera el mismo. Corregido: solo se vacía si la sesión es de otro usuario, y lo cubre `sync.test.ts`. Las pruebas manuales con cuenta quedan para después de RF12.
+    - [x] **Sincronización, contra el stack local** (2026-10-15, con RF12): una cuenta creada, renombrada o purgada en un dispositivo aparece, cambia o desaparece en el otro, también en la pantalla ya abierta. Antes, una prueba manual con sesión iniciada había encontrado que las cuentas desaparecían al recargar, porque cada recarga vaciaba la réplica aunque el usuario fuera el mismo; corregido y cubierto por `sync.test.ts`.
 
 ## RF3: Gestionar Tipos de Transacción
 
@@ -124,7 +124,7 @@ Tres notas sobre el orden:
     - [x] **Meses cerrados al eliminar** (2026-10-03, con RF6): un tipo eliminado conserva su presupuesto hasta el mes en que se eliminó y sus gastos siguen en su mes (decisión 37). Lo cubre `budget.test.ts`.
     - [x] **Aviso de reclasificación con conteo** (2026-09-29, con RF4): el aviso dice cuántas transacciones del tipo y de sus subcategorías cambian de naturaleza.
     - [x] **Solo gastos en los cálculos** (2026-10-03, con RF6): los ingresos y los traspasos quedan fuera del presupuesto del mes y de la lista por categoría. Lo cubren `budget.test.ts` y `Dashboard.test.tsx`.
-    - [ ] **Sincronización:** tipos y presupuestos viven solo en el dispositivo hasta RF12. La tabla y su RLS ya existen en Supabase, pero nada las sube todavía. Para entonces queda pendiente guardar a qué comodín se reasignó cada tipo purgado, para aplicarlo a lo que llegue tarde y para que un predeterminado purgado no reaparezca desde otro dispositivo.
+    - [ ] **Sincronización:** tipos y presupuestos suben y bajan desde RF12, y purgar un tipo se repite en los demás dispositivos, que pasan sus referencias al comodín (2026-10-15, `pull.test.ts`). `purges` guarda a qué comodín se reasignó cada tipo purgado; falta aplicarlo a lo que llegue tarde desde un dispositivo que no lo sabía, y que un predeterminado purgado no reaparezca desde otro, en la tercera etapa de RF12.
 
 ## RF4: Gestionar Transacciones
 
@@ -153,7 +153,7 @@ Tres notas sobre el orden:
     - [x] **Orígenes distintos del manual** (2026-10-08, con RF10): las columnas existen y el origen se deriva de ellas, con la restricción de uno como máximo en el cliente y en Postgres. El de traspaso llegó con RF5 (2026-10-02), el de instancia con RF7 y el de pago de deuda con RF9, cada uno con su clave foránea. El aporte a un ahorro es una pata de traspaso, y es el traspaso el que sabe qué instancia ejecutó (decisión 51), así que no necesita columna propia en la transacción.
     - [x] **Bug: el formulario se reinicia al llegar por un enlace** (encontrado el 2026-10-07 con RF9, corregido el 2026-10-09 antes de RF11): cada editor llama al montarse a `load()` de los stores que usa, y `load()` ponía el estado en `loading` y vaciaba la lista aunque ya estuviera cargada, así que el formulario se desmontaba un instante y volvía con sus valores iniciales. Ahora cada store recuerda para qué usuario cargó: solo vacía y pasa a `loading` si es otro (para que la lista del anterior no se vea tras cambiar de sesión), y para el mismo relee en su lugar. Lo cubren una prueba por store, una de `TransactionEditor.test.tsx` que escribe mientras los stores se recargan bajo el formulario (sin el arreglo, el campo desaparece), y `e2e/rf9-local.spec.ts`, que ahora entra a las páginas de pago por el enlace.
     - [x] **Subida como unidad** (2026-10-14, con RF12): cada transacción sube con todos sus ítems, también los borrados, en una sola transacción de Postgres y sin `base_amount`. Lo cubren `push.test.ts`, `rows.test.ts` y `sync_push.test.sql`.
-    - [ ] **Sincronización:** falta bajar las transacciones de otros dispositivos, con la misma unidad, en la segunda etapa de RF12.
+    - [x] **Bajada como unidad** (2026-10-15, con RF12): una transacción que este dispositivo también cambió se queda con la versión más nueva completa, y si gana la de la nube reemplaza el desglose local, ítems sin subir incluidos. Lo cubre `pull.test.ts`, y en navegador la compra editada sin conexión llegó con su monto nuevo al segundo dispositivo.
 
 ## RF5: Registrar Traspasos entre Cuentas
 
@@ -179,7 +179,7 @@ Tres notas sobre el orden:
     - [x] **Fuera del presupuesto** (2026-10-03, con RF6): las patas quedan fuera de las cifras del mes por su `transferId`, aunque su categoría pase después a ser de gasto. Lo cubre `budget.test.ts`.
     - [ ] **Pagos de facturación y ahorros:** ejecutar un ahorro crea su traspaso por este mismo repositorio, con `Transfer.scheduledOccurrenceId` apuntando a la instancia (2026-10-08, con RF10). Falta el pago de una facturación, que necesita `CreditStatement`.
     - [x] **Subida como unidad** (2026-10-14, con RF12): cada traspaso sube con sus dos patas y sus ítems en una sola transacción de Postgres, y una pata nunca sube sola. Lo cubren `push.test.ts` y `sync_push.test.sql`, y en navegador un traspaso registrado en modo local llegó entero al registrarse.
-    - [ ] **Sincronización:** falta bajar los traspasos de otros dispositivos, en la segunda etapa de RF12.
+    - [x] **Bajada como unidad** (2026-10-15, con RF12): un traspaso baja y se decide con sus patas y sus ítems, por la misma regla que una transacción. En navegador, el traspaso de un dispositivo llegó entero al otro.
 
 ## RF6: Visualizar Movimientos vs. Presupuesto
 
@@ -247,7 +247,7 @@ Tres notas sobre el orden:
     - [x] **Prueba manual** (2026-10-06): en modo local, sin observaciones.
     - [x] **Reparto** (2026-10-07, con RF8): una recurrencia de gasto se reparte con personas del círculo por monto fijo o porcentaje, una vez por persona y sin pasar de 100 en porcentajes; el editor muestra la parte propia, el comprometido descuenta lo de los demás, la lista de instancias muestra la parte de cada uno, y cada persona ve lo que le tocará instancia por instancia. Lo cubren `recurring.test.ts`, `recurrence.test.ts`, `budget.test.ts`, `RecurringEditor.test.tsx`, `Occurrences.test.tsx`, `Contacts.test.tsx`, `rls_contacts.test.sql` y `e2e/rf8-local.spec.ts`.
     - [x] **Deudas del reparto** (2026-10-07, con RF9): pagar una instancia con reparto crea una deuda a favor por persona, con fecha límite en la instancia y calculada sobre lo que se pagó de verdad; el editor la muestra precargada y se puede ajustar para ese pago. Editar el reparto después no toca las deudas ya generadas. Lo cubren `debts.test.ts` y `TransactionEditor.test.tsx`.
-    - [ ] **Sincronización:** las recurrencias e instancias viven solo en el dispositivo hasta RF12. Para entonces quedan pendientes tratar el choque del `UNIQUE (recurringTransactionId, scheduledDate)` como resultado esperado (`ON CONFLICT DO NOTHING`), y que `PAID` le gane a `SKIPPED` y a `PENDING`.
+    - [ ] **Sincronización:** recurrencias e instancias suben y bajan desde RF12, y el choque del `UNIQUE (recurringTransactionId, scheduledDate)` se descarta sin error en `push_changes` (2026-10-14). Falta que `PAID` le gane a `SKIPPED` y a `PENDING`, en la tercera etapa.
 
 ## RF8: Gestionar Personas
 
@@ -274,7 +274,7 @@ Tres notas sobre el orden:
     - [x] **Prueba manual** (2026-10-07): en modo local, sin observaciones.
     - [x] **Nombre en las deudas históricas y purgado con deudas** (2026-10-07, con RF9): las deudas muestran a la persona eliminada con su nombre, no se puede purgar a quien tiene deudas abiertas, y al purgarla sus deudas saldadas quedan "Sin persona (purgada)". Lo cubren `debts.test.ts`, `Contacts.test.tsx`, `rls_debts.test.sql` y `e2e/rf9-local.spec.ts`.
     - [ ] **Conexiones entre usuarios:** vincular a una cuenta de la App, las solicitudes, aceptarlas o rechazarlas, los tres permisos, la revisión manual y el aviso al purgar necesitan que la otra persona vea algo en la nube, y llegan con RF12. Hasta entonces `linkedUserId` es null y `status` y `debtPermission` valen `NONE`.
-    - [ ] **Sincronización:** las personas y los repartos viven solo en el dispositivo hasta RF12, incluida la deuda abierta que llega para una persona ya purgada (decisión 47).
+    - [ ] **Sincronización:** personas y repartos suben y bajan desde RF12, y purgar a una persona se repite en los demás dispositivos; una deuda abierta que este tenía sin subir para ella queda sin persona (decisión 47, 2026-10-15, `pull.test.ts`). Falta la que llegue a la nube después del purgado, en la tercera etapa.
 
 ## RF9: Gestionar Deudas
 
@@ -316,7 +316,7 @@ Tres notas sobre el orden:
     - [ ] **Prueba manual:** pospuesta por el usuario (2026-10-07) hasta poder probar la aplicación completa de punta a punta. El recorrido sugerido cubre la deuda en contra con pagos parciales y la edición de un pago, el reparto de una compra y su cobro, la recurrencia repartida, el exceso con su deuda inversa, anular y eliminar, el purgado de personas y categorías con deudas, y una deuda en otra moneda.
     - [ ] **Deudas compartidas:** que solo quien la creó la edite y la contraparte la vea en modo lectura, aceptar o rechazar, eliminar para ambas partes, recuperar la edición al romperse la conexión, y propagar las ediciones con la revisión manual de RF8 necesitan las filas espejo en la nube, y llegan con RF12. Hasta entonces `createdByUserId` es el dueño, `sharedId` es null y `approvalStatus` vale `AUTO`.
     - [x] **Pagos desde una cuenta en otra moneda** (2026-10-09, con RF11): el pago sigue en la moneda de la deuda, ahora desde cualquier cuenta, diciendo lo cargado si la cuenta está en otra (decisión 56). Una deuda de USD 50 pagada desde la Cuenta RUT queda saldada en dólares, con su monto base a la tasa en que se acordó, y la cuenta pierde lo cargado. Lo cubren `debts.test.ts`, `TransactionEditor.test.tsx` y `e2e/rf11-local.spec.ts`.
-    - [ ] **Sincronización:** las deudas viven solo en el dispositivo hasta RF12, que además tiene que recalcular `paidAmount` tras cada sincronización y dejar sin persona la deuda que llegue para una persona ya purgada (decisión 47).
+    - [ ] **Sincronización:** las deudas suben y bajan desde RF12, y tras cada bajada se recalcula `paidAmount` con los pagos de todos los dispositivos, también los que este no subió todavía (2026-10-15, `pull.test.ts`). Falta dejar sin persona la deuda que llegue a la nube para una persona ya purgada (decisión 47), en la tercera etapa.
 
 ## RF10: Gestionar Ahorros
 
@@ -343,7 +343,7 @@ Tres notas sobre el orden:
     - [x] **Políticas RLS contra el proyecto real** (2026-10-08): con `0011_savings.sql` aplicada, `supabase test db --linked` pasa 17 de 17 en `rls_savings`, y las 9 suites 191 de 191.
     - [ ] **Prueba manual:** pospuesta, como la de RF9, hasta poder probar la aplicación completa de punta a punta.
     - [ ] **Lista de instancias:** las de los ahorros se ven y se ejecutan en su propia ficha, no en `/recurrentes/instancias`, cuyos filtros son de categoría y recurrencia, que un ahorro no tiene.
-    - [ ] **Sincronización:** los ahorros y sus instancias viven solo en el dispositivo hasta RF12, con las mismas reglas que las instancias de RF7 (`ON CONFLICT DO NOTHING` y `PAID` ganando).
+    - [ ] **Sincronización:** ahorros e instancias suben y bajan desde RF12, con el choque de fechas descartado como en RF7. Falta que `PAID` gane, en la tercera etapa.
 
 ## RF11: Gestionar Múltiples Monedas
 
@@ -376,7 +376,7 @@ Tres notas sobre el orden:
     - [x] **Políticas contra el proyecto real** (2026-10-10): `0012_currencies.sql` aplicada en el proyecto hospedado; `supabase test db --linked` pasa las 9 suites, 199 de 199.
     - [ ] **Prueba manual:** pospuesta, como las de RF9 y RF10, hasta poder probar la aplicación completa de punta a punta.
     - [ ] **Recurrencias en otra moneda que su cuenta:** una suscripción en dólares a una tarjeta en pesos sigue siendo en la moneda de la cuenta; quedó fuera de RF11 por decisión del usuario. Pagar cada instancia sí puede ir en otra moneda.
-    - [ ] **Sincronización:** `account_rate` se sube con la cola de RF12, y cada dispositivo sugiere la última tasa de su propia réplica hasta entonces.
+    - [x] **Sincronización** (2026-10-15, con RF12): `account_rate` sube y baja con su transacción, así que la última tasa sugerida sale también de lo registrado en otros dispositivos.
     - [x] **Proyección de recurrencias en moneda extranjera** (2026-10-06, con RF7): sus instancias pendientes se proyectan con la última tasa ingresada para esa moneda, y se vuelven a proyectar cuando se ingresa una más nueva; las pagadas no cambian. Sin ninguna tasa conocida, la recurrencia pide una de referencia (decisión 44). Al pagar, la transacción precarga la tasa proyectada y vale la que quede escrita. Lo cubren `recurring.test.ts` y `RecurringEditor.test.tsx`.
     - [x] **Proyección de ahorros en moneda extranjera** (2026-10-08, con RF10): un ahorro fijo en otra moneda proyecta sus instancias con la última tasa ingresada o, mientras no haya ninguna, con su tasa de referencia, y la ejecutada queda con la tasa de su traspaso. Lo cubren `savings.test.ts` de `lib` y de `repositories`.
 
@@ -387,12 +387,12 @@ Tres notas sobre el orden:
 - Criterios de Aceptación:
 
     - [x] Todas las operaciones de escritura funcionan sin conexión, encolándose localmente hasta poder sincronizarse.
-    - [ ] Al recuperar la conexión, los cambios locales pendientes se envían a la nube y los cambios remotos se descargan, sin intervención del usuario.
-    - [ ] Las eliminaciones se propagan a todos los dispositivos, incluidos los que estaban sin conexión al momento de eliminar.
-    - [ ] Ante ediciones concurrentes del mismo registro en dos dispositivos, gana la edición más reciente según la marca de tiempo del dispositivo que la hizo, no la del momento en que llegó al servidor.
+    - [x] Al recuperar la conexión, los cambios locales pendientes se envían a la nube y los cambios remotos se descargan, sin intervención del usuario.
+    - [x] Las eliminaciones se propagan a todos los dispositivos, incluidos los que estaban sin conexión al momento de eliminar.
+    - [x] Ante ediciones concurrentes del mismo registro en dos dispositivos, gana la edición más reciente según la marca de tiempo del dispositivo que la hizo, no la del momento en que llegó al servidor.
     - [ ] Notificar al usuario cuando la resolución descarte una edición local suya que aún no se había sincronizado.
-    - [ ] Una transacción y su desglose se resuelven como una unidad: nunca puede quedar un desglose mezclado entre dos versiones ni una transacción sin ítems.
-    - [ ] Los pagos parciales de una deuda registrados sin conexión en dispositivos distintos se suman, sin que ninguno se pierda.
+    - [x] Una transacción y su desglose se resuelven como una unidad: nunca puede quedar un desglose mezclado entre dos versiones ni una transacción sin ítems.
+    - [x] Los pagos parciales de una deuda registrados sin conexión en dispositivos distintos se suman, sin que ninguno se pierda.
     - [ ] Una instancia recurrente marcada como pagada en un dispositivo y omitida en otro queda como pagada, para no dejar su transacción sin respaldo.
     - [ ] Las transacciones creadas sin conexión contra un tipo que fue purgado mientras tanto se reasignan al mismo comodín que recibió al resto (RF3), en vez de rechazarse.
     - [ ] El reloj de un dispositivo desajustado no puede hacer que sus cambios ganen indefinidamente: el servidor rechaza marcas de tiempo muy adelantadas respecto de la suya.
@@ -404,7 +404,11 @@ Tres notas sobre el orden:
     - [x] **Cola y subida, suite automatizada** (2026-10-14, etapa 1): 41 pruebas nuevas de Vitest (884 en total), sobre la cola (una entrada por fila, en el orden de su primera escritura, en la misma transacción que la escritura, el purgado como eliminación, y sin anotar el vaciado ni las migraciones de esquema), el encolado de la réplica una vez por usuario y delante de lo pendiente, la forma de las filas de las 14 tablas contra las columnas de Postgres, las unidades de transacción y de traspaso, el orden de las filas que se apuntan dentro de un lote, lo que se edita mientras sube, lo rechazado apartado sin frenar lo demás, la nube que no responde, y el ciclo que sube al arrancar, tras una escritura y al volver la conexión, solo con sesión. La réplica pasa a la versión 12. Se comprobó, rompiendo el código a propósito, que cada regla clave hace fallar su prueba.
     - [x] **Subida en Postgres** (2026-10-14): `supabase/tests/sync_push.test.sql` (pgTAP) pasa 25 de 25 contra el stack local con `0013_sync.sql` aplicada, y las 10 suites 224 de 224. Comprueba que solo una sesión iniciada sube; que una edición más vieja o igual de vieja que la guardada pierda y lo diga; que `synced_at` lo selle el servidor y avance con cada escritura; que nadie suba filas a nombre de otro ni se adueñe de una ajena por su id; que una transacción con sus ítems y un traspaso con sus patas pasen los chequeos diferidos; que una versión vieja de una transacción no escriba ninguno de sus ítems y una más nueva, aunque solo edite un ítem, reemplace el desglose entero; que una segunda instancia para la misma fecha se descarte sin error; y que purgar un tipo reasigne al comodín lo que el dispositivo no conocía. Se comprobó que quitar la comparación de `updatedAt`, la lápida de los ítems que faltan, la decisión por unidad y la reasignación hace fallar sus pruebas.
     - [x] **Sin conexión y de vuelta, contra el stack local** (2026-10-14): con la API detenida, editar una compra la deja en la cola; al volver la conexión sube sola y Postgres queda con el monto nuevo. Esta prueba encontró que, abierta sin conexión, la aplicación arrancaba como local y el ciclo de subida no corría al reconectar; corregido (decisión 62) y cubierto por `sync.test.ts`.
-    - [ ] **Bajada y borrados:** bajar lo nuevo por `synced_at`, repetir en cada dispositivo los purgados, recalcular `paidAmount` y regenerar las instancias tras bajar, bajar todo en un dispositivo nuevo, y subir lo pendiente antes de cerrar sesión. Segunda etapa.
-    - [ ] **Conflictos y sus excepciones:** `PAID` derivado de su pago, el comodín para lo que llega de un tipo purgado sin resucitar predeterminados, cuentas y personas purgadas en null, el reloj adelantado, y anotar las ediciones descartadas. Tercera etapa.
+    - [x] **Bajada y borrados, suite automatizada** (2026-10-15, etapa 2): 35 pruebas nuevas de Vitest (919 en total), sobre lo que baja sin volver a subir, el margen del marcador, la edición local más nueva que se queda y la más vieja que se reemplaza y se anota como descartada, la transacción reemplazada entera o conservada entera, `paidAmount` recalculado con pagos de dos dispositivos, los purgados de cuenta, tipo y persona repetidos aquí, la nube que no responde sin tocar la réplica, la traducción de las filas de Postgres, el dispositivo nuevo que baja todo antes de entrar, la recarga que conserva lo pendiente, el ciclo que baja antes de subir y recarga las pantallas, y cerrar sesión que sube primero o se queda. Se comprobó, rompiendo el código a propósito, que cada regla hace fallar su prueba.
+    - [x] **Registro de purgados en Postgres** (2026-10-15): `supabase/tests/sync_purges.test.sql` pasa 10 de 10 contra el stack local con `0014_purges.sql` aplicada, y las 11 suites 234 de 234. Comprueba que purgar una cuenta, un tipo o una persona deje su registro, el de un tipo con el comodín que recibió sus referencias; que solo se lea el propio; que nadie lo escriba a mano; y que borrar un usuario entero no registre nada ni falle. Se comprobó que quitar la excepción del usuario borrado y la búsqueda del comodín hace fallar sus pruebas.
+    - [x] **Dos dispositivos, contra el stack local** (2026-10-15): dos orígenes del navegador como dos dispositivos. El nuevo inicia sesión y baja todo antes de entrar, sin duplicar los tipos predeterminados ni dejar nada en la cola; un cambio de nombre en uno aparece en el otro, también con la pantalla ya abierta al volver el foco; y una cuenta creada en uno, que llegó al otro, desaparece allí al purgarla.
+    - [ ] **Cerrar sesión sin conexión:** hoy no deja cerrar sesión si quedan cambios sin subir y lo explica; lo rechazado por la nube no lo impide y se pierde al cerrar. Ofrecer "cerrar igual" y avisar lo rechazado queda para la cuarta etapa.
+    - [ ] **Conflictos y sus excepciones:** `PAID` derivado de su pago, el comodín para lo que llega de un tipo purgado sin resucitar predeterminados, cuentas y personas purgadas en null para lo que llega tarde a la nube, que una edición pendiente no reviva en la nube una fila purgada, el reloj adelantado, y avisar las ediciones descartadas que la bajada ya anota. Tercera etapa.
     - [ ] **Estado en la interfaz:** sin conexión, sincronizando o al día; el aviso de lo descartado; cerrar sesión con cambios pendientes; y la prueba end-to-end con dos dispositivos. Cuarta etapa.
     - [x] **Proyecto real** (2026-10-14): `0013_sync.sql` aplicada en el proyecto hospedado; `supabase test db --linked` pasa las 10 suites, 224 de 224.
+    - [ ] **Proyecto real, etapa 2:** `0014_purges.sql` aplicada solo en el stack local.
