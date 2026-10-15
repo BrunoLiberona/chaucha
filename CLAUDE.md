@@ -112,13 +112,15 @@ Estos dos archivos son la **fuente de verdad**. Léelos antes de implementar cua
 
 ## Estado del código
 
-Implementados RF1 (cuenta e identidad), y de RF2 (cuentas bancarias), RF3 (tipos de transacción y presupuestos), RF4 (transacciones), RF5 (traspasos entre cuentas), RF6 (movimientos contra presupuesto), RF7 (transacciones recurrentes), RF8 (personas, con el reparto de las recurrencias), RF9 (deudas, con lo adjudicado desde ítems e instancias) y RF10 (ahorros, ejecutados como traspasos) la parte que no depende de entidades posteriores: facturaciones, y las conexiones y deudas compartidas entre usuarios, que necesitan la nube. RF11 (múltiples monedas) está implementado: una transacción puede ir en otra moneda que su cuenta y guarda `accountRate` para el saldo (decisión 55), un pago de deuda va en la moneda de la deuda desde cualquier cuenta (decisión 56), y la tasa se precarga con la última ingresada (decisión 57). Qué falta de cada uno está en su bloque `- Verificación:` de `FEATURES.md`. Lo siguiente, por orden de desarrollo, es RF12 (sincronización).
+Implementados RF1 (cuenta e identidad), y de RF2 (cuentas bancarias), RF3 (tipos de transacción y presupuestos), RF4 (transacciones), RF5 (traspasos entre cuentas), RF6 (movimientos contra presupuesto), RF7 (transacciones recurrentes), RF8 (personas, con el reparto de las recurrencias), RF9 (deudas, con lo adjudicado desde ítems e instancias) y RF10 (ahorros, ejecutados como traspasos) la parte que no depende de entidades posteriores: facturaciones, y las conexiones y deudas compartidas entre usuarios, que necesitan la nube. RF11 (múltiples monedas) está implementado: una transacción puede ir en otra moneda que su cuenta y guarda `accountRate` para el saldo (decisión 55), un pago de deuda va en la moneda de la deuda desde cualquier cuenta (decisión 56), y la tasa se precarga con la última ingresada (decisión 57). Qué falta de cada uno está en su bloque `- Verificación:` de `FEATURES.md`. RF12 (sincronización) va por etapas, un PR cada una: cola y subida (hecha), bajada y borrados, conflictos y sus excepciones, y estado en la interfaz. Las conexiones y deudas compartidas entre usuarios quedan para después, como RF12b.
 
 `Debt.paidAmount` y su estado son un caché que solo reescribe el repositorio (`refreshPaid` en `src/repositories/debts.ts`) a partir de las transacciones con `paidDebtId`; en Postgres lo deriva un trigger. Nunca se edita desde un formulario (decisión 17).
 
 Las instancias de las recurrencias se materializan al cargar su store, hasta 12 meses adelante (decisión 9), y llevan el id derivado de la recurrencia y su lugar en el calendario. `scheduledDate` es ese lugar y no cambia; `date` es el vencimiento, que el usuario puede mover (decisión 39). Las instancias de los ahorros viven en la misma tabla, con `savingScheduleId` en vez de `recurringTransactionId`; el repositorio de recurrencias solo lista las suyas. El monto de un ahorro calculado se resuelve con `monthSavings` de `src/lib/savings.ts` sobre las cifras del mes, y su instancia guarda 0 hasta ejecutarse (decisión 53).
 
-Hasta RF12 las pruebas manuales se hacen en modo local, sin cuenta: fuera de `User`, nada se sube todavía a la nube.
+Desde la primera etapa de RF12 todo lo que se escribe sube a la nube mientras haya cuenta, pero todavía no se baja: hasta la segunda etapa las pruebas manuales con cuenta sirven para ver la subida, no para usar dos dispositivos.
+
+Cada escritura en una tabla sincronizada deja su fila en `db.outbox` por un middleware de Dexie (decisión 61), sin que el repositorio haga nada. Una tabla nueva que sincronice se agrega a `SYNCED_TABLES` en `src/lib/outbox.ts` y a `REMOTE_TABLES` en `src/services/rows.ts`, y su forma se fija en `rows.test.ts`. Un `.upgrade()` de Dexie no se anota en la cola.
 
 Cómo está organizado, en el orden en que fluye una escritura:
 
@@ -126,10 +128,10 @@ Cómo está organizado, en el orden en que fluye una escritura:
 |---|---|---|
 | Tipos | `src/types/index.ts` | Entidades y enumeraciones de `MODEL.md`. Las entidades se agregan a medida que se implementa su RF |
 | Validación | `src/lib/schemas.ts` | Esquemas Zod de los formularios. El de cuentas recibe el texto tal como se escribió y lo transforma al modelo |
-| Réplica local | `src/lib/db.ts` | Dexie sobre IndexedDB. Es la fuente de verdad contra la que trabaja la interfaz. Cada cambio de esquema es un `.version()` nuevo, nunca una edición del anterior |
+| Réplica local | `src/lib/db.ts`, `src/lib/outbox.ts` | Dexie sobre IndexedDB. Es la fuente de verdad contra la que trabaja la interfaz. Cada cambio de esquema es un `.version()` nuevo, nunca una edición del anterior. La cola de lo que falta subir se escribe sola en cada escritura |
 | Repositorios | `src/repositories/` | Lectura y escritura sobre la réplica, con las reglas de borrado y purgado |
 | Stores | `src/stores/` | Zustand. `session` para el usuario y la autenticación; uno por entidad para lo demás |
-| Nube | `src/services/sync.ts`, `supabase/migrations/` | Hoy solo sincroniza `User`. Las demás tablas ya tienen esquema y RLS en Supabase, pero se suben recién con la cola de RF12 |
+| Nube | `src/services/sync.ts`, `src/services/push.ts`, `supabase/migrations/` | `sync.ts` adopta la sesión y corre el ciclo de subida; `push.ts` agrupa la cola en unidades y la sube por `push_changes` (`0013_sync.sql`), que decide cada conflicto por `updatedAt` en una sola transacción de Postgres |
 | Pantallas | `src/routes/`, `src/components/` | Rutas en español (`/cuentas`, `/categorias`, `/ajustes`) protegidas por los guards de `App.tsx`. En la interfaz los tipos de transacción se llaman "categorías" |
 
 Los montos se escriben al estilo chileno (punto de miles, coma decimal) y se leen solo con `parseAmount` de `src/lib/money.ts`, que rechaza lo ambiguo en vez de adivinar. Las fechas se escriben y muestran como DD/MM/AAAA con `DateInput` y `parseDay` (`src/lib/dates.ts`), nunca con `<input type="date">`, que sigue el idioma del navegador y en inglés muestra el mes primero.
