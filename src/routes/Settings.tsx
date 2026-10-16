@@ -14,7 +14,7 @@ import {
     type NewPasswordValues,
     type ProfileValues,
 } from "../lib/schemas";
-import { useSession } from "../stores/session";
+import { useSession, type Unsent } from "../stores/session";
 import type { User } from "../types";
 
 /**
@@ -25,8 +25,6 @@ export default function Settings(): JSX.Element | null {
     const user = useSession((s) => s.user);
     const isSignedIn = useSession((s) => s.isSignedIn);
     const cloudAvailable = useSession((s) => s.cloudAvailable);
-    const logOut = useSession((s) => s.logOut);
-    const [signOutFailure, setSignOutFailure] = useState<string | null>(null);
 
     if (!user) return null;
 
@@ -61,37 +59,87 @@ export default function Settings(): JSX.Element | null {
                     </Card>
                 )}
 
-                {isSignedIn && (
-                    <Card
-                        title="Cuenta"
-                        description={`Sesión iniciada como ${user.email ?? "tu cuenta"}.`}
-                    >
-                        <Button
-                            variant="secondary"
-                            onClick={async () => {
-                                setSignOutFailure(null);
-                                try {
-                                    await logOut();
-                                } catch (error) {
-                                    setSignOutFailure(
-                                        error instanceof Error
-                                            ? error.message
-                                            : "No se pudo cerrar la sesión.",
-                                    );
-                                    return;
-                                }
-                                await navigate("/bienvenida", { replace: true });
-                            }}
-                        >
-                            Cerrar sesión
-                        </Button>
-                        {signOutFailure && <Alert>{signOutFailure}</Alert>}
-                    </Card>
-                )}
+                {isSignedIn && <SignOutCard email={user.email ?? null} />}
 
                 {isSignedIn && <ChangePasswordCard />}
             </div>
         </div>
+    );
+}
+
+/**
+ * Signing out. What has not gone up would be lost with the replica, so when
+ * something is left the card says what, and the user waits for the
+ * connection or signs out anyway (decision 66).
+ */
+function SignOutCard({ email }: { email: string | null }): JSX.Element {
+    const navigate = useNavigate();
+    const logOut = useSession((s) => s.logOut);
+    const [unsent, setUnsent] = useState<Unsent | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [failure, setFailure] = useState<string | null>(null);
+
+    /** Signs out, or shows what would be lost. */
+    async function signOut(force: boolean): Promise<void> {
+        setBusy(true);
+        setFailure(null);
+        try {
+            const left = await logOut(force);
+            if (!left) {
+                await navigate("/bienvenida", { replace: true });
+                return;
+            }
+            setUnsent(left);
+        } catch (error) {
+            setFailure(error instanceof Error ? error.message : "No se pudo cerrar la sesión.");
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    return (
+        <Card title="Cuenta" description={`Sesión iniciada como ${email ?? "tu cuenta"}.`}>
+            {!unsent && (
+                <Button variant="secondary" disabled={busy} onClick={() => void signOut(false)}>
+                    Cerrar sesión
+                </Button>
+            )}
+
+            {unsent && (
+                <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                    {unsent.pending > 0 && (
+                        <p>
+                            {unsent.pending === 1
+                                ? "Queda 1 cambio sin subir"
+                                : `Quedan ${String(unsent.pending)} cambios sin subir`}
+                            : la nube no responde.
+                        </p>
+                    )}
+                    {unsent.refused > 0 && (
+                        <p>
+                            {unsent.refused === 1
+                                ? "1 cambio fue rechazado por la nube y no puede subir."
+                                : `${String(unsent.refused)} cambios fueron rechazados por la nube y no pueden subir.`}
+                        </p>
+                    )}
+                    <p className="mt-1">Si cierras sesión ahora, se pierden.</p>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                        <Button
+                            variant="secondary"
+                            disabled={busy}
+                            onClick={() => void signOut(false)}
+                        >
+                            {busy ? "Intentando…" : "Esperar"}
+                        </Button>
+                        <Button disabled={busy} onClick={() => void signOut(true)}>
+                            Cerrar igual
+                        </Button>
+                    </div>
+                </div>
+            )}
+
+            {failure && <Alert>{failure}</Alert>}
+        </Card>
     );
 }
 

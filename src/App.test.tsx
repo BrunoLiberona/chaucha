@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import App from "./App";
+import { startOver } from "./lib/tabs";
 import { startSync } from "./services/sync";
 import { useAccounts } from "./stores/accounts";
 import { useContacts } from "./stores/contacts";
@@ -30,6 +31,12 @@ vi.mock("./services/auth", () => ({
 
 // The sync loop has its own tests; here only what the app hands it matters.
 vi.mock("./services/sync", () => ({ startSync: vi.fn(() => () => undefined) }));
+
+// jsdom cannot navigate; what matters is that the app starts over.
+vi.mock("./lib/tabs", async (original) => ({
+    ...(await original<object>()),
+    startOver: vi.fn(),
+}));
 
 const initialState = useSession.getState();
 const initialTransactions = useTransactions.getState();
@@ -192,10 +199,13 @@ describe("with an account signed in", () => {
         expect(screen.getByLabelText(/Contraseña nueva/)).toBeVisible();
     });
 
-    it("reports that it is syncing", () => {
+    it("says how the device is doing with the cloud, and leads to the detail", () => {
         renderAt("/dashboard");
 
-        expect(screen.getByText("Sincronizando con tu cuenta")).toBeVisible();
+        expect(screen.getByRole("link", { name: "Al día" })).toHaveAttribute(
+            "href",
+            "/sincronizacion",
+        );
     });
 
     it("reloads the user and the lists on screen after a pull brought something", async () => {
@@ -218,11 +228,28 @@ describe("with an account signed in", () => {
         useContacts.setState({ load: idle });
         useSavings.setState({ load: idle });
 
-        const [onPulled] = vi.mocked(startSync).mock.lastCall ?? [];
-        onPulled?.();
+        const [handlers] = vi.mocked(startSync).mock.lastCall ?? [];
+        handlers?.pulled();
 
         expect(reloadUser).toHaveBeenCalled();
         expect(reloadTransactions).toHaveBeenCalled();
         expect(loadDebts).not.toHaveBeenCalled();
+    });
+});
+
+describe("other tabs", () => {
+    it("starts over when another tab signed out and wiped the replica", async () => {
+        // This tab would otherwise keep the user in memory, writing to a
+        // replica that is gone.
+        useSession.setState({ status: "ready", user });
+        renderAt("/dashboard");
+
+        const otherTab = new BroadcastChannel("payments-app");
+        otherTab.postMessage({ from: "other-tab", message: "signed-out" });
+        otherTab.close();
+
+        await waitFor(() => {
+            expect(startOver).toHaveBeenCalled();
+        });
     });
 });

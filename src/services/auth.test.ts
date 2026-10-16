@@ -259,3 +259,17 @@ describe("getVerifiedSession", () => {
         expect(auth.getUser).not.toHaveBeenCalled();
     });
 });
+
+describe("signOut", () => {
+    it("forgets the session on the device when the server cannot be reached", async () => {
+        // Signing out offline is a choice the user made knowing what is lost
+        // (RF12); keeping the session would leave them signed in anyway.
+        auth.signOut
+            .mockResolvedValueOnce({ error: { message: "Failed to fetch" } })
+            .mockResolvedValueOnce({ error: null });
+
+        await signOut();
+
+        expect(auth.signOut).toHaveBeenLastCalledWith({ scope: "local" });
+    });
+});

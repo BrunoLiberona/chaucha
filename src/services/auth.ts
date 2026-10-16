@@ -65,12 +65,18 @@ export async function updatePassword(password: string): Promise<void> {
 
 /**
  * Signs out. With no credentials configured there is nothing to close.
+ *
+ * When the server cannot be reached, supabase-js keeps the session; the
+ * device forgets it anyway, since signing out offline is a choice the user
+ * made knowing it (RF12). The token stays valid until it expires.
  */
 export async function signOut(): Promise<void> {
     const supabase = getSupabase();
     if (!supabase) return;
     const { error } = await supabase.auth.signOut();
-    if (error) throw error;
+    if (!error) return;
+    const local = await supabase.auth.signOut({ scope: "local" });
+    if (local.error) throw local.error;
 }
 
 /**

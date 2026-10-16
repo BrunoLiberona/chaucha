@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { PostgrestError, type Session, type SupabaseClient } from "@supabase/supabase-js";
-import { adoptSession, pushUser, startSync } from "./sync";
+import { adoptSession, pushUser, startSync, syncNow } from "./sync";
 import { getSupabase, requireSupabase } from "../lib/supabase";
 import { db } from "../lib/db";
 import { createAccount } from "../repositories/accounts";
-import { enqueueReplica } from "../repositories/outbox";
+import { enqueueReplica, listPending, markRefused } from "../repositories/outbox";
 import { createUser, updateUser } from "../repositories/users";
 import { fakeCloud } from "../test/cloud";
 import type { User } from "../types";
@@ -383,9 +383,11 @@ describe("startSync", () => {
     let user: User;
     let stop: () => void = () => undefined;
     let onPulled: Mock;
+    let onStatus: Mock;
 
     beforeEach(async () => {
         onPulled = vi.fn();
+        onStatus = vi.fn();
         user = await createUser({
             name: "Bruno",
             baseCurrency: "CLP",
@@ -402,7 +404,7 @@ describe("startSync", () => {
      * Starts the loop and waits for its first upload to finish.
      */
     async function started(): Promise<void> {
-        stop = startSync(onPulled);
+        stop = startSync({ pulled: onPulled, status: onStatus });
         await vi.waitFor(async () => {
             expect(await db.outbox.count()).toBe(0);
         });
@@ -413,7 +415,7 @@ describe("startSync", () => {
         const created = await createAccount(user.id, account);
         await db.outbox.clear();
 
-        stop = startSync(onPulled);
+        stop = startSync({ pulled: onPulled, status: onStatus });
 
         await vi.waitFor(() => {
             expect(rpc).toHaveBeenCalled();
@@ -468,15 +470,24 @@ describe("startSync", () => {
             rpc,
         );
         vi.mocked(requireSupabase).mockReturnValue(cloud.client);
+        const heard: unknown[] = [];
+        const otherTab = new BroadcastChannel("payments-app");
+        otherTab.onmessage = (event) => heard.push(event.data);
 
-        stop = startSync(onPulled);
+        stop = startSync({ pulled: onPulled, status: onStatus });
 
         await vi.waitFor(() => {
             expect(rpc).toHaveBeenCalled();
         });
-        expect(onPulled).toHaveBeenCalledTimes(1);
         expect(onPulled.mock.invocationCallOrder[0]).toBeLessThan(rpc.mock.invocationCallOrder[0]);
         expect(await db.accounts.get("cloud-account")).toBeDefined();
+
+        // The other tabs reload too, and this one does not hear itself.
+        await vi.waitFor(() => {
+            expect(heard).toContainEqual(expect.objectContaining({ message: "pulled" }));
+        });
+        otherTab.close();
+        expect(onPulled).toHaveBeenCalledTimes(1);
     });
 
     it("uploads nothing without a session, rather than having every row refused", async () => {
@@ -487,7 +498,7 @@ describe("startSync", () => {
         } as unknown as SupabaseClient);
         await createAccount(user.id, account);
 
-        stop = startSync(onPulled);
+        stop = startSync({ pulled: onPulled, status: onStatus });
         await new Promise((resolve) => setTimeout(resolve, 100));
 
         expect(rpc).not.toHaveBeenCalled();
@@ -508,5 +519,81 @@ describe("startSync", () => {
         window.dispatchEvent(new Event("online"));
         await new Promise((resolve) => setTimeout(resolve, 50));
         expect(rpc).toHaveBeenCalledTimes(1);
+    });
+    it("says it is syncing during a turn, and up to date once it went through", async () => {
+        await createAccount(user.id, account);
+
+        stop = startSync({ pulled: onPulled, status: onStatus });
+
+        await vi.waitFor(async () => {
+            expect(await db.syncState.get("lastSynced")).toBeDefined();
+        });
+        await vi.waitFor(() => {
+            expect(onStatus.mock.calls.map(([status]) => status as string)).toEqual([
+                "idle",
+                "syncing",
+                "idle",
+            ]);
+        });
+    });
+
+    it("says it is offline when the cloud does not answer, or the device loses its connection", async () => {
+        await started();
+        rpc.mockResolvedValue({ data: null, error: { code: "", message: "Failed to fetch" } });
+        await createAccount(user.id, account);
+
+        window.dispatchEvent(new Event("online"));
+        await vi.waitFor(() => {
+            expect(onStatus).toHaveBeenLastCalledWith("offline");
+        });
+
+        rpc.mockResolvedValue({ data: { now: "", stale: [] }, error: null });
+        window.dispatchEvent(new Event("online"));
+        await vi.waitFor(() => {
+            expect(onStatus).toHaveBeenLastCalledWith("idle");
+        });
+        window.dispatchEvent(new Event("offline"));
+        expect(onStatus).toHaveBeenLastCalledWith("offline");
+    });
+
+    it("hears about each write, since what is pending changed", async () => {
+        await started();
+        onStatus.mockClear();
+
+        await createAccount(user.id, account);
+
+        expect(onStatus).toHaveBeenCalledWith("idle");
+    });
+
+    it("reloads the screens when another tab's pull changed the replica", async () => {
+        // Only the tab holding the sync lock pulls.
+        await started();
+
+        const otherTab = new BroadcastChannel("payments-app");
+        otherTab.postMessage({ from: "other-tab", message: "pulled" });
+        otherTab.close();
+
+        await vi.waitFor(() => {
+            expect(onPulled).toHaveBeenCalled();
+        });
+    });
+
+    it("retries what the cloud refused when asked to", async () => {
+        await started();
+        const refused = await createAccount(user.id, account);
+        await markRefused(await listPending(false), "violates check constraint");
+        window.dispatchEvent(new Event("online"));
+        await vi.waitFor(() => {
+            expect(onStatus).toHaveBeenLastCalledWith("idle");
+        });
+        expect(rpc).not.toHaveBeenCalled();
+
+        syncNow();
+
+        await vi.waitFor(() => {
+            expect(rpc).toHaveBeenCalled();
+        });
+        const [, { changes }] = rpc.mock.calls[0] as [string, { changes: Changes }];
+        expect(changes.rows.accounts.map((row) => row.id)).toEqual([refused.id]);
     });
 });

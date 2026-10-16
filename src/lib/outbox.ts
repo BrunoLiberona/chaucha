@@ -51,7 +51,8 @@ export interface OutboxEntry {
  * user to be told (RF12). `row` is the local version that lost, as it was;
  * `reason` says how: the cloud had a newer one when uploading (`stale`) or
  * when pulling (`replaced`), or the row was purged on another device
- * (`purged`). It stays on the device, and goes when the replica is emptied.
+ * (`purged`). It stays on the device until the user acknowledges it, or the
+ * replica is emptied.
  */
 export interface DiscardedEdit {
     id?: number;
@@ -60,7 +61,6 @@ export interface DiscardedEdit {
     reason: "stale" | "replaced" | "purged";
     row: Record<string, unknown> | null;
     at: string;
-    seen: boolean;
 }
 
 /** Device-side sync bookkeeping, by name. */
