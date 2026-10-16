@@ -86,6 +86,12 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 64 | Cada vuelta baja antes de subir | Un purgado hecho en otro dispositivo se repite aquí primero, y la edición pendiente de esa fila se descarta en vez de revivirla en la nube. La bajada pide desde su marcador menos 30 segundos, porque una escritura sellada justo antes puede confirmarse justo después; bajar una fila dos veces no cambia nada |
 | 65 | Un dispositivo nuevo baja la cuenta entera antes de entrar | Si entrara antes, las pantallas crearían los tipos predeterminados con la hora actual y les ganarían a los que el usuario ya editó en la nube. Una recarga con la sesión del mismo usuario no reemplaza nada: lo pendiente se queda, y la bajada decide fila por fila |
 | 66 | Cerrar sesión sube primero lo pendiente, o no cierra | Cerrar sesión vacía la réplica, y con ella la única copia de lo que no ha subido. Si la nube no responde, la sesión sigue abierta y Ajustes dice por qué. Lo que la nube rechazó no puede subir y no lo impide |
+| 67 | `PAID` se deriva de su pago, no de comparar estados | Una instancia está pagada mientras una transacción viva la pague o un traspaso vivo la haya ejecutado. Lo calcula un trigger diferido en Postgres (`0015_conflicts.sql`) y lo mismo el cliente tras cada bajada. Sin pago, una pagada vuelve a pendiente, o se va con su recurrencia o su ahorro si ya se eliminó (decisión 42); la de un ahorro toma el monto que llegó. `updatedAt` no se mueve: todos llegan al mismo estado desde los mismos pagos, y moverlo dejaría que la hora del servidor le ganara a una edición legítima de la fecha |
+| 68 | Una instancia pagada dos veces sin conexión conserva los dos pagos | Los dos movieron plata de verdad; desvincular uno dejaría un pago sin su origen sin que el usuario lo sepa. Con el estado derivado sigue siendo coherente: borrar uno la deja pagada por el otro. Avisar del duplicado queda para la cuarta etapa |
+| 69 | Lo que llega tarde sigue a los purgados también en el servidor | `push_changes` consulta `purges` antes de escribir cada fila: la fila purgada no revive, tampoco un predeterminado con su id derivado; un presupuesto de un tipo purgado o un reparto de una persona purgada no se escriben; las referencias a un tipo pasan a su comodín, las de una cuenta o una persona quedan en null, y una recurrencia o un ahorro sin cuenta queda en pausa. Lo reescrito conserva el `updatedAt` del cliente, porque es la misma edición siguiendo el purgado. Lo que no se escribe vuelve en `purged`, y el dispositivo que lo mandó lo quita también |
+| 70 | El servidor rechaza marcas de tiempo con más de 5 minutos de adelanto | Vuelven en `ahead`, sin error, para que no queden apartadas como rechazadas. El cliente estima su desfase con la hora de la respuesta, tomada como la del medio de la petición, vuelve a sellar `updatedAt` de lo rechazado (y `deletedAt` cuando era la misma marca) y lo sube otra vez en la misma vuelta. Un reloj atrasado no se corrige: sus cambios pierden, pero no ganan para siempre |
+| 71 | El desfase corrige el reloj solo desde el primer rechazo | Si corrigiera siempre, un reloj tres minutos adelantado, que el servidor acepta, empezaría de pronto a sellar tres minutos antes, y su propia edición anterior de una fila le ganaría a la siguiente. Desde el primer rechazo, cada respuesta lo afina. Se guarda en `syncState`, así que se va al cerrar sesión |
+| 72 | Las ediciones descartadas se anotan en la réplica | La tabla local `discarded` (versión 13, no sincroniza) guarda la versión perdida y el motivo: la nube tenía una más nueva al subir (`stale`) o al bajar (`replaced`), o la fila se purgó en otro dispositivo (`purged`). Pagar una instancia no se anota: el pago sigue mandando aunque otra versión gane. La cuarta etapa lo muestra |
 
 ---
 
@@ -696,6 +702,8 @@ Tres situaciones donde aplicar la regla base al pie de la letra corrompe datos.
 
 **3. Las transiciones con efecto colateral no se ordenan por reloj.** Una `ScheduledOccurrence` marcada `PAID` en un dispositivo y `SKIPPED` en otro no se resuelve por `updatedAt`: **`PAID` gana siempre**, porque dejó atrás una transacción que existe. Quedarse con `SKIPPED` por ser más reciente dejaría esa transacción huérfana, contando en el presupuesto sin ocurrencia que la explique. Lo mismo entre `PAID` y `PENDING`.
 
+Por eso el estado pagado no compite: se deriva del pago (decisión 67). Una instancia está `PAID` mientras una transacción viva la pague, o un traspaso vivo la haya ejecutado si es de un ahorro, y deja de estarlo cuando ese pago se borra. El resto de la fila sigue la regla base, así que una omisión más nueva conserva su cambio de fecha pero no su estado. Si dos dispositivos la pagaron sin conexión, quedan los dos pagos (decisión 68).
+
 ### Purgados y dispositivos desconectados
 
 El purgado borra filas físicamente, y un dispositivo desconectado puede haber creado mientras tanto filas que apuntan a lo purgado. Al sincronizar, esas referencias reciben el mismo tratamiento que se aplicó al purgar, en vez de rechazarse por clave foránea:
@@ -704,13 +712,15 @@ El purgado borra filas físicamente, y un dispositivo desconectado puede haber c
 - **`Account`**: se ponen en null, igual que al purgar (decisión 23). Una transacción creada sin conexión en una cuenta que otro dispositivo purgó queda sin cuenta, como las que ya existían. No hace falta recordar nada: el destino es siempre null.
 - **`Contact`**: el purgado se bloquea si hay deudas abiertas, pero una deuda nueva puede llegar después de purgar. Queda sin persona, igual que una transacción de una cuenta purgada, y la interfaz pide asignarle otra antes de pagarla (decisión 47).
 
-La regla de purgado no es solo una operación puntual: también se aplica a lo que llega tarde.
+La regla de purgado no es solo una operación puntual: también se aplica a lo que llega tarde. El dispositivo la aplica al bajar el registro, antes de subir (decisión 64), y la nube otra vez al recibir, por lo que se haya purgado entre la bajada y la subida (decisión 69). Una fila purgada no revive por una edición que tenía pendiente, ni un presupuesto o un reparto de lo purgado se escriben.
 
 ### Cómo sube un cambio
 
 Cada escritura en una tabla sincronizada deja su fila en la `outbox` de la réplica (decisión 61). Mientras el usuario tenga cuenta, la aplicación sube lo pendiente al arrancar, un par de segundos después de cada escritura, al recuperar la conexión, al volver el foco y cada minuto, y una sola pestaña sube a la vez. La subida agrupa las filas en unidades —una transacción con todos sus ítems, también los borrados; un traspaso con sus patas y los ítems de estas; cualquier otra fila sola; un purgado como eliminación— y las manda en lotes de unas 500 filas a `push_changes` (decisión 59).
 
 Si la nube rechaza un lote, se reintenta unidad por unidad en el mismo orden, y solo las rechazadas quedan en la cola con el motivo, sin reintentarse hasta que cambien. Si la nube no responde, todo queda pendiente para el siguiente intento.
+
+La respuesta trae la hora del servidor y tres listas, ninguna de ellas un error: lo que perdió contra una versión más nueva (`stale`), lo que llegó sellado más de 5 minutos por delante del servidor (`ahead`, decisión 70) y lo que un purgado hecho mientras tanto dejó sin sentido (`purged`, decisión 69). Lo adelantado se vuelve a sellar con el desfase estimado y sube otra vez en la misma vuelta; lo purgado se quita también aquí.
 
 Al purgar un tipo, `push_changes` reasigna al comodín de su naturaleza lo que todavía lo use antes de borrarlo, también lo que escribió otro dispositivo y el que purga nunca vio (decisión 13).
 
@@ -726,6 +736,8 @@ En cada vuelta, antes de subir (decisión 64), la aplicación pide a cada tabla 
 ### Qué se le avisa al usuario
 
 RF12 pide notificar cuando la resolución descarta cambios propios. Con la regla base eso es detectable: si al sincronizar la versión remota gana sobre una edición local que todavía no se había enviado, hubo una pérdida real y hay que decirlo. Las tres excepciones de arriba, en cambio, no descartan nada —suman, o eligen la única opción coherente— y no necesitan aviso.
+
+Lo descartado se anota en la tabla local `discarded` (decisión 72), al subir, al bajar o al repetir un purgado, con la versión que se perdió. Pagar una instancia no se anota aunque otra versión de la fila gane, porque el pago sigue mandando. Mostrarlo es de la cuarta etapa.
 
 ---
 
