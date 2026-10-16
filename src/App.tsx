@@ -2,6 +2,7 @@ import type { JSX } from "react";
 import { useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { onAuthChange } from "./services/auth";
+import { onOtherTabs, startOver } from "./lib/tabs";
 import { startSync } from "./services/sync";
 import AccountEditor from "./routes/AccountEditor";
 import Accounts from "./routes/Accounts";
@@ -20,6 +21,7 @@ import SavingEditor from "./routes/SavingEditor";
 import Savings from "./routes/Savings";
 import Settings from "./routes/Settings";
 import SignIn from "./routes/SignIn";
+import Sync from "./routes/Sync";
 import TransactionEditor from "./routes/TransactionEditor";
 import TransactionTypeEditor from "./routes/TransactionTypeEditor";
 import Transactions from "./routes/Transactions";
@@ -31,6 +33,7 @@ import { useDebts } from "./stores/debts";
 import { useRecurring } from "./stores/recurring";
 import { useSavings } from "./stores/savings";
 import { useSession } from "./stores/session";
+import { useSync } from "./stores/sync";
 import { useTransactions } from "./stores/transactions";
 import { useTransactionTypes } from "./stores/transactionTypes";
 
@@ -103,7 +106,26 @@ function App(): JSX.Element {
     // RF12: while an account backs the device, its changes keep going up. Not
     // `isSignedIn`: opened offline, the session cannot be confirmed and the
     // app starts as local, but its writes still have to go up on reconnecting.
-    useEffect(() => (accountUid ? startSync(reloadAfterPull) : undefined), [accountUid]);
+    useEffect(
+        () =>
+            accountUid
+                ? startSync({
+                      pulled: reloadAfterPull,
+                      status: (status) => void useSync.getState().update(status),
+                  })
+                : undefined,
+        [accountUid],
+    );
+
+    // Signing out in another tab wiped the replica this one still holds in
+    // memory: starting over is the only way back to what is on the device.
+    useEffect(
+        () =>
+            onOtherTabs((message) => {
+                if (message === "signed-out") startOver();
+            }),
+        [],
+    );
 
     return (
         <BrowserRouter>
@@ -333,6 +355,14 @@ function App(): JSX.Element {
                     element={
                         <RequireUser>
                             <Settings />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/sincronizacion"
+                    element={
+                        <RequireUser>
+                            <Sync />
                         </RequireUser>
                     }
                 />

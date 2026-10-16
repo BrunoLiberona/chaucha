@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { enqueueReplica, markReplicaEnqueued } from "./outbox";
+import {
+    clearDiscarded,
+    enqueueReplica,
+    listDiscarded,
+    listPending,
+    listRefused,
+    markRefused,
+    markReplicaEnqueued,
+    recordDiscarded,
+    syncSummary,
+} from "./outbox";
 import { createAccount, type AccountInput } from "./accounts";
 import { createUser } from "./users";
 import { db } from "../lib/db";
@@ -80,5 +90,45 @@ describe("enqueueReplica", () => {
         await enqueueReplica(userId);
 
         expect(await db.outbox.count()).toBe(0);
+    });
+});
+
+describe("what the sync screen reads", () => {
+    it("counts what is pending, refused and discarded, and when a turn last went through", async () => {
+        const [userId] = await replicaBeforeTheOutbox();
+        const refused = await createAccount(userId, sight);
+        await markRefused(
+            (await listPending(false)).filter((entry) => entry.rowId === refused.id),
+            "violates check constraint",
+        );
+        await createAccount(userId, { ...sight, name: "Ahorro" });
+        await recordDiscarded([{ table: "accounts", rowId: refused.id, row: null }], "stale");
+        await db.syncState.put({ key: "lastSynced", value: "2026-10-16T12:00:00.000Z" });
+
+        expect(await syncSummary()).toEqual({
+            pending: 1,
+            refused: 1,
+            discarded: 1,
+            lastSynced: "2026-10-16T12:00:00.000Z",
+        });
+        expect(await listRefused()).toEqual([
+            {
+                table: "accounts",
+                rowId: refused.id,
+                row: refused,
+                error: "violates check constraint",
+            },
+        ]);
+    });
+
+    it("lists what was discarded newest first, and forgets it once acknowledged", async () => {
+        await recordDiscarded([{ table: "accounts", rowId: "a", row: null }], "stale");
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await recordDiscarded([{ table: "contacts", rowId: "b", row: null }], "purged");
+
+        expect((await listDiscarded()).map((edit) => edit.rowId)).toEqual(["b", "a"]);
+
+        await clearDiscarded();
+        expect(await listDiscarded()).toEqual([]);
     });
 });

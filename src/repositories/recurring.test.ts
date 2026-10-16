@@ -5,6 +5,7 @@ import {
     editOccurrence,
     ensureOccurrences,
     listOccurrences,
+    listPaidTwice,
     listSplits,
     listRecurring,
     pauseRecurring,
@@ -818,5 +819,33 @@ describe("splits", () => {
                 parentId: null,
             }),
         ).rejects.toThrow("Quita el reparto");
+    });
+});
+
+describe("listPaidTwice", () => {
+    it("finds an occurrence two devices paid offline, with both payments, until one goes", async () => {
+        // Both are kept, since both moved money (decision 68); the user picks
+        // which one to delete.
+        const recurring = await createRecurring(user.id, rent());
+        const october = await occurrenceOn(recurring.id, "2026-10-05");
+        const first = await payOccurrence(october.id, payment(october));
+        expect(await listPaidTwice(user.id)).toEqual([]);
+
+        // The other device's payment, as the pull leaves it.
+        const second = await createTransaction(user.id, payment(october), {
+            scheduledOccurrenceId: october.id,
+        });
+
+        const [twice, ...rest] = await listPaidTwice(user.id);
+        expect(rest).toEqual([]);
+        expect(twice).toMatchObject({
+            occurrence: { id: october.id },
+            name: "Arriendo",
+            transferIds: [],
+        });
+        expect(twice.transactionIds.sort()).toEqual([first.id, second.id].sort());
+
+        await deleteTransaction(second.id);
+        expect(await listPaidTwice(user.id)).toEqual([]);
     });
 });

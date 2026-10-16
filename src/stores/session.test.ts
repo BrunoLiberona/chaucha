@@ -200,21 +200,48 @@ describe("logOut", () => {
         );
     });
 
-    it("stays signed in with the replica intact when the pending changes cannot go up", async () => {
+    it("stays signed in with the replica intact and says what is left when it cannot go up", async () => {
         vi.mocked(auth.signIn).mockResolvedValue(session);
         vi.mocked(auth.signOut).mockResolvedValue(undefined);
         await createUser(profile);
         await useSession.getState().logIn("bruno@correo.com", "12345678");
         rpc.mockResolvedValue({ data: null, error: { code: "", message: "Failed to fetch" } });
 
-        await expect(useSession.getState().logOut()).rejects.toThrow(
-            "No se pudieron subir tus últimos cambios",
-        );
+        const unsent = await useSession.getState().logOut();
 
+        expect(unsent).toEqual({ pending: await db.outbox.count(), refused: 0 });
+        expect(unsent?.pending).toBeGreaterThan(0);
         expect(auth.signOut).not.toHaveBeenCalled();
         expect(useSession.getState().isSignedIn).toBe(true);
         expect(await db.users.count()).toBe(1);
-        expect(await db.outbox.count()).toBeGreaterThan(0);
+    });
+
+    it("counts what the cloud refused, which signing out would lose too", async () => {
+        vi.mocked(auth.signIn).mockResolvedValue(session);
+        vi.mocked(auth.signOut).mockResolvedValue(undefined);
+        await createUser(profile);
+        await useSession.getState().logIn("bruno@correo.com", "12345678");
+        rpc.mockResolvedValue({ data: null, error: { code: "23503", message: "violates" } });
+
+        const unsent = await useSession.getState().logOut();
+
+        expect(unsent?.refused).toBeGreaterThan(0);
+        expect(unsent?.pending).toBe(0);
+        expect(auth.signOut).not.toHaveBeenCalled();
+    });
+
+    it("signs out anyway when told to, knowing what is lost", async () => {
+        vi.mocked(auth.signIn).mockResolvedValue(session);
+        vi.mocked(auth.signOut).mockResolvedValue(undefined);
+        await createUser(profile);
+        await useSession.getState().logIn("bruno@correo.com", "12345678");
+        rpc.mockResolvedValue({ data: null, error: { code: "", message: "Failed to fetch" } });
+
+        expect(await useSession.getState().logOut(true)).toBeNull();
+
+        expect(auth.signOut).toHaveBeenCalled();
+        expect(useSession.getState()).toMatchObject({ user: null, isSignedIn: false });
+        expect(await db.outbox.count()).toBe(0);
     });
 });
 

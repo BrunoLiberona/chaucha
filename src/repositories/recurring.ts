@@ -64,6 +64,53 @@ export async function listOccurrences(userId: string): Promise<ScheduledOccurren
         );
 }
 
+/** An occurrence that more than one live payment pays (decision 68). */
+export interface PaidTwice {
+    occurrence: ScheduledOccurrence;
+    /** Its recurrence's or its saving's. */
+    name: string;
+    /** What paid it: transactions for a recurrence, transfers for a saving. */
+    transactionIds: string[];
+    transferIds: string[];
+}
+
+/**
+ * The occurrences, of recurrences and savings alike, that two devices paid
+ * offline. Both payments are kept, since both moved money; the user decides
+ * which one goes.
+ */
+export async function listPaidTwice(userId: string): Promise<PaidTwice[]> {
+    const payers = new Map<string, { transactionIds: string[]; transferIds: string[] }>();
+    /** The payments of an occurrence found so far. */
+    function of(occurrenceId: string): { transactionIds: string[]; transferIds: string[] } {
+        const found = payers.get(occurrenceId) ?? { transactionIds: [], transferIds: [] };
+        payers.set(occurrenceId, found);
+        return found;
+    }
+    for (const payment of await db.transactions.where("userId").equals(userId).toArray()) {
+        if (payment.scheduledOccurrenceId && !payment.deletedAt) {
+            of(payment.scheduledOccurrenceId).transactionIds.push(payment.id);
+        }
+    }
+    for (const transfer of await db.transfers.where("userId").equals(userId).toArray()) {
+        if (transfer.scheduledOccurrenceId && !transfer.deletedAt) {
+            of(transfer.scheduledOccurrenceId).transferIds.push(transfer.id);
+        }
+    }
+
+    const twice: PaidTwice[] = [];
+    for (const [id, { transactionIds, transferIds }] of payers) {
+        if (transactionIds.length + transferIds.length < 2) continue;
+        const occurrence = await db.scheduledOccurrences.get(id);
+        if (!occurrence || occurrence.deletedAt) continue;
+        const parent = occurrence.recurringTransactionId
+            ? await db.recurringTransactions.get(occurrence.recurringTransactionId)
+            : await db.savingSchedules.get(occurrence.savingScheduleId ?? "");
+        twice.push({ occurrence, name: parent?.name ?? "", transactionIds, transferIds });
+    }
+    return twice.sort((a, b) => a.occurrence.date.localeCompare(b.occurrence.date));
+}
+
 /**
  * The live splits of the user's recurrences.
  */

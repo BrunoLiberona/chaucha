@@ -1,6 +1,8 @@
 import type { Session } from "@supabase/supabase-js";
+import Dexie from "dexie";
 import { db, onSyncedWrite, writeFromCloud } from "../lib/db";
 import { requireSupabase } from "../lib/supabase";
+import { onOtherTabs, tellOtherTabs } from "../lib/tabs";
 import { enqueueReplica, markReplicaEnqueued } from "../repositories/outbox";
 import { getCurrentUser, updateUser } from "../repositories/users";
 import type { User } from "../types";
@@ -96,15 +98,17 @@ export async function pushUser(user: User): Promise<void> {
  *
  * Two paths, and the difference matters:
  *
- * - **The account already has a user in the cloud** — either an existing
- *   account was signed into, or the page was reloaded with a live session. The
- *   If it is a different user from the one on the device, the whole replica is
+ * - **The device already has this account's user** — the page was reloaded
+ *   with a live session. Their data stays, pending changes included, and the
+ *   sync loop brings what is new. The cloud is not asked, so a device opened
+ *   offline is still signed in.
+ * - **The account already has a user in the cloud** — an existing account was
+ *   signed into on a device with another user, or none. The whole replica is
  *   replaced by the account's, pulled before returning: Settings warns about
  *   it before signing in, and leaving the old rows would keep them pointing at
  *   a user no longer on the device. Pulling first also keeps the screens from
  *   creating the default types anew, stamped now, which would beat the ones
- *   the user already edited in the cloud. If it is the same user, their data
- *   stays, pending changes included, and the sync loop brings what is new.
+ *   the user already edited in the cloud.
  * - **The account has no user** — this is the sign-up of someone who had been
  *   using the app in local mode. The local row keeps its `id` and only gets
  *   `uid` and `email` filled in (decision 18), which is what later allows
@@ -115,14 +119,16 @@ export async function pushUser(user: User): Promise<void> {
  * from the user (decision 25), so merging means remapping them.
  */
 export async function adoptSession(session: Session): Promise<User> {
-    // Find out whether the account already came with data in the cloud.
+    // A reload with a live session: the device already has this user, and
+    // there is nothing to ask the cloud, which may not answer. Opened offline,
+    // the device stays signed in, and can still sign out (decision 66).
     const uid = session.user.id;
     const email = session.user.email ?? null;
-    const remote = await fetchRemoteUser(uid);
-
-    // A reload with a live session: the device already has this user.
     const local = await getCurrentUser();
-    if (remote && local?.id === remote.id) return local;
+    if (local?.uid === uid) return local;
+
+    // Find out whether the account already came with data in the cloud.
+    const remote = await fetchRemoteUser(uid);
 
     // An existing account was signed into: the cloud's replica replaces this
     // one. Nothing on the device is theirs yet, so there is nothing to upload.
@@ -165,12 +171,23 @@ export async function adoptSession(session: Session): Promise<User> {
  * A failed attempt is left for the next one: everything stays in the outbox.
  * So is an attempt without a session, such as after signing out in another
  * tab: the cloud would refuse every row, and they would be set aside.
+ *
+ * Only the tab holding the sync lock pulls, so it tells the other tabs, which
+ * reload their screens too. `handlers.status` hears how the loop is doing,
+ * and again after each write, since what is pending changed.
  */
-export function startSync(onPulled: () => void): () => void {
+export function startSync(handlers: SyncHandlers): () => void {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let running: Promise<void> | null = null;
     let again = false;
     let retryRefused = true;
+    let current: SyncStatus = navigator.onLine ? "idle" : "offline";
+
+    /** Records and tells how the loop is doing. */
+    function report(status: SyncStatus): void {
+        current = status;
+        handlers.status(status);
+    }
 
     /**
      * One turn at a time in this tab; a trigger during one runs another
@@ -184,14 +201,21 @@ export function startSync(onPulled: () => void): () => void {
         running = exclusive(async () => {
             const user = await getCurrentUser();
             if (!user?.uid || !(await getSession())) return;
+            report("syncing");
             await restoreClockOffset();
             await enqueueReplica(user.id);
-            if ((await pullChanges()).applied > 0) onPulled();
+            if ((await pullChanges()).applied > 0) {
+                handlers.pulled();
+                tellOtherTabs("pulled");
+            }
             await pushPending(retryRefused);
             retryRefused = false;
+            await db.syncState.put({ key: "lastSynced", value: new Date().toISOString() });
+            report("idle");
         })
             .catch(() => {
                 // Offline or unreachable: the next trigger tries again.
+                report("offline");
             })
             .finally(() => {
                 running = null;
@@ -202,10 +226,23 @@ export function startSync(onPulled: () => void): () => void {
             });
     }
 
-    /** Uploads once the writes in progress settle. */
+    /**
+     * Uploads once the writes in progress settle, and says what is pending
+     * changed. Each write runs this inside its own transaction; whoever hears
+     * it reads the replica, which inside that transaction would join it and
+     * have Dexie commit it before the write is done.
+     */
     function soon(): void {
         clearTimeout(timer);
         timer = setTimeout(run, 2000);
+        Dexie.ignoreTransaction(() => {
+            handlers.status(current);
+        });
+    }
+
+    /** Says so as soon as the device knows it lost the connection. */
+    function onOffline(): void {
+        report("offline");
     }
 
     /** Uploads when the app comes back to the screen. */
@@ -214,20 +251,56 @@ export function startSync(onPulled: () => void): () => void {
     }
 
     const stopWrites = onSyncedWrite(soon);
+    const stopTabs = onOtherTabs((message) => {
+        if (message === "pulled") handlers.pulled();
+    });
     const every = setInterval(run, 60_000);
     window.addEventListener("online", run);
+    window.addEventListener("offline", onOffline);
     window.addEventListener("focus", run);
     document.addEventListener("visibilitychange", onVisible);
+    requestTurn = () => {
+        retryRefused = true;
+        run();
+    };
+    report(current);
     run();
 
     return () => {
         stopWrites();
+        stopTabs();
         clearTimeout(timer);
         clearInterval(every);
         window.removeEventListener("online", run);
+        window.removeEventListener("offline", onOffline);
         window.removeEventListener("focus", run);
         document.removeEventListener("visibilitychange", onVisible);
+        requestTurn = null;
     };
+}
+
+/** What the sync loop tells the app. */
+export interface SyncHandlers {
+    /** A pull changed the replica, in this tab or another: reload the screens. */
+    pulled: () => void;
+    /** How the loop is doing; also after each write, since what is pending changed. */
+    status: (status: SyncStatus) => void;
+}
+
+/**
+ * `offline` once a turn could not reach the cloud or the device lost its
+ * connection, `syncing` during a turn, `idle` after one went through.
+ */
+export type SyncStatus = "offline" | "syncing" | "idle";
+
+let requestTurn: (() => void) | null = null;
+
+/**
+ * Runs a turn now, also retrying what the cloud refused before: what the
+ * user asks for from the sync screen. Does nothing while no loop is running.
+ */
+export function syncNow(): void {
+    requestTurn?.();
 }
 
 /**

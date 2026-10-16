@@ -33,7 +33,7 @@ let changePassword: Mock;
 beforeEach(() => {
     savePreferences = vi.fn().mockResolvedValue(undefined);
     createAccountForCurrentUser = vi.fn().mockResolvedValue(undefined);
-    logOut = vi.fn().mockResolvedValue(undefined);
+    logOut = vi.fn().mockResolvedValue(null);
     changePassword = vi.fn().mockResolvedValue(undefined);
 
     useSession.setState(initialState, true);
@@ -188,15 +188,31 @@ describe("with an account", () => {
         expect(logOut).toHaveBeenCalled();
     });
 
-    it("says why it stays signed in when the pending changes could not go up", async () => {
-        logOut.mockRejectedValue(new Error("No se pudieron subir tus últimos cambios."));
+    it("says what would be lost when something could not go up, and waits by default", async () => {
+        // Signing out wipes the replica, the only copy of what has not gone up.
+        logOut.mockResolvedValue({ pending: 3, refused: 1 });
         const user = userEvent.setup();
         renderSettings();
 
         await user.click(screen.getByRole("button", { name: "Cerrar sesión" }));
 
-        expect(await screen.findByText("No se pudieron subir tus últimos cambios.")).toBeVisible();
-        expect(screen.getByRole("button", { name: "Cerrar sesión" })).toBeVisible();
+        expect(await screen.findByText(/Quedan 3 cambios sin subir/)).toBeVisible();
+        expect(screen.getByText(/1 cambio fue rechazado por la nube/)).toBeVisible();
+        expect(screen.getByText(/Si cierras sesión ahora, se pierden/)).toBeVisible();
+
+        await user.click(screen.getByRole("button", { name: "Esperar" }));
+        expect(logOut).toHaveBeenLastCalledWith(false);
+    });
+
+    it("signs out anyway once the user says so", async () => {
+        logOut.mockResolvedValueOnce({ pending: 2, refused: 0 }).mockResolvedValueOnce(null);
+        const user = userEvent.setup();
+        renderSettings();
+
+        await user.click(screen.getByRole("button", { name: "Cerrar sesión" }));
+        await user.click(await screen.findByRole("button", { name: "Cerrar igual" }));
+
+        expect(logOut).toHaveBeenLastCalledWith(true);
     });
 
     it("changes the password and confirms it", async () => {

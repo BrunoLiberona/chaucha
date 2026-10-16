@@ -176,7 +176,7 @@ describe("pullChanges", () => {
         expect(await db.outbox.get(`accounts:${account.id}`)).toBeUndefined();
         expect(result.discarded).toEqual([`accounts:${account.id}`]);
         expect(await db.discarded.toArray()).toMatchObject([
-            { table: "accounts", rowId: account.id, reason: "replaced", row: account, seen: false },
+            { table: "accounts", rowId: account.id, reason: "replaced", row: account },
         ]);
     });
 
@@ -564,7 +564,7 @@ describe("pullChanges", () => {
             expect(await db.accounts.get(rut.id)).toBeUndefined();
             expect(await db.outbox.get(`accounts:${rut.id}`)).toBeUndefined();
             expect(await db.discarded.toArray()).toMatchObject([
-                { table: "accounts", rowId: rut.id, reason: "purged", row: edited, seen: false },
+                { table: "accounts", rowId: rut.id, reason: "purged", row: edited },
             ]);
         });
 

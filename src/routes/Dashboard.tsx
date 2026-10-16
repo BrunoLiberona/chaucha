@@ -6,11 +6,13 @@ import { monthFigures, type CategoryFigures } from "../lib/budget";
 import { formatMoney } from "../lib/money";
 import { addDays, addMonths } from "../lib/recurrence";
 import { savingsOfMonth } from "../lib/savings";
+import { syncHeadline } from "../lib/syncStatus";
 import { currentYearMonth } from "../lib/transactionTypes";
 import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
+import { useSync } from "../stores/sync";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { YearMonth } from "../types";
@@ -26,7 +28,7 @@ import type { YearMonth } from "../types";
  */
 export default function Dashboard(): JSX.Element | null {
     const user = useSession((s) => s.user);
-    const isSignedIn = useSession((s) => s.isSignedIn);
+    const sync = useSync();
     const transactionsStatus = useTransactions((s) => s.status);
     const transactions = useTransactions((s) => s.transactions);
     const loadTransactions = useTransactions((s) => s.load);
@@ -95,11 +97,20 @@ export default function Dashboard(): JSX.Element | null {
                 <header className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                         <h1 className="text-xl font-semibold text-slate-900">Hola, {user.name}</h1>
-                        <p className="text-sm text-slate-600">
-                            {isSignedIn
-                                ? "Sincronizando con tu cuenta"
-                                : "Modo local — solo en este dispositivo"}
-                        </p>
+                        {/* An account backs the device even when it opened offline
+                            and could not confirm the session (decision 62). */}
+                        {user.uid ? (
+                            <Link
+                                to="/sincronizacion"
+                                className={`text-sm underline-offset-2 hover:underline ${syncHeadline(sync).warning ? "font-medium text-amber-700" : "text-slate-600"}`}
+                            >
+                                {syncHeadline(sync).text}
+                            </Link>
+                        ) : (
+                            <p className="text-sm text-slate-600">
+                                Modo local — solo en este dispositivo
+                            </p>
+                        )}
                     </div>
                     <nav className="flex flex-wrap gap-1">
                         {(

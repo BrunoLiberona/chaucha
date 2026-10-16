@@ -35,6 +35,7 @@ npm run test          # vitest (unitarios, persistencia, integración)
 npm run test:watch    # vitest en watch
 npm run test:coverage # cobertura
 npm run test:e2e      # playwright, navegador real (necesita el servidor de Vite, lo levanta solo)
+npm run test:e2e:cloud # playwright, dos dispositivos contra el stack local (necesita `supabase start`)
 npm run format        # prettier --write .
 npm run check         # tipos + lint + formato + tests; esto es lo que tiene que pasar
 npm run preview       # preview del build
@@ -75,6 +76,7 @@ Dónde va cada cosa:
 
 - **Unitarios y de integración:** junto al código, como `archivo.test.ts`. Vitest solo mira `src/**`.
 - **End-to-end:** `e2e/*.spec.ts`, con Playwright. Corre aparte (`npm run test:e2e`) porque es lento.
+- **End-to-end contra la nube:** `e2e/cloud/*.spec.ts`, con `playwright.cloud.config.ts`. Necesita el stack local levantado; `SUPABASE_URL` lo mueve a otros puertos. En CI corre después de pgTAP.
 - **Políticas RLS:** `supabase/tests/*.test.sql`, con pgTAP. Necesita Docker y `supabase start`; en CI corre siempre.
 
 Qué se reemplaza por un doble y qué no:
@@ -112,7 +114,7 @@ Estos dos archivos son la **fuente de verdad**. Léelos antes de implementar cua
 
 ## Estado del código
 
-Implementados RF1 (cuenta e identidad), y de RF2 (cuentas bancarias), RF3 (tipos de transacción y presupuestos), RF4 (transacciones), RF5 (traspasos entre cuentas), RF6 (movimientos contra presupuesto), RF7 (transacciones recurrentes), RF8 (personas, con el reparto de las recurrencias), RF9 (deudas, con lo adjudicado desde ítems e instancias) y RF10 (ahorros, ejecutados como traspasos) la parte que no depende de entidades posteriores: facturaciones, y las conexiones y deudas compartidas entre usuarios, que necesitan la nube. RF11 (múltiples monedas) está implementado: una transacción puede ir en otra moneda que su cuenta y guarda `accountRate` para el saldo (decisión 55), un pago de deuda va en la moneda de la deuda desde cualquier cuenta (decisión 56), y la tasa se precarga con la última ingresada (decisión 57). Qué falta de cada uno está en su bloque `- Verificación:` de `FEATURES.md`. RF12 (sincronización) va por etapas, un PR cada una: cola y subida (hecha), bajada y borrados (hecha), conflictos y sus excepciones (hecha), y estado en la interfaz. Las conexiones y deudas compartidas entre usuarios quedan para después, como RF12b.
+Implementados RF1 (cuenta e identidad), y de RF2 (cuentas bancarias), RF3 (tipos de transacción y presupuestos), RF4 (transacciones), RF5 (traspasos entre cuentas), RF6 (movimientos contra presupuesto), RF7 (transacciones recurrentes), RF8 (personas, con el reparto de las recurrencias), RF9 (deudas, con lo adjudicado desde ítems e instancias) y RF10 (ahorros, ejecutados como traspasos) la parte que no depende de entidades posteriores: facturaciones, y las conexiones y deudas compartidas entre usuarios, que necesitan la nube. RF11 (múltiples monedas) está implementado: una transacción puede ir en otra moneda que su cuenta y guarda `accountRate` para el saldo (decisión 55), un pago de deuda va en la moneda de la deuda desde cualquier cuenta (decisión 56), y la tasa se precarga con la última ingresada (decisión 57). Qué falta de cada uno está en su bloque `- Verificación:` de `FEATURES.md`. RF12 (sincronización) va por etapas, un PR cada una: cola y subida (hecha), bajada y borrados (hecha), conflictos y sus excepciones (hecha), y estado en la interfaz (hecha). Lo que se escribe en otra pestaña aparece al recargar o con la siguiente bajada; no hay Realtime. Las conexiones y deudas compartidas entre usuarios quedan para después, como RF12b.
 
 `Debt.paidAmount` y su estado son un caché que solo reescribe el repositorio (`refreshPaid` en `src/repositories/debts.ts`) a partir de las transacciones con `paidDebtId`; en Postgres lo deriva un trigger. Nunca se edita desde un formulario (decisión 17).
 

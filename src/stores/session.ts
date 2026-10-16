@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { Session } from "@supabase/supabase-js";
 import { clearLocalData } from "../lib/db";
+import { tellOtherTabs } from "../lib/tabs";
 import { isSupabaseConfigured } from "../lib/supabase";
 import { listPending } from "../repositories/outbox";
 import { createUser, getCurrentUser, updateUser, type UserPatch } from "../repositories/users";
@@ -16,6 +17,15 @@ export interface OnboardingInput {
     name: string;
     baseCurrency: Currency;
     timezone: string;
+}
+
+/**
+ * What signing out would lose: rows still waiting to go up, and rows the
+ * cloud refused, which cannot.
+ */
+export interface Unsent {
+    pending: number;
+    refused: number;
 }
 
 /**
@@ -36,7 +46,11 @@ interface SessionState {
     register: (input: OnboardingInput, email: string, password: string) => Promise<void>;
     createAccountForCurrentUser: (email: string, password: string) => Promise<void>;
     logIn: (email: string, password: string) => Promise<void>;
-    logOut: () => Promise<void>;
+    /**
+     * Signs out, unless something would be lost: then it stays signed in and
+     * says what, and only `force` signs out anyway.
+     */
+    logOut: (force?: boolean) => Promise<Unsent | null>;
     requestPasswordReset: (email: string) => Promise<void>;
     changePassword: (password: string) => Promise<void>;
     savePreferences: (patch: UserPatch) => Promise<void>;
@@ -132,18 +146,19 @@ export const useSession = create<SessionState>((set, get) => ({
         set({ user, isSignedIn: true, awaitingEmailConfirmation: false });
     },
 
-    async logOut() {
+    async logOut(force = false) {
         // The replica is wiped next, and with it the only copy of whatever has
-        // not gone up yet: it goes up first, or the user stays signed in.
-        if (get().user?.uid && !(await uploadedEverything())) {
-            throw new Error(
-                "No se pudieron subir tus últimos cambios. Conéctate a internet y vuelve a intentarlo: si cierras sesión ahora, se perderían.",
-            );
+        // not gone up yet: it goes up first, or the user decides (decision 66).
+        if (get().user?.uid && !force) {
+            const unsent = await unsentChanges();
+            if (unsent.pending + unsent.refused > 0) return unsent;
         }
 
         await auth.signOut();
         await clearLocalData();
+        tellOtherTabs("signed-out");
         set({ user: null, isSignedIn: false, awaitingEmailConfirmation: false });
+        return null;
     },
 
     async requestPasswordReset(email) {
@@ -191,15 +206,16 @@ export const useSession = create<SessionState>((set, get) => ({
 }));
 
 /**
- * Uploads what is pending and says whether nothing is left, false when the
- * cloud could not be reached. What the cloud refused cannot go up, and does
- * not count.
+ * Uploads what is pending, also retrying what the cloud refused, and counts
+ * what is left. When the cloud cannot be reached, everything is.
  */
-async function uploadedEverything(): Promise<boolean> {
+async function unsentChanges(): Promise<Unsent> {
     try {
-        await pushPending();
+        await pushPending(true);
     } catch {
-        return false;
+        // Offline or unreachable: what is left is counted as is.
     }
-    return (await listPending(false)).length === 0;
+    const entries = await listPending(true);
+    const refused = entries.filter((entry) => entry.error).length;
+    return { pending: entries.length - refused, refused };
 }
