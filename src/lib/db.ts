@@ -1,5 +1,10 @@
 import Dexie, { type EntityTable } from "dexie";
-import { outboxMiddleware, type OutboxEntry, type SyncStateEntry } from "./outbox";
+import {
+    outboxMiddleware,
+    type DiscardedEdit,
+    type OutboxEntry,
+    type SyncStateEntry,
+} from "./outbox";
 import type {
     Account,
     Budget,
@@ -42,6 +47,7 @@ class AppDatabase extends Dexie {
     savingSchedules!: EntityTable<SavingSchedule, "id">;
     outbox!: EntityTable<OutboxEntry, "key">;
     syncState!: EntityTable<SyncStateEntry, "key">;
+    discarded!: EntityTable<DiscardedEdit, "id">;
 
     constructor() {
         super("payments-app");
@@ -171,6 +177,12 @@ class AppDatabase extends Dexie {
         this.version(12).stores({
             outbox: "key, seq",
             syncState: "key",
+        });
+
+        // RF12. The local edits a newer version in the cloud won over, for
+        // the user to be told.
+        this.version(13).stores({
+            discarded: "++id, at",
         });
 
         this.use(

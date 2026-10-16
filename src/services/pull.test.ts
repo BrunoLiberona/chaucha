@@ -8,9 +8,21 @@ import { createAccount, updateAccount, type AccountInput } from "../repositories
 import { createContact } from "../repositories/contacts";
 import { createDebt } from "../repositories/debts";
 import { ensureDefaultTypes, listTypes } from "../repositories/transactionTypes";
+import {
+    createRecurring,
+    ensureOccurrences,
+    listOccurrences,
+    payOccurrence,
+} from "../repositories/recurring";
+import {
+    createSaving,
+    ensureSavingOccurrences,
+    listSavingOccurrences,
+    skipSavingOccurrence,
+} from "../repositories/savings";
 import { createTransaction, type TransactionInput } from "../repositories/transactions";
 import { createUser } from "../repositories/users";
-import type { Account, TransactionType, User } from "../types";
+import type { Account, ScheduledOccurrence, TransactionType, User } from "../types";
 
 /**
  * RF12 with the real replica and outbox, and the cloud as rows in memory
@@ -163,6 +175,9 @@ describe("pullChanges", () => {
         expect(await db.accounts.get(account.id)).toEqual(newer);
         expect(await db.outbox.get(`accounts:${account.id}`)).toBeUndefined();
         expect(result.discarded).toEqual([`accounts:${account.id}`]);
+        expect(await db.discarded.toArray()).toMatchObject([
+            { table: "accounts", rowId: account.id, reason: "replaced", row: account, seen: false },
+        ]);
     });
 
     describe("transactions", () => {
@@ -337,7 +352,222 @@ describe("pullChanges", () => {
         });
     });
 
+    describe("paid occurrences", () => {
+        let rut: Account;
+        let supermercado: TransactionType;
+
+        beforeEach(async () => {
+            await ensureDefaultTypes(user.id);
+            rut = await createAccount(user.id, sight);
+            supermercado = await typeNamed("Supermercado");
+        });
+
+        /**
+         * The first occurrence of a monthly purchase starting in October.
+         */
+        async function firstOccurrence(): Promise<ScheduledOccurrence> {
+            await createRecurring(user.id, {
+                accountId: rut.id,
+                typeId: supermercado.id,
+                name: "Feria",
+                amount: 20000,
+                recurrence: "MONTHLY",
+                startDate: "2026-10-05",
+                endDate: null,
+                totalRepetitions: null,
+                referenceRate: null,
+                splits: [],
+            });
+            await ensureOccurrences(user.id);
+            const [first] = (await listOccurrences(user.id)).sort((a, b) =>
+                a.scheduledDate.localeCompare(b.scheduledDate),
+            );
+            return first;
+        }
+
+        /**
+         * What pays it.
+         */
+        function payment(): TransactionInput {
+            return {
+                accountId: rut.id,
+                name: "Feria",
+                timestamp: "2026-10-05T15:00:00.000Z",
+                items: [
+                    {
+                        name: "Feria",
+                        typeId: supermercado.id,
+                        currency: "CLP",
+                        quantity: 1,
+                        amount: -20000,
+                        exchangeRate: 1,
+                    },
+                ],
+            };
+        }
+
+        it("keeps paid an occurrence paid here when the cloud brings a newer skip of it", async () => {
+            // Keeping the skip for being newer would leave the payment
+            // counting in the budget with no occurrence behind it.
+            const occurrence = await firstOccurrence();
+            await payOccurrence(occurrence.id, payment());
+            inCloud(
+                "scheduled_occurrences",
+                {
+                    ...occurrence,
+                    status: "SKIPPED",
+                    date: "2026-10-07",
+                    edited: true,
+                    updatedAt: "2099-01-01T00:00:00.000Z",
+                },
+                "2026-10-15T10:00:00+00:00",
+            );
+
+            const result = await pullChanges();
+
+            expect(await db.scheduledOccurrences.get(occurrence.id)).toMatchObject({
+                status: "PAID",
+                date: "2026-10-07",
+                updatedAt: "2099-01-01T00:00:00.000Z",
+            });
+            expect(result.discarded).toEqual([]);
+            expect(await db.discarded.count()).toBe(0);
+        });
+
+        it("reopens an occurrence whose payment another device deleted (decision 42)", async () => {
+            const occurrence = await firstOccurrence();
+            const { items, ...paid } = await payOccurrence(occurrence.id, payment());
+            const before = await db.scheduledOccurrences.get(occurrence.id);
+            await db.outbox.clear();
+            const deletedAt = new Date(Date.now() + 60_000).toISOString();
+            inCloud(
+                "transactions",
+                { ...paid, deletedAt, updatedAt: deletedAt },
+                "2026-10-15T10:00:01+00:00",
+            );
+            for (const item of items) {
+                inCloud(
+                    "transaction_items",
+                    { ...item, deletedAt, updatedAt: deletedAt },
+                    "2026-10-15T10:00:01+00:00",
+                );
+            }
+
+            await pullChanges();
+
+            expect(await db.scheduledOccurrences.get(occurrence.id)).toEqual({
+                ...before,
+                status: "PENDING",
+            });
+            expect(await db.outbox.count()).toBe(0);
+        });
+
+        it("marks paid a saving executed on another device, with what arrived", async () => {
+            const ahorro = await createAccount(user.id, { ...sight, name: "Ahorro" });
+            await createSaving(user.id, {
+                accountId: ahorro.id,
+                sourceAccountId: rut.id,
+                name: "Ahorro",
+                recurrence: "MONTHLY",
+                startDate: "2026-10-31",
+                endDate: null,
+                totalRepetitions: null,
+                amountMode: "FIXED",
+                amount: 50000,
+                minAmount: null,
+                maxAmount: null,
+                referenceRate: null,
+            });
+            await ensureSavingOccurrences(user.id);
+            const [occurrence] = (await listSavingOccurrences(user.id)).sort((a, b) =>
+                a.scheduledDate.localeCompare(b.scheduledDate),
+            );
+            await skipSavingOccurrence(occurrence.id);
+
+            // The other device moved 45.000 instead, and its skip lost.
+            const traspaso = (await listTypes(user.id)).find((type) => type.kind === "TRANSFER");
+            const stamp = "2026-10-15T10:00:00.000Z";
+            const synced = "2026-10-15T10:00:01+00:00";
+            const transfer = {
+                id: crypto.randomUUID(),
+                userId: user.id,
+                fromAccountId: rut.id,
+                toAccountId: ahorro.id,
+                timestamp: stamp,
+                exchangeRate: null,
+                scheduledOccurrenceId: occurrence.id,
+                createdAt: stamp,
+                updatedAt: stamp,
+                deletedAt: null,
+            };
+            inCloud("transfers", transfer, synced);
+            for (const [account, amount] of [
+                [rut.id, -45000],
+                [ahorro.id, 45000],
+            ] as const) {
+                const leg = {
+                    id: crypto.randomUUID(),
+                    userId: user.id,
+                    accountId: account,
+                    name: "Ahorro",
+                    timestamp: stamp,
+                    statementId: null,
+                    paidDebtId: null,
+                    scheduledOccurrenceId: null,
+                    transferId: transfer.id,
+                    accountRate: null,
+                    createdAt: stamp,
+                    updatedAt: stamp,
+                    deletedAt: null,
+                };
+                inCloud("transactions", leg, synced);
+                inCloud(
+                    "transaction_items",
+                    {
+                        id: crypto.randomUUID(),
+                        userId: user.id,
+                        transactionId: leg.id,
+                        typeId: traspaso?.id,
+                        name: "Ahorro",
+                        currency: "CLP",
+                        quantity: 1,
+                        amount,
+                        exchangeRate: 1,
+                        baseAmount: amount,
+                        position: 0,
+                        createdAt: stamp,
+                        updatedAt: stamp,
+                        deletedAt: null,
+                    },
+                    synced,
+                );
+            }
+
+            await pullChanges();
+
+            expect(await db.scheduledOccurrences.get(occurrence.id)).toMatchObject({
+                status: "PAID",
+                amount: 45000,
+                baseAmount: 45000,
+            });
+        });
+    });
+
     describe("purges done on another device", () => {
+        it("drop a pending edit of the purged row instead of bringing it back, and say so", async () => {
+            const rut = await createAccount(user.id, sight);
+            const edited = await updateAccount(rut.id, { ...sight, name: "Renombrada aquí" });
+            purgedInCloud("accounts", rut.id, "2026-10-14T18:00:00+00:00");
+
+            await pullChanges();
+
+            expect(await db.accounts.get(rut.id)).toBeUndefined();
+            expect(await db.outbox.get(`accounts:${rut.id}`)).toBeUndefined();
+            expect(await db.discarded.toArray()).toMatchObject([
+                { table: "accounts", rowId: rut.id, reason: "purged", row: edited, seen: false },
+            ]);
+        });
+
         it("leave an account's transactions here without it, as purging did there", async () => {
             await ensureDefaultTypes(user.id);
             const rut = await createAccount(user.id, sight);

@@ -6,7 +6,7 @@ import { getCurrentUser, updateUser } from "../repositories/users";
 import type { User } from "../types";
 import { getSession } from "./auth";
 import { pullChanges } from "./pull";
-import { pushPending } from "./push";
+import { pushPending, restoreClockOffset } from "./push";
 
 /**
  * Synchronization with the cloud (RF12): adopting a session, which leaves the
@@ -184,6 +184,7 @@ export function startSync(onPulled: () => void): () => void {
         running = exclusive(async () => {
             const user = await getCurrentUser();
             if (!user?.uid || !(await getSession())) return;
+            await restoreClockOffset();
             await enqueueReplica(user.id);
             if ((await pullChanges()).applied > 0) onPulled();
             await pushPending(retryRefused);

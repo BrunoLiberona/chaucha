@@ -45,12 +45,12 @@ function anAccount(overrides: Partial<Account> = {}): Account {
 }
 
 describe("schema", () => {
-    it("declares version 12 with the indexes the queries need", () => {
+    it("declares version 13 with the indexes the queries need", () => {
         // A failure here means someone edited an existing `.version()` instead
         // of adding a new one. Doing that leaves devices that already ran the
         // old version with a schema nobody upgrades. Every new table or index
         // goes in as an additional version, with its own migration test below.
-        expect(db.verno).toBe(12);
+        expect(db.verno).toBe(13);
         expect(db.users.schema.primKey.keyPath).toBe("id");
         expect(db.users.schema.indexes.map((index) => index.name).sort()).toEqual([
             "uid",
@@ -123,6 +123,9 @@ describe("schema", () => {
         expect(db.outbox.schema.indexes.map((index) => index.name)).toEqual(["seq"]);
         expect(db.syncState.schema.primKey.keyPath).toBe("key");
         expect(db.syncState.schema.indexes).toEqual([]);
+        expect(db.discarded.schema.primKey.keyPath).toBe("id");
+        expect(db.discarded.schema.primKey.auto).toBe(true);
+        expect(db.discarded.schema.indexes.map((index) => index.name)).toEqual(["at"]);
     });
 
     it("stores fields that are not indexed, such as the name", async () => {
@@ -591,6 +594,45 @@ describe("upgrade from version 11", () => {
         expect(await db.accounts.get("account-1")).toEqual(anAccount());
         expect(await db.outbox.count()).toBe(0);
         expect(await db.syncState.count()).toBe(0);
+    });
+});
+
+describe("upgrade from version 12", () => {
+    it("keeps what was waiting to go up, with nothing discarded yet", async () => {
+        // Rebuild the device as RF12's second stage left it: the outbox and
+        // the markers, with no record of discarded edits.
+        db.close();
+        await Dexie.delete("payments-app");
+        const old = new Dexie("payments-app");
+        old.version(12).stores({
+            users: "id, uid, updatedAt",
+            accounts: "id, userId, paymentAccountId, updatedAt",
+            outbox: "key, seq",
+            syncState: "key",
+        });
+        await old.table("users").add(aUser());
+        await old.table("accounts").add(anAccount());
+        const entry = {
+            key: "accounts:account-1",
+            table: "accounts",
+            rowId: "account-1",
+            op: "put",
+            seq: 1,
+            version: 1,
+            error: null,
+        };
+        await old.table("outbox").add(entry);
+        await old.table("syncState").add({ key: "pulled:accounts", value: "2026-10-15" });
+        old.close();
+
+        await db.open();
+
+        expect(await db.outbox.toArray()).toEqual([entry]);
+        expect(await db.syncState.get("pulled:accounts")).toEqual({
+            key: "pulled:accounts",
+            value: "2026-10-15",
+        });
+        expect(await db.discarded.count()).toBe(0);
     });
 });
 

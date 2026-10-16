@@ -15,7 +15,18 @@ export function newId(): string {
  * yesterday's edit just by syncing later.
  */
 export function now(): string {
-    return new Date().toISOString();
+    return new Date(Date.now() + clockOffset).toISOString();
+}
+
+let clockOffset = 0;
+
+/**
+ * Corrects the stamps of `now` by how far this device's clock is from the
+ * server's, in milliseconds. RF12 sets it once the server turned away a stamp
+ * too far ahead of its own.
+ */
+export function setClockOffset(offset: number): void {
+    clockOffset = offset;
 }
 
 /**

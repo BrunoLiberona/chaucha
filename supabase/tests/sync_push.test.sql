@@ -102,8 +102,9 @@ select is(
         "currency": "CLP", "initial_balance": 0,
         "created_at": "2026-10-01T12:00:00Z", "updated_at": "2026-10-02T12:00:00Z"
     }]}}') -> 'stale',
-    '["accounts:a3000000-0000-0000-0000-000000000001"]'::jsonb,
-    'an edit as old as the stored row loses too, so sending a change twice is harmless'
+    '[]'::jsonb,
+    'an edit as old as the stored row is the same version sent twice: not written, and not '
+    'said to lose, since nothing was lost'
 );
 
 select is(
@@ -149,14 +150,16 @@ select throws_ok(
     'nobody pushes a row on behalf of someone else'
 );
 
+-- Newer than Beto's row, so only RLS can stop it, and not so far ahead that
+-- the server's clock would.
 select throws_ok(
-    $$ select public.push_changes('{"rows": {"accounts": [{
+    format($$ select public.push_changes('{"rows": {"accounts": [{
         "id": "b3000000-0000-0000-0000-000000000001",
         "user_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
         "name": "Ahora es mía", "institution": "Santander", "type": "CHECKING",
         "currency": "CLP", "initial_balance": 0,
-        "created_at": "2026-10-01T12:00:00Z", "updated_at": "2099-01-01T12:00:00Z"
-    }]}}') $$,
+        "created_at": "2026-10-01T12:00:00Z", "updated_at": "%s"
+    }]}}') $$, clock_timestamp() + interval '1 minute'),
     '42501',
     null,
     'nor takes over someone else''s row by its id'

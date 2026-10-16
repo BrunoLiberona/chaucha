@@ -46,6 +46,23 @@ export interface OutboxEntry {
     error: string | null;
 }
 
+/**
+ * A local edit the cloud's version won over before it went up, kept for the
+ * user to be told (RF12). `row` is the local version that lost, as it was;
+ * `reason` says how: the cloud had a newer one when uploading (`stale`) or
+ * when pulling (`replaced`), or the row was purged on another device
+ * (`purged`). It stays on the device, and goes when the replica is emptied.
+ */
+export interface DiscardedEdit {
+    id?: number;
+    table: SyncedTable;
+    rowId: string;
+    reason: "stale" | "replaced" | "purged";
+    row: Record<string, unknown> | null;
+    at: string;
+    seen: boolean;
+}
+
 /** Device-side sync bookkeeping, by name. */
 export interface SyncStateEntry {
     key: string;
