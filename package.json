@@ -12,6 +12,7 @@
         "test:watch": "vitest",
         "test:coverage": "vitest run --coverage",
         "test:e2e": "playwright test",
+        "test:e2e:cloud": "playwright test --config playwright.cloud.config.ts",
         "format": "prettier --write .",
         "format:check": "prettier --check .",
         "check": "tsc -b && eslint . && prettier --check . && vitest run",

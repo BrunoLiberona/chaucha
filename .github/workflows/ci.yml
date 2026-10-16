@@ -43,10 +43,11 @@ jobs:
                   retention-days: 7
 
     # The row level security policies, checked against a real Postgres with the
-    # migrations applied. It needs Docker, which the runner has and a Windows
-    # development machine usually does not.
+    # migrations applied, and then two devices of one account syncing through
+    # that same stack (RF12). It needs Docker, which the runner has and a
+    # Windows development machine usually does not.
     rls:
-        name: políticas RLS
+        name: políticas RLS y sincronización
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v4
@@ -55,3 +56,16 @@ jobs:
                   version: latest
             - run: supabase start
             - run: supabase test db
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+                  cache: npm
+            - run: npm ci
+            - run: npx playwright install --with-deps chromium
+            - run: npm run test:e2e:cloud
+            - uses: actions/upload-artifact@v4
+              if: ${{ !cancelled() }}
+              with:
+                  name: playwright-cloud-report
+                  path: playwright-report/
+                  retention-days: 7
