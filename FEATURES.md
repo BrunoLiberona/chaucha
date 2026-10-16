@@ -414,3 +414,4 @@ Tres notas sobre el orden:
     - [ ] **Estado en la interfaz:** sin conexión, sincronizando o al día; el aviso de lo descartado, que la tercera etapa ya anota en `discarded`, y de la instancia pagada dos veces; cerrar sesión con cambios pendientes; y la prueba end-to-end con dos dispositivos. Cuarta etapa.
     - [x] **Proyecto real** (2026-10-14): `0013_sync.sql` aplicada en el proyecto hospedado; `supabase test db --linked` pasa las 10 suites, 224 de 224.
     - [x] **Proyecto real, etapa 2** (2026-10-15): `0014_purges.sql` aplicada en el proyecto hospedado; `supabase test db --linked` pasa las 11 suites, 234 de 234.
+    - [x] **Proyecto real, etapa 3** (2026-10-16): `0015_conflicts.sql` aplicada en el proyecto hospedado; `supabase test db --linked` pasa las 12 suites, 268 de 268.
