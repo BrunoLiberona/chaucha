@@ -1,12 +1,14 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { pushPending } from "./push";
+import { pushPending, restoreClockOffset } from "./push";
 import { db } from "../lib/db";
+import { now, setClockOffset } from "../lib/id";
 import { requireSupabase } from "../lib/supabase";
 import { createAccount, updateAccount, type AccountInput } from "../repositories/accounts";
 import { ensureDefaultTypes, listTypes } from "../repositories/transactionTypes";
 import { createTransaction, updateTransaction } from "../repositories/transactions";
 import { createTransfer } from "../repositories/transfers";
+import { createRecurring, ensureOccurrences, listOccurrences } from "../repositories/recurring";
 import { createUser, updateUser } from "../repositories/users";
 import type { Account, TransactionType, User } from "../types";
 
@@ -45,6 +47,7 @@ let rpc: Mock;
 let user: User;
 
 beforeEach(async () => {
+    setClockOffset(0);
     rpc = vi.fn().mockResolvedValue({ data: { now: "", stale: [] }, error: null });
     vi.mocked(requireSupabase).mockReturnValue({ rpc } as unknown as SupabaseClient);
 
@@ -78,7 +81,13 @@ describe("pushPending", () => {
     it("uploads nothing for a local user, and keeps its outbox for when it signs up", async () => {
         await createAccount(user.id, sight);
 
-        expect(await pushPending()).toEqual({ pushed: 0, stale: [], refused: 0 });
+        expect(await pushPending()).toEqual({
+            pushed: 0,
+            stale: [],
+            refused: 0,
+            ahead: 0,
+            purged: [],
+        });
         expect(rpc).not.toHaveBeenCalled();
         expect(await db.outbox.count()).toBe(2);
     });
@@ -269,5 +278,169 @@ describe("pushPending", () => {
         await pushPending();
 
         expect(sent()[0].rows.accounts.map((row) => row.id)).toEqual([paying.id, card.id]);
+    });
+
+    describe("what the cloud did not take", () => {
+        /**
+         * Answers the next upload as `push_changes` would.
+         */
+        function answerOnce(answer: Record<string, unknown>): void {
+            rpc.mockResolvedValueOnce({
+                data: {
+                    now: new Date().toISOString(),
+                    stale: [],
+                    ahead: [],
+                    purged: [],
+                    ...answer,
+                },
+                error: null,
+            });
+        }
+
+        it("notes as discarded a local edit that lost against a newer one in the cloud", async () => {
+            // Stage 4 tells the user; until then nothing else would remember it.
+            await signUp();
+            const account = await createAccount(user.id, sight);
+            answerOnce({ stale: [`accounts:${account.id}`] });
+
+            await pushPending();
+
+            expect(await db.discarded.toArray()).toMatchObject([
+                { table: "accounts", rowId: account.id, reason: "stale", row: account },
+            ]);
+            expect(await db.outbox.count()).toBe(0);
+        });
+
+        it("removes here a row a purge done meanwhile left out, and says so", async () => {
+            await signUp();
+            await ensureDefaultTypes(user.id);
+            const account = await createAccount(user.id, sight);
+            const bought = await createTransaction(user.id, {
+                accountId: account.id,
+                name: "Líder",
+                timestamp: "2026-10-14T15:00:00.000Z",
+                items: [
+                    {
+                        name: "Compra",
+                        typeId: (await typeNamed("Supermercado")).id,
+                        currency: "CLP",
+                        quantity: 1,
+                        amount: -1000,
+                        exchangeRate: 1,
+                    },
+                ],
+            });
+            answerOnce({ purged: [`accounts:${account.id}`] });
+
+            const result = await pushPending();
+
+            expect(result.purged).toEqual([`accounts:${account.id}`]);
+            expect(await db.accounts.get(account.id)).toBeUndefined();
+            expect((await db.transactions.get(bought.id))?.accountId).toBeNull();
+            expect(await db.discarded.toArray()).toMatchObject([
+                { table: "accounts", rowId: account.id, reason: "purged" },
+            ]);
+            expect(await db.outbox.count()).toBe(0);
+        });
+
+        it("stamps again what came too far ahead, and sends it once more in the same turn", async () => {
+            // This device's clock is ten minutes ahead of the server's.
+            await signUp();
+            const account = await createAccount(user.id, sight);
+            await db.outbox.clear();
+            const edited = await updateAccount(account.id, { ...sight, name: "Otra" });
+            const server = Date.now() - 10 * 60_000;
+            answerOnce({ now: new Date(server).toISOString(), ahead: [`accounts:${account.id}`] });
+
+            const result = await pushPending();
+
+            expect(result.ahead).toBe(1);
+            expect(rpc).toHaveBeenCalledTimes(2);
+            const [resent] = sent()[1].rows.accounts;
+            expect(Date.parse(resent.updated_at as string)).toBeLessThan(
+                Date.parse(edited.updatedAt) - 9 * 60_000,
+            );
+            expect(await db.outbox.count()).toBe(0);
+            expect(await db.discarded.count()).toBe(0);
+
+            // What it writes from now on is stamped by the corrected clock.
+            expect(Number((await db.syncState.get("clockOffset"))?.value)).toBeCloseTo(
+                -10 * 60_000,
+                -3,
+            );
+            expect(Date.parse(now())).toBeLessThan(Date.now() - 9 * 60_000);
+        });
+
+        it("moves a tombstone made in that same moment along with its stamp", async () => {
+            await signUp();
+            const account = await createAccount(user.id, sight);
+            const stamp = new Date(Date.now() + 10 * 60_000).toISOString();
+            await db.accounts.put({ ...account, updatedAt: stamp, deletedAt: stamp });
+            answerOnce({ ahead: [`accounts:${account.id}`] });
+
+            await pushPending();
+
+            const restamped = await db.accounts.get(account.id);
+            expect(restamped?.deletedAt).toBe(restamped?.updatedAt);
+            expect(Date.parse(restamped?.updatedAt ?? "")).toBeLessThan(Date.parse(stamp));
+        });
+
+        it("does not correct a clock the server still takes", async () => {
+            // A few minutes off is within the tolerance; correcting it would
+            // stamp the next edit of a row before the last one.
+            await signUp();
+            await createAccount(user.id, sight);
+            answerOnce({ now: new Date(Date.now() - 3 * 60_000).toISOString() });
+
+            await pushPending();
+
+            expect(await db.syncState.get("clockOffset")).toBeUndefined();
+            expect(Math.abs(Date.parse(now()) - Date.now())).toBeLessThan(1000);
+        });
+
+        it("keeps refining the correction once it started, and brings it back later", async () => {
+            await signUp();
+            await createAccount(user.id, sight);
+            await db.syncState.put({ key: "clockOffset", value: String(-10 * 60_000) });
+            answerOnce({ now: new Date(Date.now() + 60_000).toISOString() });
+
+            await pushPending();
+
+            expect(Number((await db.syncState.get("clockOffset"))?.value)).toBeCloseTo(60_000, -3);
+            setClockOffset(0);
+            await restoreClockOffset();
+            expect(Date.parse(now()) - Date.now()).toBeGreaterThan(59_000);
+
+            // Signing out empties the replica, and the correction with it.
+            await db.syncState.clear();
+            await restoreClockOffset();
+            expect(Math.abs(Date.parse(now()) - Date.now())).toBeLessThan(1000);
+        });
+
+        it("does not note as discarded paying an occurrence, which a newer skip does not undo", async () => {
+            await signUp();
+            await ensureDefaultTypes(user.id);
+            const account = await createAccount(user.id, sight);
+            await createRecurring(user.id, {
+                accountId: account.id,
+                typeId: (await typeNamed("Supermercado")).id,
+                name: "Feria",
+                amount: 20000,
+                recurrence: "MONTHLY",
+                startDate: "2026-10-05",
+                endDate: null,
+                totalRepetitions: null,
+                referenceRate: null,
+                splits: [],
+            });
+            await ensureOccurrences(user.id);
+            const [occurrence] = await listOccurrences(user.id);
+            await db.scheduledOccurrences.put({ ...occurrence, status: "PAID" });
+            answerOnce({ stale: [`scheduled_occurrences:${occurrence.id}`] });
+
+            await pushPending();
+
+            expect(await db.discarded.count()).toBe(0);
+        });
     });
 });

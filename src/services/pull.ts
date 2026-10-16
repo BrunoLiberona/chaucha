@@ -5,8 +5,9 @@ import { requireSupabase } from "../lib/supabase";
 import { purgeAccount } from "../repositories/accounts";
 import { purgeContact } from "../repositories/contacts";
 import { detachContact, refreshPaid } from "../repositories/debts";
+import { recordDiscarded } from "../repositories/outbox";
 import { purgeType } from "../repositories/transactionTypes";
-import type { Entity, Transaction } from "../types";
+import type { Entity, ScheduledOccurrence, Transaction, TransactionItem } from "../types";
 import { REMOTE_TABLES, toLocalRow } from "./rows";
 
 /**
@@ -32,7 +33,7 @@ interface Pulled {
 }
 
 /** A purge recorded by `0014_purges.sql`. */
-interface Purge {
+export interface Purge {
     table_name: "accounts" | "transaction_types" | "contacts";
     row_id: string;
 }
@@ -98,6 +99,12 @@ export async function pullChanges(): Promise<PullResult> {
         // Purges done on another device, now on this one.
         for (const purge of purges as unknown as Purge[]) {
             if (await replayPurge(purge)) result.applied += 1;
+        }
+
+        // An occurrence is paid by what pays it, here as in the cloud: a
+        // newer skip does not leave a payment without its occurrence.
+        for (const occurrenceId of await touchedOccurrences(pulled)) {
+            if (await derivePaid(occurrenceId)) result.applied += 1;
         }
 
         // What was paid of a debt follows its payments here too (decision 17),
@@ -232,7 +239,7 @@ async function contestedUnits(units: Map<string, Pulled[]>): Promise<string[]> {
  * A unit's rows on this device: the transaction and its items, or the
  * transfer, its legs and their items. Deleted ones included.
  */
-async function localUnit(root: string): Promise<Pulled[]> {
+export async function localUnit(root: string): Promise<Pulled[]> {
     const [kind, id] = root.split(":");
     const rows: Pulled[] = [];
 
@@ -318,7 +325,9 @@ async function select(
 
 /**
  * Writes a pulled row if it is newer than the local one, or there is none.
- * A local edit it replaces leaves the outbox and is counted as discarded.
+ * A local edit it replaces leaves the outbox and is counted as discarded,
+ * save an occurrence paid here: its status follows the payment after the
+ * pull, and paying was all the edit did.
  * A row this device purged and has not uploaded yet stays purged.
  */
 async function applyRow(
@@ -336,9 +345,22 @@ async function applyRow(
     await db.table<LocalRow>(table).put(row);
     if (pending.has(key)) {
         await db.outbox.delete(key);
-        result.discarded.push(key);
+        if (!isPaidHere(table, local)) {
+            await recordDiscarded([{ table, rowId: row.id, row: local ?? null }], "replaced");
+            result.discarded.push(key);
+        }
     }
     return true;
+}
+
+/**
+ * Whether a local row is an occurrence this device paid. An edit of one is
+ * never lost to a newer version: its status follows the payment (MODEL.md §
+ * Sincronización, exception 3), and nothing else of a paid occurrence is
+ * edited.
+ */
+export function isPaidHere(table: SyncedTable, row: Record<string, unknown> | undefined): boolean {
+    return table === "scheduledOccurrences" && row?.status === "PAID";
 }
 
 /**
@@ -365,6 +387,7 @@ async function replaceUnit(
         if (!kept.has(key)) await db.table(table).delete(row.id);
         if (pending.has(key)) {
             await db.outbox.delete(key);
+            await recordDiscarded([{ table, rowId: row.id, row }], "replaced");
             result.discarded.push(key);
         }
     }
@@ -377,10 +400,23 @@ async function replaceUnit(
  * to an account or a person are left without it, and a type's go to the
  * wildcard of its kind. The row may not be deleted here yet, and a person may
  * still have open debts created on this device: those stay without person
- * (decision 47). False when the row is not on this device.
+ * (decision 47). An edit of the row itself still waiting to go up is dropped
+ * instead of bringing it back, and noted as discarded. False when the row is
+ * not on this device.
+ *
+ * Runs inside `writeFromCloud`.
  */
-async function replayPurge(purge: Purge): Promise<boolean> {
+export async function replayPurge(purge: Purge): Promise<boolean> {
     const id = purge.row_id;
+
+    // Its own pending edit, which the cloud would not take anyway.
+    const table = SYNCED_TABLES.find((name) => REMOTE_TABLES[name] === purge.table_name);
+    if (table && (await db.outbox.get(outboxKey(table, id)))) {
+        const row = await db.table<LocalRow>(table).get(id);
+        await db.outbox.delete(outboxKey(table, id));
+        await recordDiscarded([{ table, rowId: id, row: row ?? null }], "purged");
+    }
+
     switch (purge.table_name) {
         case "accounts": {
             const account = await db.accounts.get(id);
@@ -423,4 +459,107 @@ async function touchedDebts(pulled: Pulled[]): Promise<Set<string>> {
         if (transaction?.paidDebtId) debts.add(transaction.paidDebtId);
     }
     return debts;
+}
+
+/**
+ * The occurrences whose payment a pull may have changed: those pulled, and
+ * those the pulled transactions and transfers pay, as they are now. An item
+ * counts through its leg's transfer, which says what a saving moved.
+ */
+async function touchedOccurrences(pulled: Pulled[]): Promise<Set<string>> {
+    const occurrences = new Set<string>();
+    const transactionIds = new Set<string>();
+    const transferIds = new Set<string>();
+    for (const { table, row } of pulled) {
+        if (table === "scheduledOccurrences") occurrences.add(row.id);
+        if (table === "transactions") transactionIds.add(row.id);
+        if (table === "transfers") transferIds.add(row.id);
+        if (table === "transactionItems") transactionIds.add(row.transactionId as string);
+    }
+    for (const transaction of await db.transactions.bulkGet([...transactionIds])) {
+        if (transaction?.scheduledOccurrenceId) {
+            occurrences.add(transaction.scheduledOccurrenceId);
+        }
+        if (transaction?.transferId) transferIds.add(transaction.transferId);
+    }
+    for (const transfer of await db.transfers.bulkGet([...transferIds])) {
+        if (transfer?.scheduledOccurrenceId) occurrences.add(transfer.scheduledOccurrenceId);
+    }
+    return occurrences;
+}
+
+/**
+ * Sets an occurrence's status from what pays it, as `0015_conflicts.sql`
+ * does in the cloud (MODEL.md § Sincronización, exception 3): PAID while a
+ * live transaction pays it or a live transfer executed it, with the amount
+ * that arrived for a saving. Paid by nothing, a PAID one is pending again, or
+ * goes with its parent when that was deleted (decision 42). `updatedAt` does
+ * not move: every device derives the same status from the same payments.
+ * True when it changed.
+ */
+async function derivePaid(id: string): Promise<boolean> {
+    const occurrence = await db.scheduledOccurrences.get(id);
+    if (!occurrence || occurrence.deletedAt) return false;
+
+    // What pays it, if anything.
+    let paid: boolean;
+    let arriving: TransactionItem | undefined;
+    if (occurrence.recurringTransactionId) {
+        const payments = await db.transactions.where("scheduledOccurrenceId").equals(id).toArray();
+        paid = payments.some((payment) => !payment.deletedAt);
+    } else {
+        const transfers = (await db.transfers.where("scheduledOccurrenceId").equals(id).toArray())
+            .filter((transfer) => !transfer.deletedAt)
+            .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+        for (const transfer of transfers) {
+            const legs = await db.transactions.where("transferId").equals(transfer.id).toArray();
+            const items = await db.transactionItems
+                .where("transactionId")
+                .anyOf(legs.filter((leg) => !leg.deletedAt).map((leg) => leg.id))
+                .toArray();
+            arriving = items.find((item) => !item.deletedAt && item.amount > 0);
+            if (arriving) break;
+        }
+        paid = arriving !== undefined;
+    }
+
+    // Paid: a saving's occurrence also says what arrived.
+    if (paid) {
+        const amount = arriving?.amount ?? occurrence.amount;
+        const exchangeRate = arriving?.exchangeRate ?? occurrence.exchangeRate;
+        if (
+            occurrence.status === "PAID" &&
+            amount === occurrence.amount &&
+            exchangeRate === occurrence.exchangeRate
+        ) {
+            return false;
+        }
+        await db.scheduledOccurrences.put({
+            ...occurrence,
+            status: "PAID",
+            amount,
+            exchangeRate,
+            baseAmount: amount * exchangeRate,
+        });
+        return true;
+    }
+    if (occurrence.status !== "PAID") return false;
+
+    // Paid by nothing: pending again, unless its parent is gone.
+    let reopened: ScheduledOccurrence = { ...occurrence, status: "PENDING" };
+    if (occurrence.recurringTransactionId) {
+        const recurring = await db.recurringTransactions.get(occurrence.recurringTransactionId);
+        if (!recurring || recurring.deletedAt) reopened = { ...occurrence, deletedAt: now() };
+    } else {
+        const saving = await db.savingSchedules.get(occurrence.savingScheduleId ?? "");
+        if (!saving || saving.deletedAt) {
+            reopened = { ...occurrence, deletedAt: now() };
+        } else if (!occurrence.edited) {
+            // Back to the saving's fixed amount, or to being computed from the month.
+            const amount = saving.amount ?? 0;
+            reopened = { ...reopened, amount, baseAmount: amount * occurrence.exchangeRate };
+        }
+    }
+    await db.scheduledOccurrences.put(reopened);
+    return true;
 }

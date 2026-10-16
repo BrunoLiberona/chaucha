@@ -1,6 +1,8 @@
 import { db } from "../lib/db";
+import { now } from "../lib/id";
 import {
     SYNCED_TABLES,
+    type DiscardedEdit,
     nextStamp,
     outboxKey,
     type OutboxEntry,
@@ -93,4 +95,17 @@ export async function enqueueReplica(userId: string): Promise<void> {
  */
 export async function markReplicaEnqueued(userId: string): Promise<void> {
     await db.syncState.put({ key: "enqueuedReplica", value: userId });
+}
+
+/**
+ * Notes local edits a newer version in the cloud won over, for the user to
+ * be told (RF12). Runs inside the caller's transaction when there is one.
+ */
+export async function recordDiscarded(
+    edits: Pick<DiscardedEdit, "table" | "rowId" | "row">[],
+    reason: DiscardedEdit["reason"],
+): Promise<void> {
+    if (edits.length === 0) return;
+    const at = now();
+    await db.discarded.bulkAdd(edits.map((edit) => ({ ...edit, reason, at, seen: false })));
 }

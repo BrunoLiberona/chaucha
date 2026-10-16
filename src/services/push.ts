@@ -1,15 +1,18 @@
-import { db } from "../lib/db";
-import type { OutboxEntry } from "../lib/outbox";
+import { db, writeFromCloud } from "../lib/db";
+import { now, setClockOffset } from "../lib/id";
+import { outboxKey, type OutboxEntry } from "../lib/outbox";
 import { requireSupabase } from "../lib/supabase";
-import { listPending, markRefused, settle } from "../repositories/outbox";
+import { listPending, markRefused, recordDiscarded, settle } from "../repositories/outbox";
 import { getCurrentUser } from "../repositories/users";
 import type { Entity, Transaction } from "../types";
+import { isPaidHere, localUnit, replayPurge, type Purge } from "./pull";
 import { REMOTE_TABLES, toRemoteRow } from "./rows";
 
 /**
- * RF12. Uploading the outbox through `push_changes` (0013_sync.sql), which
- * writes each batch in a single Postgres transaction and decides conflicts by
- * the client's `updatedAt` (decisions 17 and 59).
+ * RF12. Uploading the outbox through `push_changes` (0013_sync.sql and
+ * 0015_conflicts.sql), which writes each batch in a single Postgres
+ * transaction and decides conflicts by the client's `updatedAt` (decisions 17
+ * and 59).
  */
 
 /** What an upload did. */
@@ -20,6 +23,18 @@ export interface PushResult {
     stale: string[];
     /** Units the cloud refused, left in the outbox with the reason. */
     refused: number;
+    /** Units turned away for a clock too far ahead, stamped again. */
+    ahead: number;
+    /** Keys of the units a purge done meanwhile left meaningless. */
+    purged: string[];
+}
+
+/** What `push_changes` answers. `ahead` and `purged` came with 0015. */
+interface Answer {
+    now: string;
+    stale: string[];
+    ahead?: string[];
+    purged?: string[];
 }
 
 type RemoteRow = Record<string, unknown>;
@@ -35,7 +50,7 @@ interface TransactionUnit {
  * is the one `push_changes` answers with: `table:id` for a plain row,
  * `transaction:id` and `transfer:id` for the aggregates.
  */
-type Unit = UnitRows & { key: string; entries: OutboxEntry[] };
+type Unit = UnitRows & { root: Root; key: string; entries: OutboxEntry[] };
 
 /** A unit's rows, as Postgres gets them. `size` counts rows, to cut batches. */
 type UnitRows = { size: number } & (
@@ -58,16 +73,34 @@ interface Changes {
  * rest: the batch is retried unit by unit, and only the refused ones stay,
  * with the reason, until they change (or `retryRefused` asks for them).
  *
+ * What the cloud turns away for a clock too far ahead of its own is stamped
+ * again with the offset estimated from its answer, and goes up once more in
+ * the same turn: by then the offset is known, so once is enough.
+ *
  * Throws when the cloud cannot be reached, leaving everything pending for
  * the next attempt.
  */
 export async function pushPending(retryRefused = false): Promise<PushResult> {
-    const result: PushResult = { pushed: 0, stale: [], refused: 0 };
+    const result: PushResult = { pushed: 0, stale: [], refused: 0, ahead: 0, purged: [] };
 
     // Only a user with an account has a cloud to upload to; a local one keeps
     // its outbox until it signs up.
     const user = await getCurrentUser();
     if (!user?.uid) return result;
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+        const restamped = await pushBatches(retryRefused && attempt === 0, result);
+        if (!restamped) break;
+    }
+    return result;
+}
+
+/**
+ * One pass over the outbox, adding to `result`. True when something was
+ * stamped again and has to go up once more.
+ */
+async function pushBatches(retryRefused: boolean, result: PushResult): Promise<boolean> {
+    let restamped = false;
 
     // Each pending row, grouped into the units the cloud decides whole.
     const units = await buildUnits(await listPending(retryRefused));
@@ -76,9 +109,9 @@ export async function pushPending(retryRefused = false): Promise<PushResult> {
     // enormous request.
     for (const batch of batches(units)) {
         try {
-            result.stale.push(...(await send(batch)));
+            const answer = await send(batch);
             result.pushed += batch.length;
-            await settle(batch.flatMap((unit) => unit.entries));
+            restamped = (await receive(batch, answer, result)) || restamped;
             continue;
         } catch (error) {
             if (!isRefusal(error)) throw error;
@@ -88,9 +121,9 @@ export async function pushPending(retryRefused = false): Promise<PushResult> {
         // time, in the same order, so what a unit points at goes up first.
         for (const unit of batch) {
             try {
-                result.stale.push(...(await send([unit])));
+                const answer = await send([unit]);
                 result.pushed += 1;
-                await settle(unit.entries);
+                restamped = (await receive([unit], answer, result)) || restamped;
             } catch (error) {
                 if (!isRefusal(error)) throw error;
                 result.refused += 1;
@@ -98,7 +131,99 @@ export async function pushPending(retryRefused = false): Promise<PushResult> {
             }
         }
     }
-    return result;
+    return restamped;
+}
+
+/**
+ * Settles a batch by what the cloud answered. What lost against a newer
+ * version, or was left meaningless by a purge done meanwhile, is noted as
+ * discarded for the user to be told; the purged rows go from here too. What
+ * came too far ahead is stamped again, which keeps it pending. True when
+ * something was.
+ */
+async function receive(batch: Unit[], answer: Answer, result: PushResult): Promise<boolean> {
+    const stale = new Set(answer.stale);
+    const ahead = new Set(answer.ahead ?? []);
+    const purged = new Set(answer.purged ?? []);
+    result.stale.push(...answer.stale);
+    result.purged.push(...purged);
+    result.ahead += ahead.size;
+
+    // The local edits that lost, as they are here, unless they changed again
+    // while going up: that newer edit still goes up. Paying an occurrence is
+    // never lost while its payment exists.
+    for (const unit of batch) {
+        const reason = stale.has(unit.key) ? "stale" : purged.has(unit.key) ? "purged" : null;
+        if (!reason) continue;
+        const current = await db.outbox.bulkGet(unit.entries.map((entry) => entry.key));
+        const lost = [];
+        for (const [at, entry] of unit.entries.entries()) {
+            if (entry.op !== "put" || current[at]?.version !== entry.version) continue;
+            const row = (await db.table(entry.table).get(entry.rowId)) as
+                Record<string, unknown> | undefined;
+            if (!isPaidHere(entry.table, row)) {
+                lost.push({ table: entry.table, rowId: entry.rowId, row: row ?? null });
+            }
+        }
+        await recordDiscarded(lost, reason);
+    }
+
+    // Stamped again before settling, so the new version stays pending.
+    for (const unit of batch) {
+        if (ahead.has(unit.key)) await restamp(unit.root);
+    }
+    await settle(batch.flatMap((unit) => unit.entries));
+
+    // What a purge left meaningless goes here as it went in the cloud.
+    await writeFromCloud(async () => {
+        for (const unit of batch) {
+            if (purged.has(unit.key) && unit.root.kind === "row") await dropPurged(unit.root);
+        }
+    });
+    return ahead.size > 0;
+}
+
+/**
+ * Stamps a unit's rows again with the corrected clock, those stamped later
+ * than it says it is now. A tombstone made in that same moment moves with
+ * them.
+ */
+async function restamp(root: Root): Promise<void> {
+    const tables =
+        root.kind === "row"
+            ? [db.table(root.table)]
+            : [db.transfers, db.transactions, db.transactionItems];
+    await db.transaction("rw", tables, async () => {
+        const stamp = now();
+        const rows =
+            root.kind === "row"
+                ? [{ table: root.table, row: await db.table<Entity>(root.table).get(root.id) }]
+                : await localUnit(`${root.kind}:${root.id}`);
+        for (const { table, row } of rows) {
+            if (!row || Date.parse(row.updatedAt) <= Date.parse(stamp)) continue;
+            await db.table<Entity>(table).put({
+                ...row,
+                updatedAt: stamp,
+                deletedAt: row.deletedAt === row.updatedAt ? stamp : row.deletedAt,
+            });
+        }
+    });
+}
+
+/**
+ * Removes here a row the cloud did not take because of a purge: the purged
+ * row itself, purged here with the same rules, or a budget or a split that
+ * means nothing without what was purged. Runs inside `writeFromCloud`.
+ */
+async function dropPurged(root: Extract<Root, { kind: "row" }>): Promise<void> {
+    const purgeable = ["accounts", "transactionTypes", "contacts"];
+    if (purgeable.includes(root.table)) {
+        const purge = { table_name: REMOTE_TABLES[root.table], row_id: root.id };
+        await replayPurge(purge as Purge);
+        return;
+    }
+    await db.table(root.table).delete(root.id);
+    await db.outbox.delete(outboxKey(root.table, root.id));
 }
 
 /**
@@ -129,7 +254,7 @@ async function buildUnits(entries: OutboxEntry[]): Promise<Unit[]> {
 
     const units: Unit[] = [];
     for (const [key, { root, entries: covered }] of grouped) {
-        units.push({ ...(await load(root)), key, entries: covered });
+        units.push({ ...(await load(root)), root, key, entries: covered });
     }
     return units;
 }
@@ -266,15 +391,45 @@ function batches(units: Unit[]): Unit[][] {
 }
 
 /**
- * Sends a batch, returning the keys of the units that lost against a newer
- * version.
+ * Sends a batch, returning what the cloud answered, and notes the server's
+ * time it came with.
  */
-async function send(batch: Unit[]): Promise<string[]> {
+async function send(batch: Unit[]): Promise<Answer> {
+    const sentAt = Date.now();
     // Without generated database types the answer is `any`; this is where it
     // gets its shape back.
     const response = await requireSupabase().rpc("push_changes", { changes: toChanges(batch) });
     if (response.error) throw response.error;
-    return (response.data as { now: string; stale: string[] }).stale;
+    const answer = response.data as Answer;
+    await noteServerTime(answer, sentAt, Date.now());
+    return answer;
+}
+
+/**
+ * Estimates how far this device's clock is from the server's, taking the
+ * server's time as that of the middle of the request. Only once the server
+ * turned something away as too far ahead does the estimate start correcting
+ * `now`, and from then on each answer refines it: a clock a little off, which
+ * the server takes, would otherwise start stamping a few minutes earlier, and
+ * its own last edit of a row would beat the next one.
+ */
+async function noteServerTime(answer: Answer, sentAt: number, receivedAt: number): Promise<void> {
+    const server = Date.parse(answer.now);
+    if (Number.isNaN(server)) return;
+    const correcting = (await db.syncState.get("clockOffset")) !== undefined;
+    if (!correcting && (answer.ahead ?? []).length === 0) return;
+
+    const offset = Math.round(server - (sentAt + receivedAt) / 2);
+    await db.syncState.put({ key: "clockOffset", value: String(offset) });
+    setClockOffset(offset);
+}
+
+/**
+ * Brings back the clock correction this device had estimated, or clears it
+ * when there is none, as after signing out.
+ */
+export async function restoreClockOffset(): Promise<void> {
+    setClockOffset(Number((await db.syncState.get("clockOffset"))?.value ?? 0));
 }
 
 /**
