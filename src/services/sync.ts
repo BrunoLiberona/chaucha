@@ -1,4 +1,5 @@
 import type { Session } from "@supabase/supabase-js";
+import Dexie from "dexie";
 import { db, onSyncedWrite, writeFromCloud } from "../lib/db";
 import { requireSupabase } from "../lib/supabase";
 import { onOtherTabs, tellOtherTabs } from "../lib/tabs";
@@ -97,15 +98,17 @@ export async function pushUser(user: User): Promise<void> {
  *
  * Two paths, and the difference matters:
  *
- * - **The account already has a user in the cloud** — either an existing
- *   account was signed into, or the page was reloaded with a live session. The
- *   If it is a different user from the one on the device, the whole replica is
+ * - **The device already has this account's user** — the page was reloaded
+ *   with a live session. Their data stays, pending changes included, and the
+ *   sync loop brings what is new. The cloud is not asked, so a device opened
+ *   offline is still signed in.
+ * - **The account already has a user in the cloud** — an existing account was
+ *   signed into on a device with another user, or none. The whole replica is
  *   replaced by the account's, pulled before returning: Settings warns about
  *   it before signing in, and leaving the old rows would keep them pointing at
  *   a user no longer on the device. Pulling first also keeps the screens from
  *   creating the default types anew, stamped now, which would beat the ones
- *   the user already edited in the cloud. If it is the same user, their data
- *   stays, pending changes included, and the sync loop brings what is new.
+ *   the user already edited in the cloud.
  * - **The account has no user** — this is the sign-up of someone who had been
  *   using the app in local mode. The local row keeps its `id` and only gets
  *   `uid` and `email` filled in (decision 18), which is what later allows
@@ -116,14 +119,16 @@ export async function pushUser(user: User): Promise<void> {
  * from the user (decision 25), so merging means remapping them.
  */
 export async function adoptSession(session: Session): Promise<User> {
-    // Find out whether the account already came with data in the cloud.
+    // A reload with a live session: the device already has this user, and
+    // there is nothing to ask the cloud, which may not answer. Opened offline,
+    // the device stays signed in, and can still sign out (decision 66).
     const uid = session.user.id;
     const email = session.user.email ?? null;
-    const remote = await fetchRemoteUser(uid);
-
-    // A reload with a live session: the device already has this user.
     const local = await getCurrentUser();
-    if (remote && local?.id === remote.id) return local;
+    if (local?.uid === uid) return local;
+
+    // Find out whether the account already came with data in the cloud.
+    const remote = await fetchRemoteUser(uid);
 
     // An existing account was signed into: the cloud's replica replaces this
     // one. Nothing on the device is theirs yet, so there is nothing to upload.
@@ -221,11 +226,18 @@ export function startSync(handlers: SyncHandlers): () => void {
             });
     }
 
-    /** Uploads once the writes in progress settle. */
+    /**
+     * Uploads once the writes in progress settle, and says what is pending
+     * changed. Each write runs this inside its own transaction; whoever hears
+     * it reads the replica, which inside that transaction would join it and
+     * have Dexie commit it before the write is done.
+     */
     function soon(): void {
         clearTimeout(timer);
         timer = setTimeout(run, 2000);
-        handlers.status(current);
+        Dexie.ignoreTransaction(() => {
+            handlers.status(current);
+        });
     }
 
     /** Says so as soon as the device knows it lost the connection. */

@@ -261,15 +261,40 @@ describe("getVerifiedSession", () => {
 });
 
 describe("signOut", () => {
+    beforeEach(() => {
+        Object.assign(auth, {
+            stopAutoRefresh: vi.fn().mockResolvedValue(undefined),
+            storageKey: "sb-127-auth-token",
+        });
+        localStorage.setItem("sb-127-auth-token", "{}");
+        localStorage.setItem("sb-127-auth-token-code-verifier", "x");
+    });
+
     it("forgets the session on the device when the server cannot be reached", async () => {
         // Signing out offline is a choice the user made knowing what is lost
-        // (RF12); keeping the session would leave them signed in anyway.
-        auth.signOut
-            .mockResolvedValueOnce({ error: { message: "Failed to fetch" } })
-            .mockResolvedValueOnce({ error: null });
+        // (RF12). Left in storage, the next start would adopt the session, and
+        // the device would be signed in again once back online.
+        auth.signOut.mockResolvedValueOnce({ error: { message: "Failed to fetch" } });
 
         await signOut();
 
-        expect(auth.signOut).toHaveBeenLastCalledWith({ scope: "local" });
+        expect(localStorage.getItem("sb-127-auth-token")).toBeNull();
+        expect(localStorage.getItem("sb-127-auth-token-code-verifier")).toBeNull();
+        expect((auth as unknown as { stopAutoRefresh: Mock }).stopAutoRefresh).toHaveBeenCalled();
+    });
+
+    it("forgets it too when the request to the server throws instead", async () => {
+        // What supabase-js does when the connection is refused outright.
+        auth.signOut.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+
+        await signOut();
+
+        expect(localStorage.getItem("sb-127-auth-token")).toBeNull();
+    });
+
+    it("leaves storage to the client when the server took the sign-out", async () => {
+        await signOut();
+
+        expect(localStorage.getItem("sb-127-auth-token")).toBe("{}");
     });
 });

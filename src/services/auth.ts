@@ -66,17 +66,27 @@ export async function updatePassword(password: string): Promise<void> {
 /**
  * Signs out. With no credentials configured there is nothing to close.
  *
- * When the server cannot be reached, supabase-js keeps the session; the
- * device forgets it anyway, since signing out offline is a choice the user
- * made knowing it (RF12). The token stays valid until it expires.
+ * When the server cannot be reached, supabase-js keeps the session, answering
+ * with the error or throwing it, and asks the server even to sign out only
+ * here. The device forgets the session anyway, since signing out offline is a
+ * choice the user made knowing it (RF12): it stops refreshing the token, and
+ * drops it from storage, where the next start would adopt it again. The
+ * token stays valid on the server until it expires.
  */
 export async function signOut(): Promise<void> {
     const supabase = getSupabase();
     if (!supabase) return;
-    const { error } = await supabase.auth.signOut();
-    if (!error) return;
-    const local = await supabase.auth.signOut({ scope: "local" });
-    if (local.error) throw local.error;
+    try {
+        const { error } = await supabase.auth.signOut();
+        if (!error) return;
+    } catch {
+        // Unreachable: forgotten here below, as when it answers with the error.
+    }
+
+    await supabase.auth.stopAutoRefresh();
+    // The key the client keeps its session under, which it does not expose.
+    const key = (supabase.auth as unknown as { storageKey: string }).storageKey;
+    for (const suffix of ["", "-code-verifier", "-user"]) localStorage.removeItem(key + suffix);
 }
 
 /**

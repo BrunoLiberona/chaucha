@@ -4,7 +4,9 @@ import { adoptSession, pushUser, startSync, syncNow } from "./sync";
 import { getSupabase, requireSupabase } from "../lib/supabase";
 import { db } from "../lib/db";
 import { createAccount } from "../repositories/accounts";
-import { enqueueReplica, listPending, markRefused } from "../repositories/outbox";
+import { enqueueReplica, listPending, markRefused, syncSummary } from "../repositories/outbox";
+import { createRecurring } from "../repositories/recurring";
+import { ensureDefaultTypes } from "../repositories/transactionTypes";
 import { createUser, updateUser } from "../repositories/users";
 import { fakeCloud } from "../test/cloud";
 import type { User } from "../types";
@@ -160,6 +162,21 @@ describe("adoptSession, signing into an account that already has data", () => {
         await adoptSession(session);
 
         expect(await db.accounts.count()).toBe(1);
+    });
+
+    it("adopts this device's own session without the cloud, so opened offline it stays signed in", async () => {
+        // Otherwise the device would start as local, and could not even sign
+        // out while offline (decision 66).
+        const local = await createUser({
+            name: "Bruno",
+            baseCurrency: "CLP",
+            timezone: "America/Santiago",
+            uid: "auth-uid",
+        });
+        maybeSingle.mockResolvedValue({ data: null, error: { message: "Failed to fetch" } });
+
+        expect(await adoptSession(session)).toEqual(local);
+        expect(maybeSingle).not.toHaveBeenCalled();
     });
 
     it("keeps this user's pending edits when a reload adopts the same session", async () => {
@@ -562,7 +579,36 @@ describe("startSync", () => {
 
         await createAccount(user.id, account);
 
-        expect(onStatus).toHaveBeenCalledWith("idle");
+        await vi.waitFor(() => {
+            expect(onStatus).toHaveBeenCalledWith("idle");
+        });
+    });
+
+    it("hears about a write outside its transaction, so reading the replica cannot break it", async () => {
+        // The screens count the outbox on each notice; inside the write's
+        // transaction that read would join it, and Dexie would commit it
+        // before the write finished.
+        await started();
+        const reads: Promise<unknown>[] = [];
+        onStatus.mockImplementation(() => reads.push(syncSummary()));
+        const types = await ensureDefaultTypes(user.id).then(() => db.transactionTypes.toArray());
+        const rent = types.find((type) => type.name === "Arriendo");
+
+        await expect(
+            createRecurring(user.id, {
+                accountId: (await createAccount(user.id, account)).id,
+                typeId: rent?.id ?? "",
+                name: "Arriendo",
+                amount: 450000,
+                recurrence: "MONTHLY",
+                startDate: "2026-10-05",
+                endDate: null,
+                totalRepetitions: null,
+                referenceRate: null,
+                splits: [],
+            }),
+        ).resolves.toMatchObject({ name: "Arriendo" });
+        await Promise.all(reads);
     });
 
     it("reloads the screens when another tab's pull changed the replica", async () => {
