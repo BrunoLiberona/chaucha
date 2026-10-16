@@ -15,7 +15,7 @@ set local search_path = public, extensions;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(30);
+select plan(34);
 
 insert into auth.users (id, email)
 values ('11111111-1111-1111-1111-111111111111', 'ana@correo.com');
@@ -465,6 +465,22 @@ select results_eq(
     'an open debt for a purged person arrives without person (decision 47)'
 );
 
+-- The same purchase sent again, as a retry would.
+select is(
+    public.push_changes('{"transactions": [{
+        "transaction": {
+            "id": "a4000000-0000-0000-0000-000000000005",
+            "user_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+            "account_id": null,
+            "name": "Supermercado repetido", "timestamp": "2026-10-12T12:00:00Z",
+            "created_at": "2026-10-12T12:00:00Z", "updated_at": "2026-10-12T12:00:00Z"
+        },
+        "items": []
+    }]}') - 'now',
+    '{"stale": [], "ahead": [], "purged": []}'::jsonb,
+    'a unit as new as the stored one is not written, nor said to lose'
+);
+
 -- A clock far ahead of the server's.
 select is(
     public.push_changes(format('{"rows": {"accounts": [{
@@ -523,6 +539,45 @@ select ok(
     (public.push_changes('{}') ->> 'now')::timestamptz
         between clock_timestamp() - interval '1 minute' and clock_timestamp(),
     'every answer carries the server''s time, for the client to estimate its offset'
+);
+
+-- A purchase already in the cloud on an account this device then purges.
+select is(
+    public.push_changes('{"transactions": [{
+        "transaction": {
+            "id": "a4000000-0000-0000-0000-000000000006",
+            "user_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+            "account_id": "a3000000-0000-0000-0000-000000000003",
+            "name": "Retiro", "timestamp": "2026-10-13T12:00:00Z",
+            "created_at": "2026-10-13T12:00:00Z", "updated_at": "2026-10-13T12:00:00Z"
+        },
+        "items": [{
+            "id": "a5000000-0000-0000-0000-000000000006",
+            "user_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+            "transaction_id": "a4000000-0000-0000-0000-000000000006",
+            "type_id": "a0000000-0000-0000-0000-000000000001", "name": "Retiro",
+            "currency": "CLP", "quantity": 1, "amount": -5000, "exchange_rate": 1,
+            "position": 0,
+            "created_at": "2026-10-13T12:00:00Z", "updated_at": "2026-10-13T12:00:00Z"
+        }]
+    }]}') -> 'stale',
+    '[]'::jsonb,
+    'a purchase on the savings account goes up'
+);
+
+select lives_ok(
+    $$ select public.push_changes('{"deletes": [
+        {"table": "accounts", "id": "a3000000-0000-0000-0000-000000000003"}
+    ]}') $$,
+    'and the account is purged, with the saving still on it'
+);
+
+select results_eq(
+    $$ select account_id, updated_at > '2026-10-13T12:00:00Z' from public.transactions
+       where id = 'a4000000-0000-0000-0000-000000000006' $$,
+    $$ values (null::uuid, true) $$,
+    'the purchase is left without it as a newer version, which a device that already had it '
+    'takes on its next pull'
 );
 
 -- Removing the user altogether, payments and occurrences included, still works.

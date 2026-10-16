@@ -271,7 +271,10 @@ begin
 end;
 $$;
 
--- As in 0013_sync.sql, with two more answers besides `stale`:
+-- As in 0013_sync.sql, with two more answers besides `stale`, which no longer
+-- counts a version as new as the stored one: that is the same version sent
+-- twice, as when signing up uploads the user row directly and then from the
+-- outbox. It is still not written, but nothing was lost (decision 72).
 --
 -- - `ahead`: what came stamped more than 5 minutes past the server's time. A
 --   clock that far ahead would win every conflict for as long as it stays
@@ -343,7 +346,9 @@ begin
                 ) stamps;
 
                 if stored is not null and incoming <= stored then
-                    stale := stale || ('transfer:' || target);
+                    if incoming < stored then
+                        stale := stale || ('transfer:' || target);
+                    end if;
                     continue;
                 end if;
 
@@ -384,7 +389,9 @@ begin
                 ) stamps;
 
                 if stored is not null and incoming <= stored then
-                    stale := stale || ('transaction:' || target);
+                    if incoming < stored then
+                        stale := stale || ('transaction:' || target);
+                    end if;
                     continue;
                 end if;
 
@@ -421,13 +428,21 @@ begin
             end if;
 
             if not public.sync_upsert(tbl, rec) then
-                stale := stale || (tbl || ':' || (rec ->> 'id'));
+                execute format('select updated_at from public.%I where id = $1', tbl)
+                    into stored using (rec ->> 'id')::uuid;
+                if stored is distinct from (rec ->> 'updated_at')::timestamptz then
+                    stale := stale || (tbl || ':' || (rec ->> 'id'));
+                end if;
             end if;
         end loop;
     end loop;
 
     -- Purges. A type's references go to the wildcard of its kind first, also
-    -- those another device wrote and this one never saw (decision 13).
+    -- those another device wrote and this one never saw (decision 13). An
+    -- account's or a person's are left without it here too, rather than by
+    -- the foreign key's own SET NULL: that would keep `updated_at`, and a
+    -- device holding the same version, pulled with the account still on it,
+    -- would never take the change.
     for rec in select * from jsonb_array_elements(coalesce(changes -> 'deletes', '[]')) loop
         tbl := rec ->> 'table';
         target := (rec ->> 'id')::uuid;
@@ -463,6 +478,34 @@ begin
                 set type_id = wildcard, updated_at = clock_timestamp()
                 where type_id = target;
             end if;
+        end if;
+
+        if tbl = 'accounts' then
+            update public.transactions
+            set account_id = null, updated_at = clock_timestamp()
+            where account_id = target;
+            update public.transfers
+            set from_account_id = null, updated_at = clock_timestamp()
+            where from_account_id = target;
+            update public.transfers
+            set to_account_id = null, updated_at = clock_timestamp()
+            where to_account_id = target;
+            update public.recurring_transactions
+            set account_id = null, updated_at = clock_timestamp()
+            where account_id = target;
+            update public.saving_schedules
+            set account_id = null, updated_at = clock_timestamp()
+            where account_id = target;
+            update public.saving_schedules
+            set source_account_id = null, updated_at = clock_timestamp()
+            where source_account_id = target;
+            update public.accounts
+            set payment_account_id = null, updated_at = clock_timestamp()
+            where payment_account_id = target;
+        elsif tbl = 'contacts' then
+            update public.debts
+            set contact_id = null, updated_at = clock_timestamp()
+            where contact_id = target;
         end if;
 
         execute format('delete from public.%I where id = $1', tbl) using target;

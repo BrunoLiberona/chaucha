@@ -102,8 +102,9 @@ select is(
         "currency": "CLP", "initial_balance": 0,
         "created_at": "2026-10-01T12:00:00Z", "updated_at": "2026-10-02T12:00:00Z"
     }]}}') -> 'stale',
-    '["accounts:a3000000-0000-0000-0000-000000000001"]'::jsonb,
-    'an edit as old as the stored row loses too, so sending a change twice is harmless'
+    '[]'::jsonb,
+    'an edit as old as the stored row is the same version sent twice: not written, and not '
+    'said to lose, since nothing was lost'
 );
 
 select is(
