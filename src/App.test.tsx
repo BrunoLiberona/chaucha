@@ -235,6 +235,36 @@ describe("with an account signed in", () => {
         expect(reloadTransactions).toHaveBeenCalled();
         expect(loadDebts).not.toHaveBeenCalled();
     });
+
+    it("loads again a list still on its first load when a pull lands, once that load is done", async () => {
+        // A screen opened by a full navigation loads its lists while the
+        // sync's first turn pulls: the load may read the replica before the
+        // pull writes it and finish with what was there before, and no later
+        // turn brings anything new to reload it with.
+        renderAt("/dashboard");
+        await waitFor(() => {
+            expect(useTransactions.getState().status).toBe("ready");
+        });
+        const idle = (): Promise<void> => Promise.resolve();
+        useSession.setState({ reloadUser: idle });
+        useAccounts.setState({ load: idle });
+        useTransactionTypes.setState({ load: idle });
+        useTransactions.setState({ load: idle });
+        useDebts.setState({ load: idle });
+        useContacts.setState({ load: idle });
+        useSavings.setState({ load: idle });
+        const loadRecurring = vi.fn().mockResolvedValue(undefined);
+        useRecurring.setState({ status: "loading", load: loadRecurring });
+
+        const [handlers] = vi.mocked(startSync).mock.lastCall ?? [];
+        handlers?.pulled();
+        expect(loadRecurring).not.toHaveBeenCalled();
+
+        useRecurring.setState({ status: "ready" });
+        expect(loadRecurring).toHaveBeenCalledTimes(1);
+        useRecurring.setState({ status: "ready" });
+        expect(loadRecurring).toHaveBeenCalledTimes(1);
+    });
 });
 
 describe("other tabs", () => {
