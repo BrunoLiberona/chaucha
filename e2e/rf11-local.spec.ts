@@ -98,6 +98,8 @@ test("records dollars on a peso account by what reached it, suggests that rate, 
     await expect(page.getByLabel(/Tipo de cambio/)).toHaveValue("950");
     await page.getByLabel("Monto (USD)").fill("50");
     await page.getByRole("button", { name: "Registrar deuda" }).click();
+    await expect(page).toHaveURL(/\/deudas$/);
+    await page.getByRole("link", { name: /^Pasaje/ }).click();
     await expect(page).toHaveURL(/\/deudas\/[0-9a-f-]{36}$/);
 
     // Paid from the peso account, through the link, in dollars.
