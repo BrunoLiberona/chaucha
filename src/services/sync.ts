@@ -132,7 +132,9 @@ export async function adoptSession(session: Session): Promise<User> {
 
     // An existing account was signed into: the cloud's replica replaces this
     // one. Nothing on the device is theirs yet, so there is nothing to upload.
-    if (remote) {
+    // A row with the local `id` is this device's own sign-up, which another tab
+    // or a concurrent auth event already uploaded: wiping would lose its data.
+    if (remote && remote.id !== local?.id) {
         await writeFromCloud(async () => {
             await Promise.all(db.tables.map((table) => table.clear()));
             await markReplicaEnqueued(remote.id);
