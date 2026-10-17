@@ -318,6 +318,33 @@ describe("adoptSession, signing up from local mode", () => {
         expect(stored).toHaveLength(1);
         expect(stored[0].uid).toBe("auth-uid");
     });
+
+    it("keeps the local data when another tab already uploaded this same user", async () => {
+        // The confirmation tab and the one that asked for the sign-up both adopt
+        // the session. The later one can read the user before the first linked
+        // it, and then find it in the cloud: that is this device's own row, not
+        // an existing account whose replica replaces this one.
+        await createAccount(local.id, {
+            name: "Cuenta RUT",
+            institution: "BancoEstado",
+            type: "SIGHT",
+            currency: "CLP",
+            initialBalance: 0,
+            creditLimit: null,
+            statementClosingDay: null,
+            paymentDueDay: null,
+            paymentAccountId: null,
+        });
+        maybeSingle.mockResolvedValue({
+            data: { ...remoteRow, id: local.id, name: "Bruno", base_currency: "CLP" },
+            error: null,
+        });
+
+        const user = await adoptSession(session);
+
+        expect(user).toMatchObject({ id: local.id, uid: "auth-uid" });
+        expect(await db.accounts.count()).toBe(1);
+    });
 });
 
 describe("adoptSession, failures", () => {
