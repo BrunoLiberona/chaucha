@@ -214,7 +214,7 @@ export default function TransactionEditor(): JSX.Element | null {
                     <Alert tone="info">
                         Esa instancia ya no está pendiente.{" "}
                         <Link
-                            to="/recurrentes/instancias"
+                            to="/recurrentes"
                             className="font-medium underline underline-offset-2"
                         >
                             Ver las instancias
@@ -454,7 +454,7 @@ function TransactionForm({
             if (payable) {
                 // Back to the occurrences, where the next one to pay is.
                 await pay(payable.occurrence.id, input);
-                await navigate("/recurrentes/instancias");
+                await navigate("/recurrentes");
                 return;
             }
             if (debt && !transaction) {

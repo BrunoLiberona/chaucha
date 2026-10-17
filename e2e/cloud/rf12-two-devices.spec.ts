@@ -157,12 +157,12 @@ test("an occurrence paid on one device and skipped later on the other stays paid
     await first.page.getByLabel(/Monto predeterminado/).fill("450000");
     await first.page.getByLabel("Fecha de inicio").fill(today());
     await first.page.getByRole("button", { name: "Registrar recurrencia" }).click();
-    await expect(first.page).toHaveURL(/\/recurrentes$/);
+    await expect(first.page).toHaveURL(/\/recurrentes\/todas$/);
     await settled(first.page);
 
     // Both see this month's occurrence, then lose the connection.
     for (const device of [first, second]) {
-        await device.page.goto("/recurrentes/instancias");
+        await device.page.goto("/recurrentes");
         await eventually(device.page, async () => {
             await expect(
                 device.page.getByRole("listitem").filter({ hasText: today() }),
@@ -175,7 +175,7 @@ test("an occurrence paid on one device and skipped later on the other stays paid
     const paying = first.page.getByRole("listitem").filter({ hasText: today() });
     await paying.getByRole("link", { name: "Pagar" }).click();
     await first.page.getByRole("button", { name: "Registrar pago" }).click();
-    await expect(first.page).toHaveURL(/\/recurrentes\/instancias$/);
+    await expect(first.page).toHaveURL(/\/recurrentes$/);
     const skipping = second.page.getByRole("listitem").filter({ hasText: today() });
     await skipping.getByRole("button", { name: "Omitir" }).click();
     await expect(skipping).toHaveCount(0);
@@ -187,7 +187,7 @@ test("an occurrence paid on one device and skipped later on the other stays paid
     }
 
     for (const device of [first, second]) {
-        await device.page.goto("/recurrentes/instancias?estado=todas");
+        await device.page.goto("/recurrentes?estado=todas");
         await eventually(device.page, async () => {
             await expect(
                 device.page.getByRole("listitem").filter({ hasText: today() }),

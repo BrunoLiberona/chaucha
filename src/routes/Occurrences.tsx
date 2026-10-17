@@ -35,9 +35,12 @@ import type {
 
 /**
  * RF7: the occurrences of the user's recurrences, pending by default, the
- * overdue ones marked. Each pending one can be paid, skipped, or moved to
- * another day or amount; a skipped one can come back. The filters live in the
- * URL, so the monthly summary can link to what a category has committed.
+ * overdue ones marked, and what the section opens on. This month stays in
+ * view with whatever is overdue from before; earlier and later months are
+ * folded away, unless a range of days already says which ones to see. Each
+ * pending one can be paid, skipped, or moved to another day or amount; a
+ * skipped one can come back. The filters live in the URL, so the monthly
+ * summary can link to what a category has committed.
  */
 export default function Occurrences(): JSX.Element | null {
     const user = useSession((s) => s.user);
@@ -77,6 +80,15 @@ export default function Occurrences(): JSX.Element | null {
     const shown = filterOccurrences(occurrences, recurring, filters, types);
     const today = timestampToDay(new Date().toISOString(), user.timezone);
 
+    // An overdue pending one still asks for something, so it is not folded away.
+    const month = today.slice(0, 7);
+    const grouped = filters.from === null && filters.to === null;
+    const past = grouped
+        ? shown.filter((o) => o.date.slice(0, 7) < month && o.status !== "PENDING")
+        : [];
+    const future = grouped ? shown.filter((o) => o.date.slice(0, 7) > month) : [];
+    const current = shown.filter((o) => !past.includes(o) && !future.includes(o));
+
     /**
      * Applies a change to the filters, replacing the URL rather than piling
      * up history on every keystroke.
@@ -85,18 +97,77 @@ export default function Occurrences(): JSX.Element | null {
         setSearchParams(writeOccurrenceFilters({ ...filters, ...changes }), { replace: true });
     }
 
+    // The rows of a group of occurrences, each with what can be done to it. An
+    // arrow, so it keeps the user known to be there.
+    const list = (items: ScheduledOccurrence[]): JSX.Element => {
+        return (
+            <ul className="divide-y divide-slate-100">
+                {items.map((occurrence) => {
+                    const parent = recurring.find(
+                        (candidate) => candidate.id === occurrence.recurringTransactionId,
+                    );
+                    const payment = transactions.find(
+                        (transaction) => transaction.scheduledOccurrenceId === occurrence.id,
+                    );
+                    return (
+                        parent && (
+                            <OccurrenceRow
+                                key={occurrence.id}
+                                occurrence={occurrence}
+                                recurring={parent}
+                                types={types}
+                                paymentId={payment?.id ?? null}
+                                shares={occurrenceShares(
+                                    occurrence,
+                                    splits.filter(
+                                        (split) => split.recurringTransactionId === parent.id,
+                                    ),
+                                )
+                                    .map((share) => ({
+                                        ...share,
+                                        name:
+                                            contacts.find(
+                                                (contact) => contact.id === share.contactId,
+                                            )?.name ?? "",
+                                    }))
+                                    .sort((a, b) => a.name.localeCompare(b.name, "es"))}
+                                today={today}
+                                user={user}
+                            />
+                        )
+                    );
+                })}
+            </ul>
+        );
+    };
+
     return (
         <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">Instancias</h1>
+                    <h1 className="text-xl font-semibold text-slate-900">Recurrentes</h1>
                     <Link
-                        to="/recurrentes"
+                        to="/dashboard"
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver
                     </Link>
                 </header>
+
+                <div className="flex flex-wrap gap-2">
+                    <Link
+                        to="/recurrentes/nueva"
+                        className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
+                    >
+                        Nueva recurrencia
+                    </Link>
+                    <Link
+                        to="/recurrentes/todas"
+                        className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                    >
+                        Ver recurrencias
+                    </Link>
+                </div>
 
                 <Field label="Estado">
                     <Select
@@ -135,49 +206,34 @@ export default function Occurrences(): JSX.Element | null {
                         </p>
                     </section>
                 ) : (
-                    <section className="rounded-2xl bg-white shadow-sm">
-                        <ul className="divide-y divide-slate-100">
-                            {shown.map((occurrence) => {
-                                const parent = recurring.find(
-                                    (candidate) =>
-                                        candidate.id === occurrence.recurringTransactionId,
-                                );
-                                const payment = transactions.find(
-                                    (transaction) =>
-                                        transaction.scheduledOccurrenceId === occurrence.id,
-                                );
-                                return (
-                                    parent && (
-                                        <OccurrenceRow
-                                            key={occurrence.id}
-                                            occurrence={occurrence}
-                                            recurring={parent}
-                                            types={types}
-                                            paymentId={payment?.id ?? null}
-                                            shares={occurrenceShares(
-                                                occurrence,
-                                                splits.filter(
-                                                    (split) =>
-                                                        split.recurringTransactionId === parent.id,
-                                                ),
-                                            )
-                                                .map((share) => ({
-                                                    ...share,
-                                                    name:
-                                                        contacts.find(
-                                                            (contact) =>
-                                                                contact.id === share.contactId,
-                                                        )?.name ?? "",
-                                                }))
-                                                .sort((a, b) => a.name.localeCompare(b.name, "es"))}
-                                            today={today}
-                                            user={user}
-                                        />
-                                    )
-                                );
-                            })}
-                        </ul>
-                    </section>
+                    <>
+                        {past.length > 0 && (
+                            <details className="rounded-2xl bg-white shadow-sm">
+                                <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-slate-700">
+                                    Meses anteriores ({past.length})
+                                </summary>
+                                {list(past)}
+                            </details>
+                        )}
+                        <section
+                            aria-label={grouped ? "Este mes" : undefined}
+                            className="rounded-2xl bg-white shadow-sm"
+                        >
+                            {current.length > 0 ? (
+                                list(current)
+                            ) : (
+                                <p className="p-6 text-sm text-slate-600">Nada este mes.</p>
+                            )}
+                        </section>
+                        {future.length > 0 && (
+                            <details className="rounded-2xl bg-white shadow-sm">
+                                <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-slate-700">
+                                    Próximos meses ({future.length})
+                                </summary>
+                                {list(future)}
+                            </details>
+                        )}
+                    </>
                 )}
             </div>
         </div>

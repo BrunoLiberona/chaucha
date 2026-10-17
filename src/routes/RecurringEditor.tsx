@@ -93,7 +93,7 @@ export default function RecurringEditor(): JSX.Element | null {
                         {id ? "Editar recurrencia" : "Nueva recurrencia"}
                     </h1>
                     <Link
-                        to="/recurrentes"
+                        to="/recurrentes/todas"
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver
@@ -106,7 +106,7 @@ export default function RecurringEditor(): JSX.Element | null {
                     <Alert tone="info">
                         Esa recurrencia no existe o fue eliminada.{" "}
                         <Link
-                            to="/recurrentes"
+                            to="/recurrentes/todas"
                             className="font-medium underline underline-offset-2"
                         >
                             Ver tus recurrencias
@@ -190,7 +190,7 @@ function RecurringStatus({ recurring }: { recurring: RecurringTransaction }): JS
                     </Button>
                 )}
                 <Link
-                    to={`/recurrentes/instancias?recurrencia=${recurring.id}&estado=todas`}
+                    to={`/recurrentes?recurrencia=${recurring.id}&estado=todas`}
                     className="inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
                 >
                     Ver sus instancias
@@ -278,7 +278,7 @@ function RecurringForm({
         try {
             if (recurring) await update(recurring.id, values);
             else await create(values);
-            await navigate("/recurrentes");
+            await navigate("/recurrentes/todas");
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo guardar");
         }
@@ -721,7 +721,7 @@ function DeleteRecurring({ recurring }: { recurring: RecurringTransaction }): JS
         setFailure(null);
         try {
             await remove(recurring.id);
-            await navigate("/recurrentes");
+            await navigate("/recurrentes/todas");
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo eliminar");
         }
