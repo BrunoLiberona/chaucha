@@ -21,7 +21,9 @@ export default defineConfig({
     timeout: 90_000,
 
     use: {
-        trace: "on-first-retry",
+        // The failure this suite has shown is intermittent: keep the trace of
+        // the attempt that failed, not only of a retry that may pass.
+        trace: "retain-on-failure",
     },
 
     projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],

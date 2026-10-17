@@ -376,10 +376,14 @@ function App(): JSX.Element {
  * Brings what is on screen up to date after a pull changed the replica (RF12):
  * the user, and each list some screen already loaded. The rest read the
  * replica when they are opened.
+ *
+ * A list still on its first load may have read the replica before the pull
+ * wrote it, and would finish with what was there before: it loads again once
+ * that load is done.
  */
 function reloadAfterPull(): void {
     void useSession.getState().reloadUser();
-    const stores = [
+    const stores: ReloadableStore[] = [
         useAccounts,
         useTransactionTypes,
         useTransactions,
@@ -391,7 +395,25 @@ function reloadAfterPull(): void {
     for (const store of stores) {
         const { status, load } = store.getState();
         if (status === "ready") void load();
+        if (status !== "loading") continue;
+        const stop = store.subscribe((state) => {
+            if (state.status !== "ready") return;
+            stop();
+            void state.load();
+        });
     }
+}
+
+/** What `reloadAfterPull` needs of a list's store. */
+interface ReloadableStore {
+    getState(): Reloadable;
+    subscribe(listener: (state: Reloadable) => void): () => void;
+}
+
+/** A list that loads, and says whether it did. */
+interface Reloadable {
+    status: "idle" | "loading" | "ready";
+    load: () => Promise<void>;
 }
 
 export default App;
