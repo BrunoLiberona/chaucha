@@ -264,7 +264,7 @@ function renderAt(path: string): void {
         <MemoryRouter initialEntries={[path]}>
             <Routes>
                 <Route path="/movimientos" element={<List />} />
-                <Route path="/recurrentes/instancias" element={<p>Lista de instancias</p>} />
+                <Route path="/recurrentes" element={<p>Lista de instancias</p>} />
                 <Route path="/deudas/:id" element={<p>Ficha de la deuda</p>} />
                 <Route path="/movimientos/nueva" element={<TransactionEditor />} />
                 <Route path="/movimientos/:id" element={<TransactionEditor />} />

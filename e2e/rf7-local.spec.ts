@@ -66,7 +66,7 @@ async function recurring(
         await page.getByLabel(/Número de repeticiones/).fill(repetitions);
     }
     await page.getByRole("button", { name: "Registrar recurrencia" }).click();
-    await expect(page).toHaveURL(/\/recurrentes$/);
+    await expect(page).toHaveURL(/\/recurrentes\/todas$/);
 }
 
 test("projects a recurrence into the month, pays one occurrence and skips another", async ({
@@ -108,10 +108,11 @@ test("projects a recurrence into the month, pays one occurrence and skips anothe
     await expect(page.getByLabel("Fecha")).toHaveValue("05/10/2026");
     await page.getByLabel("Monto (CLP)").fill("452000");
     await page.getByRole("button", { name: "Registrar pago" }).click();
-    await expect(page).toHaveURL(/\/recurrentes\/instancias$/);
+    await expect(page).toHaveURL(/\/recurrentes$/);
     await expect(page.getByRole("listitem").filter({ hasText: "05/10/2026" })).toHaveCount(0);
 
-    // Skipping November's leaves December's as it was.
+    // Skipping November's leaves December's as it was. Later months are folded.
+    await page.getByText(/^Próximos meses/).click();
     const november = page.getByRole("listitem").filter({ hasText: "05/11/2026" });
     await november.getByRole("button", { name: "Omitir" }).click();
     await expect(november).toHaveCount(0);
@@ -120,11 +121,12 @@ test("projects a recurrence into the month, pays one occurrence and skips anothe
     );
 
     // Both survive a reload, with the payment counted as spent.
-    await page.goto("/recurrentes/instancias?estado=todas");
+    await page.goto("/recurrentes?estado=todas");
     await page.reload();
     await expect(page.getByRole("listitem").filter({ hasText: "05/10/2026" })).toContainText(
         "Pagada",
     );
+    await page.getByText(/^Próximos meses/).click();
     await expect(page.getByRole("listitem").filter({ hasText: "05/11/2026" })).toContainText(
         "Omitida",
     );
@@ -145,7 +147,7 @@ test("pauses a recurrence whose account is deleted, until it gets another", asyn
     await page.getByRole("button", { name: "Eliminar", exact: true }).click();
     await expect(page).toHaveURL(/\/cuentas$/);
 
-    await page.goto("/recurrentes");
+    await page.goto("/recurrentes/todas");
     const isapre = page.getByRole("listitem").filter({ hasText: "Isapre" });
     await expect(isapre).toContainText("Pausada");
     await isapre.getByRole("button", { name: "Reanudar" }).click();
@@ -163,11 +165,11 @@ test("pauses a recurrence whose account is deleted, until it gets another", asyn
     await page.getByRole("button", { name: "Crear cuenta" }).click();
     await expect(page).toHaveURL(/\/cuentas$/);
 
-    await page.goto("/recurrentes");
+    await page.goto("/recurrentes/todas");
     await page.getByRole("link", { name: /Isapre/ }).click();
     await choose(page.getByLabel("Cuenta predeterminada"), "Cuenta corriente");
     await page.getByRole("button", { name: "Guardar cambios" }).click();
-    await expect(page).toHaveURL(/\/recurrentes$/);
+    await expect(page).toHaveURL(/\/recurrentes\/todas$/);
     await isapre.getByRole("button", { name: "Reanudar" }).click();
     await expect(isapre).toContainText("próxima el 28/10/2026");
 

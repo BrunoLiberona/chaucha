@@ -14,8 +14,9 @@ import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, RecurringTransaction, ScheduledOccurrence, TransactionType } from "../types";
 
 /**
- * RF7: the user's recurring transactions, each with its next due date and
- * how it repeats, and the way to pause or resume it without opening it.
+ * RF7: every recurring transaction of the user, each with its next due date
+ * and how it repeats, and the way to pause or resume it without opening it.
+ * The section opens on the occurrences; this is one step further.
  */
 export default function Recurring(): JSX.Element | null {
     const user = useSession((s) => s.user);
@@ -46,9 +47,9 @@ export default function Recurring(): JSX.Element | null {
         <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">Recurrentes</h1>
+                    <h1 className="text-xl font-semibold text-slate-900">Recurrencias</h1>
                     <Link
-                        to="/dashboard"
+                        to="/recurrentes"
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver
@@ -61,12 +62,6 @@ export default function Recurring(): JSX.Element | null {
                         className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
                     >
                         Nueva recurrencia
-                    </Link>
-                    <Link
-                        to="/recurrentes/instancias"
-                        className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-                    >
-                        Ver instancias
                     </Link>
                 </div>
 

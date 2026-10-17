@@ -258,7 +258,7 @@ function App(): JSX.Element {
                     path="/recurrentes"
                     element={
                         <RequireUser>
-                            <Recurring />
+                            <Occurrences />
                         </RequireUser>
                     }
                 />
@@ -271,10 +271,10 @@ function App(): JSX.Element {
                     }
                 />
                 <Route
-                    path="/recurrentes/instancias"
+                    path="/recurrentes/todas"
                     element={
                         <RequireUser>
-                            <Occurrences />
+                            <Recurring />
                         </RequireUser>
                     }
                 />

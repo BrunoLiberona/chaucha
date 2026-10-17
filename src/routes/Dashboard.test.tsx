@@ -344,11 +344,11 @@ describe("what is still to come", () => {
 
         expect(screen.getByRole("link", { name: "$80.000 comprometido" })).toHaveAttribute(
             "href",
-            "/recurrentes/instancias?desde=2026-10-01&hasta=2026-10-31&categoria=salud",
+            "/recurrentes?desde=2026-10-01&hasta=2026-10-31&categoria=salud",
         );
         expect(screen.getByRole("link", { name: "Ver lo pendiente del mes" })).toHaveAttribute(
             "href",
-            "/recurrentes/instancias?desde=2026-10-01&hasta=2026-10-31",
+            "/recurrentes?desde=2026-10-01&hasta=2026-10-31",
         );
     });
 

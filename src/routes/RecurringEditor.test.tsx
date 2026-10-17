@@ -239,7 +239,7 @@ function renderAt(path: string): void {
     render(
         <MemoryRouter initialEntries={[path]}>
             <Routes>
-                <Route path="/recurrentes" element={<p>Lista de recurrencias</p>} />
+                <Route path="/recurrentes/todas" element={<p>Lista de recurrencias</p>} />
                 <Route path="/recurrentes/nueva" element={<RecurringEditor />} />
                 <Route path="/recurrentes/:id" element={<RecurringEditor />} />
             </Routes>

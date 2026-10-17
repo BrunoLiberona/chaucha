@@ -240,8 +240,8 @@ function renderAt(path: string): void {
     render(
         <MemoryRouter initialEntries={[path]}>
             <Routes>
-                <Route path="/recurrentes" element={<Recurring />} />
-                <Route path="/recurrentes/instancias" element={<Occurrences />} />
+                <Route path="/recurrentes" element={<Occurrences />} />
+                <Route path="/recurrentes/todas" element={<Recurring />} />
                 <Route path="*" element={<Where />} />
             </Routes>
         </MemoryRouter>,
@@ -257,15 +257,24 @@ function Where(): JSX.Element {
 }
 
 /**
- * The rows of the occurrences list.
+ * The rows of the occurrences, every group's, in the order they show.
  */
 function rows(): HTMLElement[] {
-    return within(screen.getAllByRole("list")[0]).getAllByRole("listitem");
+    return screen.getAllByRole("listitem");
+}
+
+/**
+ * A folded group of occurrences, by the start of its summary.
+ */
+function group(name: RegExp): HTMLElement {
+    const details = screen.getByText(name).closest("details");
+    if (!details) throw new Error(`No group ${name.source}`);
+    return details;
 }
 
 describe("the recurrences", () => {
     it("show how they repeat, when they are due next and how many are overdue", () => {
-        renderAt("/recurrentes");
+        renderAt("/recurrentes/todas");
 
         const [arriendo, sueldo] = within(screen.getByRole("list")).getAllByRole("listitem");
         expect(arriendo).toHaveTextContent("Mensual · desde el 05/09/2026 · sin término");
@@ -277,7 +286,7 @@ describe("the recurrences", () => {
 
     it("pause and resume from the list", async () => {
         const events = userEvent.setup();
-        renderAt("/recurrentes");
+        renderAt("/recurrentes/todas");
 
         await events.click(screen.getByRole("button", { name: "Pausar" }));
         await events.click(screen.getByRole("button", { name: "Reanudar" }));
@@ -288,8 +297,44 @@ describe("the recurrences", () => {
 });
 
 describe("the occurrences", () => {
+    it("are what the section opens on, with the way to every recurrence", () => {
+        renderAt("/recurrentes");
+
+        expect(screen.getByRole("link", { name: "Ver recurrencias" })).toHaveAttribute(
+            "href",
+            "/recurrentes/todas",
+        );
+        expect(screen.getByRole("link", { name: "Nueva recurrencia" })).toHaveAttribute(
+            "href",
+            "/recurrentes/nueva",
+        );
+    });
+
+    it("keep this month in view, the overdue ones with it, and fold the other months", () => {
+        renderAt("/recurrentes?estado=todas");
+
+        // September's salary is still pending, so it waits with October's rent.
+        const month = screen.getByRole("region", { name: "Este mes" });
+        const current = within(month).getAllByRole("listitem");
+        expect(current.map((row) => row.textContent)).toEqual([
+            expect.stringContaining("30/09/2026"),
+            expect.stringContaining("05/10/2026"),
+        ]);
+
+        const past = group(/^Meses anteriores/);
+        expect(past).not.toHaveAttribute("open");
+        expect(past).toHaveTextContent("Meses anteriores (1)");
+        expect(past).toHaveTextContent("05/09/2026");
+
+        const future = group(/^Próximos meses/);
+        expect(future).not.toHaveAttribute("open");
+        expect(future).toHaveTextContent("Próximos meses (2)");
+        expect(future).toHaveTextContent("05/11/2026");
+        expect(future).toHaveTextContent("05/12/2026");
+    });
+
     it("list what is pending by date, the overdue ones marked", () => {
-        renderAt("/recurrentes/instancias");
+        renderAt("/recurrentes");
 
         const texts = rows().map((row) => row.textContent);
         expect(texts).toHaveLength(3);
@@ -302,14 +347,14 @@ describe("the occurrences", () => {
     });
 
     it("show the user's part and each person's of a shared one", () => {
-        renderAt("/recurrentes/instancias");
+        renderAt("/recurrentes");
 
         expect(rows()[1]).toHaveTextContent("Tu parte $300.000 · Ana $150.000");
         expect(rows()[0]).not.toHaveTextContent("Tu parte");
     });
 
     it("pay a pending one through the transaction editor, and record an income one", () => {
-        renderAt("/recurrentes/instancias");
+        renderAt("/recurrentes");
 
         expect(within(rows()[1]).getByRole("link", { name: "Pagar" })).toHaveAttribute(
             "href",
@@ -320,7 +365,7 @@ describe("the occurrences", () => {
 
     it("skip a pending one, and bring a skipped one back", async () => {
         const events = userEvent.setup();
-        renderAt("/recurrentes/instancias?estado=todas");
+        renderAt("/recurrentes?estado=todas");
 
         await events.click(within(rows()[2]).getByRole("button", { name: "Omitir" }));
         expect(actions.skip).toHaveBeenCalledWith("arriendo-2026-10-05");
@@ -333,7 +378,7 @@ describe("the occurrences", () => {
 
     it("change one's day and amount without touching its recurrence", async () => {
         const events = userEvent.setup();
-        renderAt("/recurrentes/instancias");
+        renderAt("/recurrentes");
 
         await events.click(within(rows()[2]).getByRole("button", { name: "Editar" }));
         const form = screen.getByRole("form", { name: "Editar instancia" });
@@ -352,7 +397,7 @@ describe("the occurrences", () => {
     });
 
     it("link a paid one to the transaction that paid it", () => {
-        renderAt("/recurrentes/instancias?estado=pagada");
+        renderAt("/recurrentes?estado=pagada");
 
         expect(screen.getByRole("link", { name: "Ver transacción" })).toHaveAttribute(
             "href",
@@ -362,11 +407,13 @@ describe("the occurrences", () => {
 
     it("filter by status and by a range of days, kept in the URL", async () => {
         const events = userEvent.setup();
-        renderAt("/recurrentes/instancias?desde=2026-11-01&hasta=2026-12-31");
+        renderAt("/recurrentes?desde=2026-11-01&hasta=2026-12-31");
 
+        // A range of days is the user's own grouping, so nothing is folded.
         expect(rows().map((row) => row.textContent)).toEqual([
             expect.stringContaining("05/11/2026"),
         ]);
+        expect(screen.queryByText(/^Próximos meses/)).not.toBeInTheDocument();
         await events.selectOptions(screen.getByLabelText("Estado"), "");
         expect(rows()).toHaveLength(2);
     });

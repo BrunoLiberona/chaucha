@@ -85,7 +85,7 @@ export default function Dashboard(): JSX.Element | null {
     );
     const saved = savingsOfMonth(figures, month, savings, savingOccurrences);
     // The month's pending occurrences, by their due dates.
-    const pendingOfMonth = `/recurrentes/instancias?desde=${month}-01&hasta=${addDays(addMonths(`${month}-01`, 1), -1)}`;
+    const pendingOfMonth = `/recurrentes?desde=${month}-01&hasta=${addDays(addMonths(`${month}-01`, 1), -1)}`;
     // A shortfall reads "-$27.000": the Chilean format would put the minus
     // after the currency sign.
     const money = (amount: number): string =>
