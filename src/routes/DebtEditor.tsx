@@ -412,7 +412,7 @@ function DebtForm({
     ];
 
     /**
-     * Stores the debt: a new one opens, an edited one stays.
+     * Stores the debt: a new one goes back to the list, an edited one stays.
      */
     async function onSubmit(values: DebtValues): Promise<void> {
         setMessage(null);
@@ -421,8 +421,8 @@ function DebtForm({
                 await update(debt.id, values);
                 setMessage({ tone: "success", text: "Guardado" });
             } else {
-                const created = await create(values);
-                await navigate(`/deudas/${created.id}`, { replace: true });
+                await create(values);
+                await navigate("/deudas");
             }
         } catch (error) {
             setMessage({

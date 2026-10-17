@@ -281,7 +281,7 @@ describe("the list", () => {
 });
 
 describe("a new debt", () => {
-    it("is registered with what the user typed, and opens", async () => {
+    it("is registered with what the user typed, and goes back to the list", async () => {
         const events = userEvent.setup();
         renderAt("/deudas/nueva");
 
@@ -303,6 +303,7 @@ describe("a new debt", () => {
             exchangeRate: 1,
             dueDate: "2026-11-15",
         });
+        expect(await screen.findByRole("heading", { name: "Deudas" })).toBeInTheDocument();
     });
 
     it("suggests the last rate typed for a foreign currency, which the user can change (RF11)", async () => {

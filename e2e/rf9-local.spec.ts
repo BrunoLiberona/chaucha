@@ -51,7 +51,7 @@ async function choose(select: Locator, text: string): Promise<void> {
 }
 
 /**
- * Registers a debt the user owes Ana in Salud, and waits for it to open.
+ * Registers a debt the user owes Ana in Salud, and opens it from the list.
  */
 async function owe(page: Page, name: string, amount: string, due: string): Promise<void> {
     await page.goto("/deudas/nueva");
@@ -61,6 +61,8 @@ async function owe(page: Page, name: string, amount: string, due: string): Promi
     await page.getByLabel("Monto (CLP)").fill(amount);
     await page.getByLabel(/Fecha límite/).fill(due);
     await page.getByRole("button", { name: "Registrar deuda" }).click();
+    await expect(page).toHaveURL(/\/deudas$/);
+    await page.getByRole("link", { name: new RegExp(`^${name}`) }).click();
     await expect(page).toHaveURL(/\/deudas\/[0-9a-f-]{36}$/);
 }
 
