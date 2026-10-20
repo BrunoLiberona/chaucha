@@ -17,6 +17,7 @@ import {
 } from "../lib/occurrenceFilters";
 import { OCCURRENCE_STATUS_LABELS, occurrenceShares } from "../lib/recurrence";
 import { occurrenceSchema, type OccurrenceFormValues, type OccurrenceValues } from "../lib/schemas";
+import { BACK } from "../lib/scroll";
 import { timestampToDay } from "../lib/transactions";
 import { TYPE_KIND_LABELS, typeLabel } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
@@ -150,6 +151,7 @@ export default function Occurrences(): JSX.Element | null {
                     <h1 className="text-xl font-semibold text-slate-900">Recurrentes</h1>
                     <Link
                         to="/dashboard"
+                        state={BACK}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver

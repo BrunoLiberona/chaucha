@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { Alert, Button, Card } from "../components/form";
 import { ACCOUNT_TYPE_LABELS, availableCredit, currentBalance } from "../lib/accounts";
 import { formatMoney } from "../lib/money";
+import { BACK } from "../lib/scroll";
 import { useAccounts } from "../stores/accounts";
 import { useTransactions } from "../stores/transactions";
 import type { Account } from "../types";
@@ -36,6 +37,7 @@ export default function Accounts(): JSX.Element {
                     <h1 className="text-xl font-semibold text-slate-900">Cuentas</h1>
                     <Link
                         to="/dashboard"
+                        state={BACK}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver

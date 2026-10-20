@@ -6,6 +6,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { Alert, Button, Card, Field, Input, Select } from "../components/form";
 import { TypeIcon } from "../components/transactionType";
 import { TypeBudget } from "../components/typeBudget";
+import { BACK } from "../lib/scroll";
 import { TYPE_COLORS, TYPE_ICONS, TYPE_KIND_LABELS } from "../lib/transactionTypes";
 import {
     transactionTypeSchema,
@@ -41,6 +42,7 @@ export default function TransactionTypeEditor(): JSX.Element {
                     <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
                     <Link
                         to="/categorias"
+                        state={BACK}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver

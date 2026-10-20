@@ -8,6 +8,7 @@ import { ACCOUNT_TYPE_LABELS, currencyLock, isCreditType } from "../lib/accounts
 import { COMMON_CURRENCIES } from "../lib/currencies";
 import { amountToText, formatAmountInput } from "../lib/money";
 import { accountSchema, type AccountFormValues, type AccountValues } from "../lib/schemas";
+import { BACK } from "../lib/scroll";
 import { useAccounts } from "../stores/accounts";
 import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
@@ -60,6 +61,7 @@ export default function AccountEditor(): JSX.Element {
                     <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
                     <Link
                         to="/cuentas"
+                        state={BACK}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver

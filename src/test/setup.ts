@@ -13,6 +13,10 @@ import { forgetSearches } from "../lib/listSearch";
  * adds the DOM matchers (`toBeInTheDocument`, `toBeDisabled`, …) to `expect`.
  */
 
+// jsdom lays nothing out, so it does not implement scrolling: the app moves
+// the page on every navigation, which would only fill the output with notices.
+window.scrollTo = (): void => undefined;
+
 afterEach(async () => {
     // Unmount whatever the test rendered, so a stale component cannot answer a
     // query in the next one.

@@ -37,6 +37,7 @@ import {
     type TransactionFormValues,
     type TransactionValues,
 } from "../lib/schemas";
+import { BACK } from "../lib/scroll";
 import { dayToTimestamp, hasBreakdown, latestRate, timestampToDay } from "../lib/transactions";
 import { TYPE_KIND_LABELS, selectableTypes, typeLabel } from "../lib/transactionTypes";
 import type { TransactionWithItems } from "../repositories/transactions";
@@ -195,6 +196,7 @@ export default function TransactionEditor(): JSX.Element | null {
                                 ? `/deudas/${debtId}`
                                 : backTo(occurrenceId ? "/recurrentes" : "/movimientos")
                         }
+                        state={BACK}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver

@@ -19,6 +19,7 @@ import { DEBT_STATUS_LABELS, contactName, remaining, surplus } from "../lib/debt
 import { backTo } from "../lib/listSearch";
 import { amountToText, formatMoney } from "../lib/money";
 import { debtSchema, type DebtFormValues, type DebtValues } from "../lib/schemas";
+import { BACK } from "../lib/scroll";
 import { latestRate, timestampToDay } from "../lib/transactions";
 import { formatYearMonth, selectableTypes, typeLabel } from "../lib/transactionTypes";
 import type { TransactionWithItems } from "../repositories/transactions";
@@ -86,6 +87,7 @@ export default function DebtEditor(): JSX.Element | null {
                     </h1>
                     <Link
                         to={backTo("/deudas")}
+                        state={BACK}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver
@@ -235,6 +237,21 @@ function DebtStatus({
                         ` · saldada el ${dayToText(timestampToDay(debt.paidAt, user.timezone))}`}
                 </p>
 
+                {/* Paying is what a debt is opened for most often, so it comes first. */}
+                {open &&
+                    (debt.contactId === null ? (
+                        <Alert tone="info">
+                            Esta deuda no tiene persona: asígnale una para poder pagarla.
+                        </Alert>
+                    ) : (
+                        <Link
+                            to={`/movimientos/nueva?deuda=${debt.id}`}
+                            className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
+                        >
+                            {debt.direction === "PAYABLE" ? "Registrar pago" : "Registrar cobro"}
+                        </Link>
+                    ))}
+
                 {origin && (
                     <p className="text-sm text-slate-600">
                         Adjudicada desde{" "}
@@ -321,20 +338,6 @@ function DebtStatus({
                         ))}
                     </ul>
                 )}
-
-                {open &&
-                    (debt.contactId === null ? (
-                        <Alert tone="info">
-                            Esta deuda no tiene persona: asígnale una para poder pagarla.
-                        </Alert>
-                    ) : (
-                        <Link
-                            to={`/movimientos/nueva?deuda=${debt.id}`}
-                            className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
-                        >
-                            {debt.direction === "PAYABLE" ? "Registrar pago" : "Registrar cobro"}
-                        </Link>
-                    ))}
             </div>
         </Card>
     );

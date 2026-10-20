@@ -5,6 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate } from "react-router-dom";
 import { Alert, Button, Field, Input, Screen } from "../components/form";
 import { credentialsSchema, type CredentialsValues } from "../lib/schemas";
+import { BACK } from "../lib/scroll";
 import { useSession } from "../stores/session";
 
 /**
@@ -86,6 +87,7 @@ export default function SignIn(): JSX.Element {
             <p className="mt-6 text-center text-sm text-slate-600">
                 <Link
                     to={hasLocalUser ? "/ajustes" : "/bienvenida"}
+                    state={BACK}
                     className="font-medium text-slate-900 underline underline-offset-2"
                 >
                     Volver

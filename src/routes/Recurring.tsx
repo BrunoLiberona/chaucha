@@ -6,6 +6,7 @@ import { dayToText } from "../lib/dates";
 import { backTo } from "../lib/listSearch";
 import { formatMoney } from "../lib/money";
 import { RECURRENCE_LABELS, SCHEDULE_STATUS_LABELS } from "../lib/recurrence";
+import { BACK } from "../lib/scroll";
 import { timestampToDay } from "../lib/transactions";
 import { typeLabel } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
@@ -51,6 +52,7 @@ export default function Recurring(): JSX.Element | null {
                     <h1 className="text-xl font-semibold text-slate-900">Recurrencias</h1>
                     <Link
                         to={backTo("/recurrentes")}
+                        state={BACK}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver

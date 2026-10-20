@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { Alert, Button, Card } from "../components/form";
 import { TypeIcon } from "../components/transactionType";
 import { formatMoney } from "../lib/money";
+import { BACK } from "../lib/scroll";
 import { currentYearMonth, plannedBudget } from "../lib/transactionTypes";
 import type { PurgePreview } from "../repositories/transactionTypes";
 import { useSession } from "../stores/session";
@@ -39,6 +40,7 @@ export default function TransactionTypes(): JSX.Element {
                     <h1 className="text-xl font-semibold text-slate-900">Categorías</h1>
                     <Link
                         to="/dashboard"
+                        state={BACK}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver
