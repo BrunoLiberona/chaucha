@@ -108,10 +108,12 @@ test("projects a recurrence into the month, pays one occurrence and skips anothe
     await expect(page.getByLabel("Fecha")).toHaveValue("05/10/2026");
     await page.getByLabel("Monto (CLP)").fill("452000");
     await page.getByRole("button", { name: "Registrar pago" }).click();
-    await expect(page).toHaveURL(/\/recurrentes$/);
+    // Back to the month's pending ones, as the summary's link opened them.
+    await expect(page).toHaveURL(/\/recurrentes\?desde=2026-10-01&hasta=2026-10-31$/);
     await expect(page.getByRole("listitem").filter({ hasText: "05/10/2026" })).toHaveCount(0);
 
     // Skipping November's leaves December's as it was. Later months are folded.
+    await page.goto("/recurrentes");
     await page.getByText(/^Próximos meses/).click();
     const november = page.getByRole("listitem").filter({ hasText: "05/11/2026" });
     await november.getByRole("button", { name: "Omitir" }).click();

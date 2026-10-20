@@ -280,6 +280,24 @@ describe("the list", () => {
     });
 });
 
+describe("going back to the list", () => {
+    it("finds it filtered as it was, after opening a debt and after deleting it", async () => {
+        const events = userEvent.setup();
+        renderAt("/deudas?tipo=en-contra&vence=2026-10&categoria=salud");
+
+        await events.click(screen.getByRole("link", { name: /Dentista/ }));
+        await events.click(screen.getByRole("link", { name: "Volver" }));
+        expect(listed()).toEqual(["Dentista"]);
+        expect(screen.getByText(/Vencen en octubre de 2026/)).toBeInTheDocument();
+
+        await events.click(screen.getByRole("link", { name: /Dentista/ }));
+        await events.click(screen.getByRole("button", { name: "Eliminar deuda" }));
+        await events.click(screen.getByRole("button", { name: "Eliminar" }));
+        expect(await screen.findByText(/Vencen en octubre de 2026/)).toBeInTheDocument();
+        expect(listed()).toEqual(["Dentista"]);
+    });
+});
+
 describe("a new debt", () => {
     it("is registered with what the user typed, and goes back to the list", async () => {
         const events = userEvent.setup();

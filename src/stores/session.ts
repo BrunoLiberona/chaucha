@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import type { Session } from "@supabase/supabase-js";
 import { clearLocalData } from "../lib/db";
+import { forgetSearches } from "../lib/listSearch";
 import { tellOtherTabs } from "../lib/tabs";
 import { isSupabaseConfigured } from "../lib/supabase";
 import { listPending } from "../repositories/outbox";
@@ -156,6 +157,7 @@ export const useSession = create<SessionState>((set, get) => ({
 
         await auth.signOut();
         await clearLocalData();
+        forgetSearches();
         tellOtherTabs("signed-out");
         set({ user: null, isSignedIn: false, awaitingEmailConfirmation: false });
         return null;

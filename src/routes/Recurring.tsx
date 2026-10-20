@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Alert, Button } from "../components/form";
 import { dayToText } from "../lib/dates";
+import { backTo } from "../lib/listSearch";
 import { formatMoney } from "../lib/money";
 import { RECURRENCE_LABELS, SCHEDULE_STATUS_LABELS } from "../lib/recurrence";
 import { timestampToDay } from "../lib/transactions";
@@ -49,7 +50,7 @@ export default function Recurring(): JSX.Element | null {
                 <header className="flex items-center justify-between">
                     <h1 className="text-xl font-semibold text-slate-900">Recurrencias</h1>
                     <Link
-                        to="/recurrentes"
+                        to={backTo("/recurrentes")}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver

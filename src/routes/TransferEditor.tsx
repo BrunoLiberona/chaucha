@@ -14,6 +14,7 @@ import {
     Select,
 } from "../components/form";
 import { dayToText } from "../lib/dates";
+import { backTo, rememberedSearch } from "../lib/listSearch";
 import { monthFigures } from "../lib/budget";
 import { amountToText, formatAmountInput, formatMoney } from "../lib/money";
 import { SAVING_MODE_LABELS, occurrenceAmount, savingsOfMonth } from "../lib/savings";
@@ -145,7 +146,7 @@ export default function TransferEditor(): JSX.Element | null {
                         {id ? "Editar traspaso" : occurrenceId ? "Ahorrar" : "Nuevo traspaso"}
                     </h1>
                     <Link
-                        to={saving ? `/ahorros/${saving.id}` : "/movimientos"}
+                        to={saving ? `/ahorros/${saving.id}` : backTo("/movimientos")}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver
@@ -158,7 +159,7 @@ export default function TransferEditor(): JSX.Element | null {
                     <Alert tone="info">
                         Ese traspaso no existe o fue eliminado.{" "}
                         <Link
-                            to="/movimientos"
+                            to={backTo("/movimientos")}
                             className="font-medium underline underline-offset-2"
                         >
                             Ver tus movimientos
@@ -355,8 +356,11 @@ function TransferForm({
             }
             if (legs) await update(legs.id, input);
             else await create(input);
-            // Back to the month it landed in, which may not be the current one.
-            await navigate(`/movimientos?mes=${values.day.slice(0, 7)}`);
+            // Back to the list as the user left it, on the month it landed in,
+            // which may not be the current one.
+            const search = rememberedSearch("/movimientos");
+            search.set("mes", values.day.slice(0, 7));
+            await navigate(backTo("/movimientos", search));
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo guardar");
         }
@@ -617,7 +621,7 @@ function DeleteTransfer({ legs }: { legs: Legs }): JSX.Element {
         setFailure(null);
         try {
             await remove(legs.id);
-            await navigate("/movimientos");
+            await navigate(backTo("/movimientos"));
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo eliminar");
         }

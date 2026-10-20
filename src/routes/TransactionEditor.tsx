@@ -23,6 +23,7 @@ import {
 import { COMMON_CURRENCIES } from "../lib/currencies";
 import { dayToText } from "../lib/dates";
 import { remaining } from "../lib/debts";
+import { backTo, rememberedSearch } from "../lib/listSearch";
 import {
     amountToText,
     formatAmountInput,
@@ -189,7 +190,11 @@ export default function TransactionEditor(): JSX.Element | null {
                                 : "Nueva transacción"}
                     </h1>
                     <Link
-                        to={debtId ? `/deudas/${debtId}` : "/movimientos"}
+                        to={
+                            debtId
+                                ? `/deudas/${debtId}`
+                                : backTo(occurrenceId ? "/recurrentes" : "/movimientos")
+                        }
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver
@@ -202,7 +207,7 @@ export default function TransactionEditor(): JSX.Element | null {
                     <Alert tone="info">
                         Esa transacción no existe o fue eliminada.{" "}
                         <Link
-                            to="/movimientos"
+                            to={backTo("/movimientos")}
                             className="font-medium underline underline-offset-2"
                         >
                             Ver tus movimientos
@@ -214,7 +219,7 @@ export default function TransactionEditor(): JSX.Element | null {
                     <Alert tone="info">
                         Esa instancia ya no está pendiente.{" "}
                         <Link
-                            to="/recurrentes"
+                            to={backTo("/recurrentes")}
                             className="font-medium underline underline-offset-2"
                         >
                             Ver las instancias
@@ -234,7 +239,10 @@ export default function TransactionEditor(): JSX.Element | null {
                         {debt?.contactId === null
                             ? "Esa deuda no tiene persona: asígnale una antes de pagarla."
                             : "Esa deuda ya no está pendiente."}{" "}
-                        <Link to="/deudas" className="font-medium underline underline-offset-2">
+                        <Link
+                            to={backTo("/deudas")}
+                            className="font-medium underline underline-offset-2"
+                        >
                             Ver tus deudas
                         </Link>
                     </Alert>
@@ -454,7 +462,7 @@ function TransactionForm({
             if (payable) {
                 // Back to the occurrences, where the next one to pay is.
                 await pay(payable.occurrence.id, input);
-                await navigate("/recurrentes");
+                await navigate(backTo("/recurrentes"));
                 return;
             }
             if (debt && !transaction) {
@@ -465,8 +473,11 @@ function TransactionForm({
             }
             if (transaction) await update(transaction.id, input);
             else await create(input);
-            // Back to the month it landed in, which may not be the current one.
-            await navigate(`/movimientos?mes=${values.day.slice(0, 7)}`);
+            // Back to the list as the user left it, on the month it landed in,
+            // which may not be the current one.
+            const search = rememberedSearch("/movimientos");
+            search.set("mes", values.day.slice(0, 7));
+            await navigate(backTo("/movimientos", search));
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo guardar");
         }
@@ -1199,7 +1210,7 @@ function DeleteTransaction({
         setFailure(null);
         try {
             await remove(transaction.id);
-            await navigate("/movimientos");
+            await navigate(backTo("/movimientos"));
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo eliminar");
         }
