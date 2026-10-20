@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach } from "vitest";
 import { cleanup } from "@testing-library/react";
 import { db } from "../lib/db";
+import { forgetSearches } from "../lib/listSearch";
 
 /**
  * Runs before every test file.
@@ -16,6 +17,7 @@ afterEach(async () => {
     // Unmount whatever the test rendered, so a stale component cannot answer a
     // query in the next one.
     cleanup();
+    forgetSearches();
 
     // The local replica is a module-level singleton shared by every test in the
     // file. Dropping and reopening it is what guarantees each test starts from

@@ -5,6 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useSearchParams } from "react-router-dom";
 import { Alert, AmountInput, Button, DateInput, Field, Input, Select } from "../components/form";
 import { dayToText, parseDay } from "../lib/dates";
+import { useRememberSearch } from "../lib/listSearch";
 import { NO_ACCOUNT } from "../lib/movementFilters";
 import { amountToText, formatMoney } from "../lib/money";
 import {
@@ -61,6 +62,7 @@ export default function Occurrences(): JSX.Element | null {
     const transactions = useTransactions((s) => s.transactions);
     const loadTransactions = useTransactions((s) => s.load);
     const [searchParams, setSearchParams] = useSearchParams();
+    useRememberSearch("/recurrentes", searchParams);
 
     // The transactions are read to link each paid occurrence to its payment.
     useEffect(() => {

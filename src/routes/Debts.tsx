@@ -16,6 +16,7 @@ import {
     writeDebtFilters,
     type DebtFilters,
 } from "../lib/debts";
+import { useRememberSearch } from "../lib/listSearch";
 import { formatMoney } from "../lib/money";
 import { formatYearMonth, typeLabel } from "../lib/transactionTypes";
 import { useContacts } from "../stores/contacts";
@@ -45,6 +46,7 @@ export default function Debts(): JSX.Element | null {
     const transactions = useTransactions((s) => s.transactions);
     const loadTransactions = useTransactions((s) => s.load);
     const [searchParams, setSearchParams] = useSearchParams();
+    useRememberSearch("/deudas", searchParams);
 
     // The transactions say which month an adjudicated debt weighs on.
     useEffect(() => {

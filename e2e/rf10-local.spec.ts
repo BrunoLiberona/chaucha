@@ -155,7 +155,8 @@ test("resolves the month's savings in order, executes one as a transfer, and und
         .click();
     await page.getByRole("button", { name: "Eliminar traspaso" }).click();
     await page.getByRole("button", { name: "Eliminar", exact: true }).click();
-    await expect(page).toHaveURL(/\/movimientos$/);
+    // Back to the list as it was, on its month.
+    await expect(page).toHaveURL(/\/movimientos\?mes=2026-10$/);
     await page.goto("/ahorros");
     await page.reload();
     await expect(page.getByRole("region", { name: "Ahorro de este mes" })).toContainText(

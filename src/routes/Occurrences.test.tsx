@@ -297,6 +297,17 @@ describe("the recurrences", () => {
 });
 
 describe("the occurrences", () => {
+    it("keep their filters when coming back from every recurrence", async () => {
+        const events = userEvent.setup();
+        renderAt("/recurrentes?estado=todas&nombre=arriendo");
+
+        await events.click(screen.getByRole("link", { name: "Ver recurrencias" }));
+        await events.click(screen.getByRole("link", { name: "Volver" }));
+
+        expect(screen.getByLabelText("Estado")).toHaveValue("");
+        expect(screen.getByLabelText("Nombre")).toHaveValue("arriendo");
+    });
+
     it("are what the section opens on, with the way to every recurrence", () => {
         renderAt("/recurrentes");
 

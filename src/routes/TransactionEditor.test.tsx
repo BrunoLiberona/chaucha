@@ -2,9 +2,10 @@ import type { JSX } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 import TransactionEditor from "./TransactionEditor";
 import { db } from "../lib/db";
+import { useRememberSearch } from "../lib/listSearch";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useContacts } from "../stores/contacts";
@@ -274,14 +275,18 @@ function renderAt(path: string): void {
 }
 
 /**
- * The list the editor returns to, showing which month it was sent to.
+ * The list the editor returns to, showing which month it was sent to. Like
+ * the real one, it remembers its filters and links to a new transaction.
  */
 function List(): JSX.Element {
     const { search } = useLocation();
+    const [searchParams] = useSearchParams();
+    useRememberSearch("/movimientos", searchParams);
     return (
         <>
             <p>Lista de movimientos</p>
             <p>{search}</p>
+            <Link to="/movimientos/nueva">Nueva transacción</Link>
         </>
     );
 }
@@ -349,6 +354,22 @@ describe("a new transaction", () => {
         expect(await screen.findByText("Lista de movimientos")).toBeInTheDocument();
         // Back to the month it landed in, the 28th's, not UTC's 29th.
         expect(screen.getByText("?mes=2026-09")).toBeInTheDocument();
+    });
+
+    it("goes back to the list with its filters, on the month it landed in", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos?mes=2026-10&categoria=super");
+
+        await events.click(screen.getByRole("link", { name: "Nueva transacción" }));
+        await events.type(screen.getByLabelText("Nombre"), "Líder");
+        await events.selectOptions(screen.getByLabelText("Categoría"), "super");
+        await events.type(screen.getByLabelText("Monto (CLP)"), "25990");
+        const day = screen.getByLabelText("Fecha");
+        await events.clear(day);
+        await events.type(day, "28092026");
+        await events.click(screen.getByRole("button", { name: "Registrar transacción" }));
+
+        expect(await screen.findByText("?mes=2026-09&categoria=super")).toBeInTheDocument();
     });
 
     it("turns to money coming in when an income category is chosen", async () => {

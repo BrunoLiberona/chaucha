@@ -162,7 +162,7 @@ test("deletes a transaction only after confirming, giving its amount back", asyn
     await expect(page.getByText(/No se puede deshacer/)).toBeVisible();
     await page.getByRole("button", { name: "Eliminar", exact: true }).click();
 
-    await expect(page).toHaveURL(/\/movimientos$/);
+    await expect(page).toHaveURL(/\/movimientos\?mes=\d{4}-\d{2}$/);
     await expect(page.getByText("Todavía no registras transacciones.")).toBeVisible();
     await page.goto("/cuentas");
     await expect(balance(page)).toContainText("$100.000");

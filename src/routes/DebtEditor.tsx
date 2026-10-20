@@ -16,6 +16,7 @@ import {
 import { COMMON_CURRENCIES } from "../lib/currencies";
 import { dayToText } from "../lib/dates";
 import { DEBT_STATUS_LABELS, contactName, remaining, surplus } from "../lib/debts";
+import { backTo } from "../lib/listSearch";
 import { amountToText, formatMoney } from "../lib/money";
 import { debtSchema, type DebtFormValues, type DebtValues } from "../lib/schemas";
 import { latestRate, timestampToDay } from "../lib/transactions";
@@ -84,7 +85,7 @@ export default function DebtEditor(): JSX.Element | null {
                         {id ? (debt?.name ?? "Deuda") : "Nueva deuda"}
                     </h1>
                     <Link
-                        to="/deudas"
+                        to={backTo("/deudas")}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver
@@ -96,7 +97,10 @@ export default function DebtEditor(): JSX.Element | null {
                 {ready && id && !debt && (
                     <Alert tone="info">
                         Esa deuda no existe o fue eliminada.{" "}
-                        <Link to="/deudas" className="font-medium underline underline-offset-2">
+                        <Link
+                            to={backTo("/deudas")}
+                            className="font-medium underline underline-offset-2"
+                        >
                             Ver tus deudas
                         </Link>
                     </Alert>
@@ -422,7 +426,7 @@ function DebtForm({
                 setMessage({ tone: "success", text: "Guardado" });
             } else {
                 await create(values);
-                await navigate("/deudas");
+                await navigate(backTo("/deudas"));
             }
         } catch (error) {
             setMessage({
@@ -698,7 +702,7 @@ function CloseDebt({
                 setConfirming(null);
             } else {
                 await remove(debt.id);
-                await navigate("/deudas");
+                await navigate(backTo("/deudas"));
             }
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo completar");

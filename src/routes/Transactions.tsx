@@ -14,6 +14,7 @@ import {
     writeFilters,
     type MovementFilters,
 } from "../lib/movementFilters";
+import { useRememberSearch } from "../lib/listSearch";
 import { amountToText, formatMoney, parseAmount } from "../lib/money";
 import { hasBreakdown, timestampToDay, transactionTotal } from "../lib/transactions";
 import { TYPE_KIND_LABELS, formatYearMonth, typeLabel } from "../lib/transactionTypes";
@@ -47,6 +48,7 @@ export default function Transactions(): JSX.Element | null {
     // Breakdowns show under their transaction until the user collapses them all.
     const [showItems, setShowItems] = useState(true);
     const [searchParams, setSearchParams] = useSearchParams();
+    useRememberSearch("/movimientos", searchParams);
 
     // Rows name their account and category, so all three are read first.
     useEffect(() => {
