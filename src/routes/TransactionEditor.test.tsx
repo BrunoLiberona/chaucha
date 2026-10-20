@@ -896,6 +896,34 @@ describe("paying a debt", () => {
             .getAllByRole("option")
             .map((option) => option.textContent);
         expect(accounts).toEqual(["Cuenta RUT", "Dólares"]);
+    });
+
+    it("adjudicates part of what is paid to someone else, as with any expense", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva?deuda=almuerzo");
+
+        await events.click(screen.getByRole("button", { name: "Adjudicar a alguien" }));
+        const part = screen.getByRole("group", { name: "Parte 1" });
+        await events.selectOptions(within(part).getByLabelText("Persona"), "ana");
+        await events.type(within(part).getByLabelText("Monto (CLP)"), "5000");
+        await events.click(screen.getByRole("button", { name: "Registrar pago" }));
+
+        expect(payDebt).toHaveBeenCalledWith(
+            "almuerzo",
+            expect.objectContaining({
+                items: [
+                    expect.objectContaining({
+                        amount: -15000,
+                        shares: [{ id: undefined, contactId: "ana", amount: 5000 }],
+                    }),
+                ],
+            }),
+        );
+    });
+
+    it("offers no part of a collected debt", () => {
+        renderAt("/movimientos/nueva?deuda=prestamo");
+
         expect(
             screen.queryByRole("button", { name: "Adjudicar a alguien" }),
         ).not.toBeInTheDocument();

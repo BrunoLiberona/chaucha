@@ -148,9 +148,10 @@ export function writeTables(): Dexie.Table[] {
 
 /**
  * What a transaction says about debts (RF9): a payment moves money the way
- * its debt goes, in its currency, and is not itself shared with anyone.
- * `previous` is the debt the transaction already paid. Runs inside the
- * caller's transaction.
+ * its debt goes, in its currency. Paying one the user owes can still be
+ * shared, like any expense leaving the account (decision 80). `previous` is
+ * the debt the transaction already paid. Runs inside the caller's
+ * transaction.
  */
 async function checkDebts(
     input: TransactionInput,
@@ -158,9 +159,6 @@ async function checkDebts(
     previous: string | null,
 ): Promise<void> {
     if (paidDebtId === null) return;
-    if (input.items.some((item) => (item.shares ?? []).length > 0)) {
-        throw new Error("El pago de una deuda no se reparte con otras personas");
-    }
     await checkPayment(paidDebtId, input.items, previous);
 }
 
