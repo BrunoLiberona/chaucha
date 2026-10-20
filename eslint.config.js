@@ -14,7 +14,8 @@ import { defineConfig, globalIgnores } from "eslint/config";
  * `eslint-config-prettier` goes last and turns off anything that would clash.
  */
 export default defineConfig([
-    globalIgnores(["dist", "node_modules", "supabase/**"]),
+    // `coverage` is the report `npm run test:coverage` generates, not source.
+    globalIgnores(["dist", "node_modules", "supabase/**", "coverage"]),
 
     {
         files: ["src/**/*.{ts,tsx}"],

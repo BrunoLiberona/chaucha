@@ -144,7 +144,7 @@ describe("creating an account from local mode (RF1)", () => {
     });
 
     it("explains the wait without revealing or promising anything about the email", () => {
-        useSession.setState({ awaitingEmailConfirmation: true });
+        useSession.setState({ pendingSignUp: { email: "bruno@correo.com", cloudFirst: false } });
         renderSettings();
 
         // Supabase answers the same for an email that already has an account, and
@@ -161,6 +161,35 @@ describe("creating an account from local mode (RF1)", () => {
             "/recuperar",
         );
         expect(screen.queryByRole("button", { name: "Crear cuenta" })).toBeNull();
+    });
+
+    it("keeps offering the link while it waits, even after a reload", async () => {
+        const resendConfirmation = vi.fn().mockResolvedValue(undefined);
+        useSession.setState({
+            pendingSignUp: { email: "bruno@correo.com", cloudFirst: false },
+            resendConfirmation,
+        });
+        const person = userEvent.setup();
+        renderSettings();
+
+        expect(screen.getByText(/bruno@correo\.com/)).toBeVisible();
+        await person.click(screen.getByRole("button", { name: "Reenviar correo" }));
+
+        expect(resendConfirmation).toHaveBeenCalledWith("bruno@correo.com");
+    });
+
+    it("lets the user start over with another email", async () => {
+        const abandonSignUp = vi.fn();
+        useSession.setState({
+            pendingSignUp: { email: "bruno@correo.com", cloudFirst: false },
+            abandonSignUp,
+        });
+        const person = userEvent.setup();
+        renderSettings();
+
+        await person.click(screen.getByRole("button", { name: "Usar otro correo" }));
+
+        expect(abandonSignUp).toHaveBeenCalled();
     });
 });
 

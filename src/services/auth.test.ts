@@ -9,8 +9,10 @@ import {
 import {
     getSession,
     getVerifiedSession,
+    isEmailNotConfirmed,
     onAuthChange,
     requestPasswordReset,
+    resendConfirmation,
     signIn,
     signOut,
     signUp,
@@ -38,6 +40,7 @@ interface AuthStub {
     onAuthStateChange: Mock;
     resetPasswordForEmail: Mock;
     updateUser: Mock;
+    resend: Mock;
 }
 
 let auth: AuthStub;
@@ -54,6 +57,7 @@ beforeEach(() => {
         onAuthStateChange: vi.fn().mockReturnValue({ data: { subscription: { unsubscribe } } }),
         resetPasswordForEmail: vi.fn().mockResolvedValue({ data: {}, error: null }),
         updateUser: vi.fn().mockResolvedValue({ data: {}, error: null }),
+        resend: vi.fn().mockResolvedValue({ data: {}, error: null }),
     };
 
     const client = { auth } as unknown as SupabaseClient;
@@ -109,6 +113,62 @@ describe("signUp", () => {
             needsEmailConfirmation: true,
         });
     });
+    it("explains in Spanish that it has to wait when the email was sent too recently", async () => {
+        // Signing up again with an unconfirmed email sends the link again, unless
+        // the last one went out less than a minute ago.
+        auth.signUp.mockResolvedValue({
+            data: {},
+            error: new AuthApiError(
+                "For security purposes, you can only request this after 42 seconds.",
+                429,
+                "over_email_send_rate_limit",
+            ),
+        });
+
+        await expect(signUp("bruno@correo.com", "12345678")).rejects.toThrow(/Espera un momento/);
+    });
+});
+
+describe("resendConfirmation", () => {
+    it("sends the sign-up link again to that email", async () => {
+        await resendConfirmation("bruno@correo.com");
+
+        expect(auth.resend).toHaveBeenCalledWith({ type: "signup", email: "bruno@correo.com" });
+    });
+
+    it("explains in Spanish that it has to wait when the last link went out too recently", async () => {
+        auth.resend.mockResolvedValue({
+            data: {},
+            error: new AuthApiError(
+                "For security purposes, you can only request this after 42 seconds.",
+                429,
+                "over_email_send_rate_limit",
+            ),
+        });
+
+        await expect(resendConfirmation("bruno@correo.com")).rejects.toThrow(/Espera un momento/);
+    });
+
+    it("propagates any other failure as is", async () => {
+        auth.resend.mockResolvedValue({ data: {}, error: new Error("Failed to fetch") });
+
+        await expect(resendConfirmation("bruno@correo.com")).rejects.toThrow("Failed to fetch");
+    });
+});
+
+describe("isEmailNotConfirmed", () => {
+    it("recognizes the sign-in of an account whose email was never confirmed", () => {
+        const error = new AuthApiError("Email not confirmed", 400, "email_not_confirmed");
+
+        expect(isEmailNotConfirmed(error)).toBe(true);
+    });
+
+    it("does not mistake bad credentials for it, which would offer a resend that sends nothing", () => {
+        const error = new AuthApiError("Invalid login credentials", 400, "invalid_credentials");
+
+        expect(isEmailNotConfirmed(error)).toBe(false);
+        expect(isEmailNotConfirmed(new Error("Failed to fetch"))).toBe(false);
+    });
 });
 
 describe("signIn", () => {
@@ -148,6 +208,19 @@ describe("requestPasswordReset", () => {
         });
 
         await expect(requestPasswordReset("bruno@correo.com")).rejects.toThrow("rate limit");
+    });
+
+    it("explains in Spanish that it has to wait when the last link went out too recently", async () => {
+        auth.resetPasswordForEmail.mockResolvedValue({
+            data: {},
+            error: new AuthApiError(
+                "For security purposes, you can only request this after 42 seconds.",
+                429,
+                "over_email_send_rate_limit",
+            ),
+        });
+
+        await expect(requestPasswordReset("bruno@correo.com")).rejects.toThrow(/Espera un momento/);
     });
 });
 

@@ -146,16 +146,26 @@ export async function adoptSession(session: Session): Promise<User> {
 
     // This is the sign-up of someone who was in local mode, so a local row must
     // exist; without one there is nothing to migrate nor to associate.
-    if (!local) {
-        throw new Error(
-            "La cuenta no tiene un usuario asociado y no hay datos locales que migrar.",
-        );
-    }
+    if (!local) throw new AccountWithoutUserError();
 
     // The row keeps its `id` and only gains `uid` and `email` (decision 18).
     const migrated = await updateUser(local.id, { uid, email });
     await pushUser(migrated);
     return migrated;
+}
+
+/**
+ * An account with no user anywhere: its sign-up confirmation was opened in
+ * another browser than the one that signed up, such as the mail app's, and
+ * the user is still only on that device until it signs in (decision 81).
+ */
+export class AccountWithoutUserError extends Error {
+    constructor() {
+        super(
+            "Esta cuenta todavía no tiene datos. Entra primero en el dispositivo donde la creaste.",
+        );
+        this.name = "AccountWithoutUserError";
+    }
 }
 
 /**

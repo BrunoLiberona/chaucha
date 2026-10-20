@@ -22,6 +22,7 @@ afterEach(async () => {
     // query in the next one.
     cleanup();
     forgetSearches();
+    localStorage.clear();
 
     // The local replica is a module-level singleton shared by every test in the
     // file. Dropping and reopening it is what guarantees each test starts from

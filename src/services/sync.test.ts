@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { PostgrestError, type Session, type SupabaseClient } from "@supabase/supabase-js";
-import { adoptSession, pushUser, startSync, syncNow } from "./sync";
+import { AccountWithoutUserError, adoptSession, pushUser, startSync, syncNow } from "./sync";
 import { getSupabase, requireSupabase } from "../lib/supabase";
 import { db } from "../lib/db";
 import { createAccount } from "../repositories/accounts";
@@ -351,9 +351,7 @@ describe("adoptSession, failures", () => {
     it("refuses when there is neither a cloud user nor local data to migrate", async () => {
         maybeSingle.mockResolvedValue({ data: null, error: null });
 
-        await expect(adoptSession(session)).rejects.toThrow(
-            "La cuenta no tiene un usuario asociado y no hay datos locales que migrar",
-        );
+        await expect(adoptSession(session)).rejects.toThrow(AccountWithoutUserError);
         expect(upsert).not.toHaveBeenCalled();
     });
 

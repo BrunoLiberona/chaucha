@@ -3,7 +3,6 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate } from "react-router-dom";
-import { ConfirmationPending } from "../components/account";
 import { Alert, Button, Field, Input, Screen, Select } from "../components/form";
 import {
     COMMON_CURRENCIES,
@@ -24,6 +23,24 @@ type Mode = "choose" | "local" | "account";
 export default function Onboarding(): JSX.Element {
     const [mode, setMode] = useState<Mode>("choose");
     const cloudAvailable = useSession((s) => s.cloudAvailable);
+    const confirmedElsewhere = useSession((s) => s.confirmedElsewhere);
+    const dismissConfirmedElsewhere = useSession((s) => s.dismissConfirmedElsewhere);
+
+    // A confirmation link opened in another browser than the one that signed
+    // up, such as the mail app's: the account is fine, but its user is still
+    // only over there (decision 81).
+    if (confirmedElsewhere) {
+        return (
+            <Screen
+                title="Tu cuenta quedó confirmada"
+                subtitle="Vuelve a la aplicación donde te registraste y entra ahí con tu contraseña. Después podrás iniciar sesión también aquí."
+            >
+                <Button type="button" className="w-full" onClick={dismissConfirmedElsewhere}>
+                    Entendido
+                </Button>
+            </Screen>
+        );
+    }
 
     if (mode === "choose") {
         return (
@@ -119,7 +136,6 @@ function ProfileForm({
     const navigate = useNavigate();
     const startLocal = useSession((s) => s.startLocal);
     const register = useSession((s) => s.register);
-    const awaitingConfirmation = useSession((s) => s.awaitingEmailConfirmation);
     const [failure, setFailure] = useState<string | null>(null);
 
     const timezones = listTimezones();
@@ -165,30 +181,11 @@ function ProfileForm({
                 await startLocal(profile);
             }
 
+            // Pending its confirmation, the guards take an account on to wait for it.
             await navigate("/dashboard", { replace: true });
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo completar el registro");
         }
-    }
-
-    if (awaitingConfirmation) {
-        return (
-            <Screen title="Revisa tu correo" subtitle={<ConfirmationPending />}>
-                <div className="space-y-4">
-                    <Alert tone="info">
-                        Mientras tanto puedes usar la aplicación con normalidad en este dispositivo.
-                        Tus datos se subirán la primera vez que inicies sesión.
-                    </Alert>
-                    <Button
-                        type="button"
-                        className="w-full"
-                        onClick={() => navigate("/dashboard", { replace: true })}
-                    >
-                        Continuar
-                    </Button>
-                </div>
-            </Screen>
-        );
     }
 
     return (
