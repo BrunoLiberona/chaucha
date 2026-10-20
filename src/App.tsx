@@ -1,6 +1,7 @@
 import type { JSX } from "react";
 import { useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { ScrollKeeper } from "./components/scroll";
 import { onAuthChange } from "./services/auth";
 import { onOtherTabs, startOver } from "./lib/tabs";
 import { startSync } from "./services/sync";
@@ -129,6 +130,7 @@ function App(): JSX.Element {
 
     return (
         <BrowserRouter>
+            <ScrollKeeper />
             <Routes>
                 <Route path="/" element={<Navigate to="/dashboard" replace />} />
                 <Route

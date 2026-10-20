@@ -18,6 +18,7 @@ import {
 } from "../lib/debts";
 import { useRememberSearch } from "../lib/listSearch";
 import { formatMoney } from "../lib/money";
+import { BACK } from "../lib/scroll";
 import { formatYearMonth, typeLabel } from "../lib/transactionTypes";
 import { useContacts } from "../stores/contacts";
 import { useDebts } from "../stores/debts";
@@ -101,6 +102,7 @@ export default function Debts(): JSX.Element | null {
                         </Link>
                         <Link
                             to="/dashboard"
+                            state={BACK}
                             className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                         >
                             Volver

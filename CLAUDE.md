@@ -138,6 +138,8 @@ Cómo está organizado, en el orden en que fluye una escritura:
 
 Los montos se escriben al estilo chileno (punto de miles, coma decimal) y se leen solo con `parseAmount` de `src/lib/money.ts`, que rechaza lo ambiguo en vez de adivinar. Las fechas se escriben y muestran como DD/MM/AAAA con `DateInput` y `parseDay` (`src/lib/dates.ts`), nunca con `<input type="date">`, que sigue el idioma del navegador y en inglés muestra el mes primero.
 
+Cada pantalla nueva abre arriba; la que se retoma sin haber hecho nada queda donde estaba (`ScrollKeeper`, `src/components/scroll.tsx`). Eso vale para el botón atrás del navegador y para los enlaces "Volver", que por eso llevan `state={BACK}` (`src/lib/scroll.ts`). Volver después de guardar no lo lleva: la lista pudo cambiar y abre arriba.
+
 Las filas que más de un dispositivo puede crear por su cuenta (los tipos predeterminados, el presupuesto de un tipo en un mes) llevan un id de `derivedId` en `src/lib/id.ts`, no de `newId` (decisión 25). El hash es asíncrono y no es una petición de IndexedDB: dentro de una transacción de Dexie se envuelve en `Dexie.waitFor`, o se calcula antes de abrirla, porque si no la transacción se cierra antes de tiempo.
 
 Cada tabla nueva en Supabase lleva en su migración las políticas RLS contra `current_user_id()` y los `revoke`/`grant` explícitos (decisión 19), y su propio `supabase/tests/rls_<tabla>.test.sql`.

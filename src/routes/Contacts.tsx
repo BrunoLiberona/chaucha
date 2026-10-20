@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { Alert, Button, Card, Field, Input } from "../components/form";
 import { formatMoney } from "../lib/money";
 import { projectedShares } from "../lib/recurrence";
+import { BACK } from "../lib/scroll";
 import type { ContactPurgePreview } from "../repositories/contacts";
 import { useContacts } from "../stores/contacts";
 import { useRecurring } from "../stores/recurring";
@@ -44,6 +45,7 @@ export default function Contacts(): JSX.Element | null {
                     <h1 className="text-xl font-semibold text-slate-900">Personas</h1>
                     <Link
                         to="/dashboard"
+                        state={BACK}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver

@@ -23,6 +23,7 @@ import {
 } from "../lib/money";
 import { RECURRENCE_LABELS, SCHEDULE_STATUS_LABELS, occurrenceShares } from "../lib/recurrence";
 import { recurringSchema, type RecurringFormValues, type RecurringValues } from "../lib/schemas";
+import { BACK } from "../lib/scroll";
 import { latestRate, timestampToDay } from "../lib/transactions";
 import { TYPE_KIND_LABELS, selectableTypes, typeLabel } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
@@ -94,6 +95,7 @@ export default function RecurringEditor(): JSX.Element | null {
                     </h1>
                     <Link
                         to="/recurrentes/todas"
+                        state={BACK}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver

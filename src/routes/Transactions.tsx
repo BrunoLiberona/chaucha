@@ -16,6 +16,7 @@ import {
 } from "../lib/movementFilters";
 import { useRememberSearch } from "../lib/listSearch";
 import { amountToText, formatMoney, parseAmount } from "../lib/money";
+import { BACK } from "../lib/scroll";
 import { hasBreakdown, timestampToDay, transactionTotal } from "../lib/transactions";
 import { TYPE_KIND_LABELS, formatYearMonth, typeLabel } from "../lib/transactionTypes";
 import { transferLegs } from "../lib/transfers";
@@ -102,6 +103,7 @@ export default function Transactions(): JSX.Element | null {
                     <h1 className="text-xl font-semibold text-slate-900">Movimientos</h1>
                     <Link
                         to="/dashboard"
+                        state={BACK}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver

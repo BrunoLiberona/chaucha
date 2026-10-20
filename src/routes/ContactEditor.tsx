@@ -6,6 +6,7 @@ import { dayToText } from "../lib/dates";
 import { DEBT_DIRECTION_LABELS, remaining } from "../lib/debts";
 import { formatMoney } from "../lib/money";
 import { projectedShares } from "../lib/recurrence";
+import { BACK } from "../lib/scroll";
 import { useContacts } from "../stores/contacts";
 import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
@@ -59,6 +60,7 @@ export default function ContactEditor(): JSX.Element | null {
                     </h1>
                     <Link
                         to="/personas"
+                        state={BACK}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver

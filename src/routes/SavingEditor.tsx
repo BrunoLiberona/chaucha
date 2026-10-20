@@ -34,6 +34,7 @@ import {
     type SavingFormValues,
     type SavingValues,
 } from "../lib/schemas";
+import { BACK } from "../lib/scroll";
 import { latestRate, timestampToDay } from "../lib/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useDebts } from "../stores/debts";
@@ -136,6 +137,7 @@ export default function SavingEditor(): JSX.Element | null {
                     </h1>
                     <Link
                         to="/ahorros"
+                        state={BACK}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver

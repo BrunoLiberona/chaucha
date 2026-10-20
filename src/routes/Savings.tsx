@@ -10,6 +10,7 @@ import {
     savingsByMonth,
     type MonthSavings,
 } from "../lib/savings";
+import { BACK } from "../lib/scroll";
 import { timestampToDay } from "../lib/transactions";
 import { currentYearMonth } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
@@ -116,6 +117,7 @@ export default function Savings(): JSX.Element | null {
                         </Link>
                         <Link
                             to="/dashboard"
+                            state={BACK}
                             className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                         >
                             Volver

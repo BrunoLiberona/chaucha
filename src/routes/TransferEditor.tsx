@@ -19,6 +19,7 @@ import { monthFigures } from "../lib/budget";
 import { amountToText, formatAmountInput, formatMoney } from "../lib/money";
 import { SAVING_MODE_LABELS, occurrenceAmount, savingsOfMonth } from "../lib/savings";
 import { transferSchema, type TransferFormValues, type TransferValues } from "../lib/schemas";
+import { BACK } from "../lib/scroll";
 import { dayToTimestamp, latestRate, timestampToDay } from "../lib/transactions";
 import { selectableTypes, typeLabel } from "../lib/transactionTypes";
 import { transferLegs } from "../lib/transfers";
@@ -147,6 +148,7 @@ export default function TransferEditor(): JSX.Element | null {
                     </h1>
                     <Link
                         to={saving ? `/ahorros/${saving.id}` : backTo("/movimientos")}
+                        state={BACK}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
                         Volver
