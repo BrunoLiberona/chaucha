@@ -368,19 +368,30 @@ describe("paying a debt", () => {
         expect(currentBalance(rut, await listTransactions(user.id))).toBe(-47500);
     });
 
-    it("refuses to share a payment with other people", async () => {
+    it("adjudicates part of a payment to someone else, without lowering what it pays", async () => {
+        // Ana paid the trip for the user and Juan; the user pays her all of
+        // it, and Juan owes the user his half.
+        const juan = await createContact(user.id, { name: "Juan" });
         const debt = await createDebt(user.id, dentist());
 
-        await expect(
-            createTransaction(
-                user.id,
-                {
-                    ...payment(-5000),
-                    items: [line(salud.id, -5000, [{ contactId: ana.id, amount: 100 }])],
-                },
-                { paidDebtId: debt.id },
-            ),
-        ).rejects.toThrow("El pago de una deuda no se reparte con otras personas");
+        const paid = await createTransaction(
+            user.id,
+            {
+                ...payment(-20000),
+                items: [line(salud.id, -20000, [{ contactId: juan.id, amount: 10000 }])],
+            },
+            { paidDebtId: debt.id },
+        );
+
+        expect(await stored(debt.id)).toMatchObject({ paidAmount: 20000, status: "PAID" });
+        expect(await debtsOfItem(paid.items[0].id)).toEqual([
+            expect.objectContaining({
+                direction: "RECEIVABLE",
+                contactId: juan.id,
+                typeId: salud.id,
+                amount: 10000,
+            }),
+        ]);
     });
 });
 

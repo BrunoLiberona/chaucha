@@ -474,11 +474,11 @@ function TransactionForm({
 
     /**
      * Whether a line can be shared with other people: an expense leaving the
-     * account that is not itself paying a debt (RF4, RF9).
+     * account, also when it pays a debt the user owes (RF4, decision 80).
      */
     function shareable(index: number): boolean {
         const kind = types.find((type) => type.id === items[index]?.typeId)?.kind;
-        return !debt && direction === "OUT" && kind === "EXPENSE";
+        return direction === "OUT" && kind === "EXPENSE";
     }
 
     // What the breakdown adds up to, as typed so far.

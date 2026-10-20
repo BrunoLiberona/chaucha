@@ -561,6 +561,26 @@ describe("monthFigures with debts", () => {
         expect(salud.committed).toBe(0);
     });
 
+    it("counts only the user's part of a payable payment shared with someone else", () => {
+        // The dentist was for two; Juan owes the user half of what was paid.
+        const debts = [
+            aDebt("dentista", { paidAmount: 20000, status: "PAID" }),
+            aDebt("dentista-juan", {
+                direction: "RECEIVABLE",
+                originId: "pago-0",
+                amount: 10000,
+            }),
+        ];
+        const payments = [
+            aTransaction("pago", october, [["salud", -20000]], { paidDebtId: "dentista" }),
+        ];
+
+        expect(category(withDebts(debts, payments).categories, "salud")).toMatchObject({
+            spent: 30000 + 20000 - 10000,
+            adjudicated: 10000,
+        });
+    });
+
     it("keeps the figure the same once the adjudicated debt is collected", () => {
         const open = aDebt("farmacia-ana", {
             direction: "RECEIVABLE",
