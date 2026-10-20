@@ -7,6 +7,7 @@ import { onOtherTabs, startOver } from "./lib/tabs";
 import { startSync } from "./services/sync";
 import AccountEditor from "./routes/AccountEditor";
 import Accounts from "./routes/Accounts";
+import ConfirmEmail from "./routes/ConfirmEmail";
 import ContactEditor from "./routes/ContactEditor";
 import Contacts from "./routes/Contacts";
 import Dashboard from "./routes/Dashboard";
@@ -53,15 +54,30 @@ function Loading(): JSX.Element {
 /**
  * RF1: with no user on the device there is no entering the application, only
  * onboarding. Whether that user has an account is irrelevant — local mode
- * blocks nothing.
+ * blocks nothing. What does is an account created from onboarding that is
+ * still waiting on its email (decision 81).
  */
 function RequireUser({ children }: { children: React.ReactNode }): JSX.Element {
     const status = useSession((s) => s.status);
     const user = useSession((s) => s.user);
+    const locked = useSession((s) => s.pendingSignUp?.cloudFirst ?? false);
     const location = useLocation();
 
     if (status === "loading") return <Loading />;
     if (!user) return <Navigate to="/bienvenida" replace state={{ from: location }} />;
+    if (locked) return <Navigate to="/confirmar" replace />;
+    return <>{children}</>;
+}
+
+/** The waiting screen is only for a sign-up that locks the app. */
+function RequireLockedSignUp({ children }: { children: React.ReactNode }): JSX.Element {
+    const status = useSession((s) => s.status);
+    const user = useSession((s) => s.user);
+    const locked = useSession((s) => s.pendingSignUp?.cloudFirst ?? false);
+
+    if (status === "loading") return <Loading />;
+    if (!user) return <Navigate to="/bienvenida" replace />;
+    if (!locked) return <Navigate to="/dashboard" replace />;
     return <>{children}</>;
 }
 
@@ -139,6 +155,14 @@ function App(): JSX.Element {
                         <RequireNoUser>
                             <Onboarding />
                         </RequireNoUser>
+                    }
+                />
+                <Route
+                    path="/confirmar"
+                    element={
+                        <RequireLockedSignUp>
+                            <ConfirmEmail />
+                        </RequireLockedSignUp>
                     }
                 />
                 <Route

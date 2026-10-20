@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate } from "react-router-dom";
-import { ConfirmationPending } from "../components/account";
+import { ConfirmationPending, ResendConfirmation } from "../components/account";
 import { Alert, Button, Card, Field, Input, Select } from "../components/form";
 import { COMMON_CURRENCIES, listTimezones } from "../lib/currencies";
 import {
@@ -231,7 +231,8 @@ function PreferencesCard({ user }: { user: User }): JSX.Element {
 /** RF1: a local-mode user can create an account later on. */
 function CreateAccountCard(): JSX.Element {
     const createAccount = useSession((s) => s.createAccountForCurrentUser);
-    const awaitingConfirmation = useSession((s) => s.awaitingEmailConfirmation);
+    const pending = useSession((s) => s.pendingSignUp);
+    const abandonSignUp = useSession((s) => s.abandonSignUp);
     const [failure, setFailure] = useState<string | null>(null);
 
     const {
@@ -255,13 +256,24 @@ function CreateAccountCard(): JSX.Element {
         }
     }
 
-    if (awaitingConfirmation) {
+    // Remembered across reloads, so the link can be asked for again until it is used.
+    if (pending) {
         return (
             <Card title="Crear una cuenta">
-                <Alert tone="info">
-                    <ConfirmationPending /> Tus datos de este dispositivo se subirán la primera vez
-                    que inicies sesión.
-                </Alert>
+                <div className="space-y-4">
+                    <Alert tone="info">
+                        <ConfirmationPending /> Tus datos de este dispositivo se subirán la primera
+                        vez que inicies sesión.
+                    </Alert>
+                    <p className="text-sm text-slate-600">
+                        Esperando la confirmación de{" "}
+                        <span className="font-medium text-slate-900">{pending.email}</span>.
+                    </p>
+                    <ResendConfirmation email={pending.email} />
+                    <Button type="button" variant="ghost" onClick={abandonSignUp}>
+                        Usar otro correo
+                    </Button>
+                </div>
             </Card>
         );
     }

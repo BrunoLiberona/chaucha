@@ -2,12 +2,13 @@ import { create } from "zustand";
 import type { Session } from "@supabase/supabase-js";
 import { clearLocalData } from "../lib/db";
 import { forgetSearches } from "../lib/listSearch";
+import { readPendingSignUp, rememberPendingSignUp, type PendingSignUp } from "../lib/pendingSignUp";
 import { tellOtherTabs } from "../lib/tabs";
 import { isSupabaseConfigured } from "../lib/supabase";
 import { listPending } from "../repositories/outbox";
 import { createUser, getCurrentUser, updateUser, type UserPatch } from "../repositories/users";
 import { pushPending } from "../services/push";
-import { adoptSession, pushUser } from "../services/sync";
+import { AccountWithoutUserError, adoptSession, pushUser } from "../services/sync";
 import * as auth from "../services/auth";
 import type { Currency, User } from "../types";
 
@@ -38,14 +39,31 @@ interface SessionState {
     user: User | null;
     /** There is an account behind the local user. */
     isSignedIn: boolean;
-    /** Sign-up is waiting on email confirmation. */
-    awaitingEmailConfirmation: boolean;
+    /** The sign-up this device is waiting on to be confirmed by email. */
+    pendingSignUp: PendingSignUp | null;
+    /**
+     * A confirmation link was opened here, but the account's user is still
+     * only on the device that signed up (decision 81).
+     */
+    confirmedElsewhere: boolean;
     cloudAvailable: boolean;
 
     bootstrap: () => Promise<void>;
     startLocal: (input: OnboardingInput) => Promise<void>;
     register: (input: OnboardingInput, email: string, password: string) => Promise<void>;
-    createAccountForCurrentUser: (email: string, password: string) => Promise<void>;
+    /**
+     * Signs the device's user up. `cloudFirst` locks the app until the email
+     * is confirmed (decision 81); from local mode it stays usable.
+     */
+    createAccountForCurrentUser: (
+        email: string,
+        password: string,
+        cloudFirst?: boolean,
+    ) => Promise<void>;
+    resendConfirmation: (email: string) => Promise<void>;
+    /** Stops waiting on the sign-up, and the app carries on without an account. */
+    abandonSignUp: () => void;
+    dismissConfirmedElsewhere: () => void;
     logIn: (email: string, password: string) => Promise<void>;
     /**
      * Signs out, unless something would be lost: then it stays signed in and
@@ -63,7 +81,8 @@ export const useSession = create<SessionState>((set, get) => ({
     status: "loading",
     user: null,
     isSignedIn: false,
-    awaitingEmailConfirmation: false,
+    pendingSignUp: null,
+    confirmedElsewhere: false,
     cloudAvailable: isSupabaseConfigured,
 
     async bootstrap() {
@@ -76,23 +95,27 @@ export const useSession = create<SessionState>((set, get) => ({
                 // This also covers a sign-up left waiting on email confirmation:
                 // coming back with a session is when the local row gets adopted.
                 const user = await adoptSession(session);
-                set({
-                    status: "ready",
-                    user,
-                    isSignedIn: true,
-                    awaitingEmailConfirmation: false,
-                });
+                rememberPendingSignUp(null);
+                set({ status: "ready", user, isSignedIn: true, pendingSignUp: null });
                 return;
-            } catch {
+            } catch (error) {
+                // A confirmation link opened in another browser than the one that
+                // signed up: kept, the session would fail the same way on every start.
+                if (error instanceof AccountWithoutUserError) {
+                    await auth.signOut();
+                    set({ confirmedElsewhere: true });
+                }
                 // If the cloud does not answer, carry on with whatever is on the
                 // device: hanging on the loader forever is worse than local mode.
             }
         }
 
         // Local mode: the device's user, if onboarding already ran. When there
-        // is none, the guarded route sends the visitor to create one.
+        // is none, the guarded route sends the visitor to create one. A sign-up
+        // only waits on a user that has no account yet.
         const user = await getCurrentUser();
-        set({ status: "ready", user, isSignedIn: false });
+        const pendingSignUp = user && !user.uid ? readPendingSignUp() : null;
+        set({ status: "ready", user, isSignedIn: false, pendingSignUp });
     },
 
     /**
@@ -111,9 +134,16 @@ export const useSession = create<SessionState>((set, get) => ({
         }
 
         if (get().isSignedIn) return;
-        const user = await adoptSession(session).catch(() => null);
-        if (user) {
-            set({ user, isSignedIn: true, awaitingEmailConfirmation: false });
+        try {
+            const user = await adoptSession(session);
+            rememberPendingSignUp(null);
+            set({ user, isSignedIn: true, pendingSignUp: null });
+        } catch (error) {
+            // The confirmation link of a sign-up made in another browser.
+            if (error instanceof AccountWithoutUserError) {
+                await auth.signOut();
+                set({ confirmedElsewhere: true });
+            }
         }
     },
 
@@ -123,28 +153,54 @@ export const useSession = create<SessionState>((set, get) => ({
     },
 
     async register(input, email, password) {
-        // The local user is created first and always: if sign-up fails, or is left
-        // pending confirmation, the app has to stay usable anyway (RF1).
+        // The local user is created first, so its `id` survives the sign-up
+        // (decision 18). It enters the session only once the sign-up went
+        // through: before that the guards would take onboarding away, and with
+        // it the reason a sign-up failed. Pending, it locks the app (decision 81).
         const existing = await getCurrentUser();
         const user = existing ? await updateUser(existing.id, input) : await createUser(input);
-        set({ user });
-        await get().createAccountForCurrentUser(email, password);
+        await get().createAccountForCurrentUser(email, password, true);
+        if (!get().user) set({ user });
     },
 
-    async createAccountForCurrentUser(email, password) {
-        const { session, needsEmailConfirmation } = await auth.signUp(email, password);
+    async createAccountForCurrentUser(email, password, cloudFirst = false) {
+        const { session } = await auth.signUp(email, password);
         if (!session) {
-            set({ awaitingEmailConfirmation: needsEmailConfirmation });
+            const pendingSignUp = { email, cloudFirst };
+            rememberPendingSignUp(pendingSignUp);
+            set({ pendingSignUp });
             return;
         }
         const user = await adoptSession(session);
-        set({ user, isSignedIn: true, awaitingEmailConfirmation: false });
+        rememberPendingSignUp(null);
+        set({ user, isSignedIn: true, pendingSignUp: null });
+    },
+
+    async resendConfirmation(email) {
+        await auth.resendConfirmation(email);
+    },
+
+    abandonSignUp() {
+        rememberPendingSignUp(null);
+        set({ pendingSignUp: null });
+    },
+
+    dismissConfirmedElsewhere() {
+        set({ confirmedElsewhere: false });
     },
 
     async logIn(email, password) {
         const session = await auth.signIn(email, password);
-        const user = await adoptSession(session);
-        set({ user, isSignedIn: true, awaitingEmailConfirmation: false });
+        try {
+            const user = await adoptSession(session);
+            rememberPendingSignUp(null);
+            set({ user, isSignedIn: true, pendingSignUp: null, confirmedElsewhere: false });
+        } catch (error) {
+            // The account was confirmed, but its user is still only on the device
+            // that signed up: holding on to the session would claim it with nothing.
+            if (error instanceof AccountWithoutUserError) await auth.signOut();
+            throw error;
+        }
     },
 
     async logOut(force = false) {
@@ -159,7 +215,7 @@ export const useSession = create<SessionState>((set, get) => ({
         await clearLocalData();
         forgetSearches();
         tellOtherTabs("signed-out");
-        set({ user: null, isSignedIn: false, awaitingEmailConfirmation: false });
+        set({ user: null, isSignedIn: false, pendingSignUp: null });
         return null;
     },
 

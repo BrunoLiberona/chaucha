@@ -172,6 +172,40 @@ describe("with a local user", () => {
     });
 });
 
+describe("with a sign-up waiting on its email (decision 81)", () => {
+    it("locks the app when the account was the way in", () => {
+        useSession.setState({
+            status: "ready",
+            user,
+            pendingSignUp: { email: "bruno@correo.com", cloudFirst: true },
+        });
+
+        renderAt("/ajustes");
+
+        expect(screen.getByRole("heading", { name: "Confirma tu correo" })).toBeVisible();
+    });
+
+    it("blocks nothing for whoever signed up from local mode", () => {
+        useSession.setState({
+            status: "ready",
+            user,
+            pendingSignUp: { email: "bruno@correo.com", cloudFirst: false },
+        });
+
+        renderAt("/dashboard");
+
+        expect(screen.getByRole("heading", { name: "Hola, Bruno" })).toBeVisible();
+    });
+
+    it("leaves the waiting screen once there is nothing to wait on", () => {
+        useSession.setState({ status: "ready", user });
+
+        renderAt("/confirmar");
+
+        expect(screen.getByRole("heading", { name: "Hola, Bruno" })).toBeVisible();
+    });
+});
+
 describe("with an account signed in", () => {
     beforeEach(() => {
         useSession.setState({

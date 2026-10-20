@@ -182,34 +182,19 @@ describe("account path", () => {
 
         expect(await screen.findByRole("alert")).toHaveTextContent("El correo ya está en uso");
     });
+});
 
-    it("lets the user carry on while the confirmation email is pending (RF1)", async () => {
+describe("after a confirmation link opened in another browser", () => {
+    it("says the account is confirmed and where to go on, instead of starting over", async () => {
+        const dismissConfirmedElsewhere = vi.fn();
+        useSession.setState({ confirmedElsewhere: true, dismissConfirmedElsewhere });
         const user = userEvent.setup();
         renderOnboarding();
 
-        await user.click(screen.getByRole("button", { name: /Crear una cuenta/ }));
-        useSession.setState({ awaitingEmailConfirmation: true });
+        expect(screen.getByRole("heading", { name: "Tu cuenta quedó confirmada" })).toBeVisible();
+        expect(screen.getByText(/donde te registraste/)).toBeVisible();
+        await user.click(screen.getByRole("button", { name: "Entendido" }));
 
-        expect(await screen.findByRole("heading", { name: "Revisa tu correo" })).toBeVisible();
-        expect(screen.getByRole("button", { name: "Continuar" })).toBeEnabled();
-    });
-
-    it("does not promise an email that may not come when the address already has an account", async () => {
-        const user = userEvent.setup();
-        renderOnboarding();
-
-        await user.click(screen.getByRole("button", { name: /Crear una cuenta/ }));
-        useSession.setState({ awaitingEmailConfirmation: true });
-
-        expect(await screen.findByText(/Si ese correo no tenía cuenta/)).toBeVisible();
-        expect(screen.queryByText(/Te enviamos/)).not.toBeInTheDocument();
-        expect(screen.getByRole("link", { name: "inicia sesión" })).toHaveAttribute(
-            "href",
-            "/entrar",
-        );
-        expect(screen.getByRole("link", { name: "recupera tu contraseña" })).toHaveAttribute(
-            "href",
-            "/recuperar",
-        );
+        expect(dismissConfirmedElsewhere).toHaveBeenCalled();
     });
 });

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
+import { AuthApiError } from "@supabase/supabase-js";
 import SignIn from "./SignIn";
 import { useSession } from "../stores/session";
 import type { User } from "../types";
@@ -80,6 +81,39 @@ describe("credentials", () => {
 
         expect(await screen.findByRole("alert")).toHaveTextContent("Credenciales inválidas");
     });
+
+    it("offers to send the link again when the email was never confirmed", async () => {
+        logIn.mockRejectedValue(
+            new AuthApiError("Email not confirmed", 400, "email_not_confirmed"),
+        );
+        const resendConfirmation = vi.fn().mockResolvedValue(undefined);
+        useSession.setState({ resendConfirmation });
+        const user = userEvent.setup();
+        renderSignIn();
+
+        await user.type(screen.getByLabelText("Correo"), "bruno@correo.com");
+        await user.type(screen.getByLabelText("Contraseña"), "12345678");
+        await user.click(screen.getByRole("button", { name: "Entrar" }));
+        expect(await screen.findByRole("alert")).toHaveTextContent(/todavía no está confirmado/);
+        await user.click(screen.getByRole("button", { name: "Reenviar correo" }));
+
+        expect(resendConfirmation).toHaveBeenCalledWith("bruno@correo.com");
+    });
+
+    it("offers no resend for any other failure, where it would send nothing", async () => {
+        logIn.mockRejectedValue(
+            new AuthApiError("Invalid login credentials", 400, "invalid_credentials"),
+        );
+        const user = userEvent.setup();
+        renderSignIn();
+
+        await user.type(screen.getByLabelText("Correo"), "bruno@correo.com");
+        await user.type(screen.getByLabelText("Contraseña"), "12345678");
+        await user.click(screen.getByRole("button", { name: "Entrar" }));
+
+        expect(await screen.findByRole("alert")).toBeVisible();
+        expect(screen.queryByRole("button", { name: "Reenviar correo" })).toBeNull();
+    });
 });
 
 describe("with a forgotten password", () => {
@@ -102,6 +136,16 @@ describe("on a device that was already in use", () => {
         renderSignIn();
 
         expect(screen.getByText(/Al entrar se reemplazarán por los de la cuenta/)).toBeVisible();
+    });
+
+    it("says the data stays when signing into the account this device is waiting on", () => {
+        useSession.setState({
+            pendingSignUp: { email: "bruno@correo.com", cloudFirst: false },
+        });
+        renderSignIn();
+
+        expect(screen.getByText(/bruno@correo\.com, la cuenta que creaste aquí/)).toBeVisible();
+        expect(screen.queryByText(/vuelve atrás y crea una cuenta nueva/)).toBeNull();
     });
 
     it("sends the way back to settings, where an account can be created instead", () => {

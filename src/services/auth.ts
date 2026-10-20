@@ -24,8 +24,42 @@ export async function signUp(email: string, password: string): Promise<SignUpRes
     if (error?.code === "user_already_exists") {
         return { session: null, needsEmailConfirmation: true };
     }
-    if (error) throw error;
+    if (error) throw explainRateLimit(error);
     return { session: data.session, needsEmailConfirmation: !data.session };
+}
+
+/**
+ * Emails the sign-up link again. Signing up again with an unconfirmed email
+ * does the same; this is the way when there is no password at hand. Supabase
+ * answers the same for an email that is already confirmed or has no account,
+ * and then sends nothing, so a success says nothing about it.
+ */
+export async function resendConfirmation(email: string): Promise<void> {
+    const supabase = requireSupabase();
+    const { error } = await supabase.auth.resend({ type: "signup", email });
+    if (error) throw explainRateLimit(error);
+}
+
+/**
+ * GoTrue refuses to email the same account again within a minute, and the
+ * whole project past its hourly quota, with a message in English that the
+ * screen would show as is.
+ */
+function explainRateLimit(error: Error): Error {
+    if (!isAuthApiError(error) || error.code !== "over_email_send_rate_limit") return error;
+    return new Error(
+        "Ya se envió un correo hace muy poco. Espera un momento y vuelve a intentarlo.",
+        { cause: error },
+    );
+}
+
+/**
+ * Whether a sign-in failed because the account never confirmed its email.
+ * GoTrue only says so when the password is right, so offering to resend the
+ * link reveals nothing to whoever does not know it.
+ */
+export function isEmailNotConfirmed(error: unknown): boolean {
+    return isAuthApiError(error) && error.code === "email_not_confirmed";
 }
 
 /**

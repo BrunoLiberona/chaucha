@@ -3,9 +3,11 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate } from "react-router-dom";
+import { ResendConfirmation } from "../components/account";
 import { Alert, Button, Field, Input, Screen } from "../components/form";
 import { credentialsSchema, type CredentialsValues } from "../lib/schemas";
 import { BACK } from "../lib/scroll";
+import { isEmailNotConfirmed } from "../services/auth";
 import { useSession } from "../stores/session";
 
 /**
@@ -15,7 +17,10 @@ export default function SignIn(): JSX.Element {
     const navigate = useNavigate();
     const logIn = useSession((s) => s.logIn);
     const hasLocalUser = useSession((s) => s.user !== null);
+    const pending = useSession((s) => s.pendingSignUp);
     const [failure, setFailure] = useState<string | null>(null);
+    // The email of an account that never confirmed it, to send the link to.
+    const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
 
     const {
         register,
@@ -31,10 +36,16 @@ export default function SignIn(): JSX.Element {
      */
     async function onSubmit(values: CredentialsValues): Promise<void> {
         setFailure(null);
+        setUnconfirmed(null);
         try {
             await logIn(values.email, values.password);
             await navigate("/dashboard", { replace: true });
         } catch (error) {
+            if (isEmailNotConfirmed(error)) {
+                setFailure("Ese correo todavía no está confirmado. Abre el enlace que te llegó.");
+                setUnconfirmed(values.email);
+                return;
+            }
             setFailure(error instanceof Error ? error.message : "No se pudo iniciar sesión");
         }
     }
@@ -60,7 +71,16 @@ export default function SignIn(): JSX.Element {
                     />
                 </Field>
 
-                {hasLocalUser && (
+                {/* Signing into the account this device signed up keeps its data: the
+                    account has no user yet, so the device's goes up (decision 18). */}
+                {hasLocalUser && pending && (
+                    <Alert tone="info">
+                        Si entras con {pending.email}, la cuenta que creaste aquí, tus datos de este
+                        dispositivo se conservan. Con otra cuenta, se reemplazarán por los de esa.
+                    </Alert>
+                )}
+
+                {hasLocalUser && !pending && (
                     <Alert tone="info">
                         Este dispositivo ya tiene datos guardados sin cuenta. Al entrar se
                         reemplazarán por los de la cuenta. Si querías conservarlos, vuelve atrás y
@@ -69,6 +89,7 @@ export default function SignIn(): JSX.Element {
                 )}
 
                 {failure && <Alert>{failure}</Alert>}
+                {unconfirmed && <ResendConfirmation email={unconfirmed} />}
 
                 <Button type="submit" className="w-full" disabled={isSubmitting}>
                     {isSubmitting ? "Entrando…" : "Entrar"}

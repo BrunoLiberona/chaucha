@@ -20,6 +20,7 @@ vi.mock("../services/auth", async (importOriginal) => ({
     // Pure classification of errors: the real one, so the test cannot drift from it.
     isSessionGone: (await importOriginal<typeof AuthModule>()).isSessionGone,
     signUp: vi.fn(),
+    resendConfirmation: vi.fn(),
     signIn: vi.fn(),
     signOut: vi.fn(),
     onAuthChange: vi.fn(),
@@ -91,6 +92,36 @@ describe("bootstrap", () => {
         expect(useSession.getState().user?.uid).toBe("auth-uid");
     });
 
+    it("keeps waiting on a sign-up after a reload, so the email can still be resent", async () => {
+        vi.mocked(auth.signUp).mockResolvedValue({ session: null, needsEmailConfirmation: true });
+        await useSession.getState().register(profile, "bruno@correo.com", "12345678");
+
+        useSession.setState(initialState, true);
+        await useSession.getState().bootstrap();
+
+        expect(useSession.getState().pendingSignUp).toEqual({
+            email: "bruno@correo.com",
+            cloudFirst: true,
+        });
+    });
+
+    it("says the account was confirmed when the link opens where the account has no user yet", async () => {
+        // The link was opened in another browser than the one that signed up,
+        // such as the mail app's: neither this device nor the cloud has the user.
+        vi.mocked(auth.getVerifiedSession).mockResolvedValue(session);
+
+        await useSession.getState().bootstrap();
+
+        expect(useSession.getState()).toMatchObject({
+            status: "ready",
+            user: null,
+            isSignedIn: false,
+            confirmedElsewhere: true,
+        });
+        // Kept, the session would be adopted on the next start and fail the same way.
+        expect(auth.signOut).toHaveBeenCalled();
+    });
+
     it("falls back to local mode when the cloud does not answer", async () => {
         vi.mocked(auth.getVerifiedSession).mockResolvedValue(session);
         maybeSingle.mockRejectedValue(new Error("sin conexión"));
@@ -113,17 +144,17 @@ describe("startLocal", () => {
 });
 
 describe("register", () => {
-    it("leaves the app usable when sign-up is waiting on email confirmation", async () => {
+    it("locks the app until the email is confirmed, since the account was the way in (decision 81)", async () => {
         vi.mocked(auth.signUp).mockResolvedValue({ session: null, needsEmailConfirmation: true });
 
         await useSession.getState().register(profile, "bruno@correo.com", "12345678");
 
         expect(useSession.getState()).toMatchObject({
-            awaitingEmailConfirmation: true,
+            pendingSignUp: { email: "bruno@correo.com", cloudFirst: true },
             isSignedIn: false,
         });
 
-        // The local user exists anyway: this is what RF1 means by not blocking.
+        // The local user exists already, so its `id` survives the sign-up (decision 18).
         expect(await getCurrentUser()).toMatchObject({ name: "Bruno" });
     });
 
@@ -159,6 +190,45 @@ describe("register", () => {
         ).rejects.toThrow("El correo ya está en uso");
         expect(await getCurrentUser()).toMatchObject({ name: "Bruno" });
     });
+
+    it("leaves the user out of the session when sign-up fails, so onboarding can say why", async () => {
+        // With a user in the session, the guards would take the screen away,
+        // and the failure with it.
+        vi.mocked(auth.signUp).mockRejectedValue(new Error("El correo ya está en uso"));
+
+        await expect(
+            useSession.getState().register(profile, "bruno@correo.com", "12345678"),
+        ).rejects.toThrow();
+        expect(useSession.getState().user).toBeNull();
+    });
+});
+
+describe("createAccountForCurrentUser", () => {
+    it("waits on the confirmation without locking anyone who was already using the app", async () => {
+        vi.mocked(auth.signUp).mockResolvedValue({ session: null, needsEmailConfirmation: true });
+        await useSession.getState().startLocal(profile);
+
+        await useSession.getState().createAccountForCurrentUser("bruno@correo.com", "12345678");
+
+        expect(useSession.getState().pendingSignUp).toEqual({
+            email: "bruno@correo.com",
+            cloudFirst: false,
+        });
+    });
+});
+
+describe("abandonSignUp", () => {
+    it("lets the app be used without an account, even after a reload", async () => {
+        vi.mocked(auth.signUp).mockResolvedValue({ session: null, needsEmailConfirmation: true });
+        await useSession.getState().register(profile, "bruno@correo.com", "12345678");
+
+        useSession.getState().abandonSignUp();
+        useSession.setState(initialState, true);
+        await useSession.getState().bootstrap();
+
+        expect(useSession.getState().pendingSignUp).toBeNull();
+        expect(useSession.getState().user).toMatchObject({ name: "Bruno", uid: null });
+    });
 });
 
 describe("logIn", () => {
@@ -170,6 +240,28 @@ describe("logIn", () => {
 
         expect(useSession.getState().isSignedIn).toBe(true);
         expect(useSession.getState().user?.uid).toBe("auth-uid");
+    });
+
+    it("unlocks a sign-up waiting on its confirmation once it can sign in", async () => {
+        // Confirmed on another device: this one only finds out by signing in.
+        vi.mocked(auth.signUp).mockResolvedValue({ session: null, needsEmailConfirmation: true });
+        vi.mocked(auth.signIn).mockResolvedValue(session);
+        await useSession.getState().register(profile, "bruno@correo.com", "12345678");
+
+        await useSession.getState().logIn("bruno@correo.com", "12345678");
+
+        expect(useSession.getState().pendingSignUp).toBeNull();
+        expect(useSession.getState().user).toMatchObject({ name: "Bruno", uid: "auth-uid" });
+    });
+
+    it("refuses an account whose user is still only on the device that signed up", async () => {
+        vi.mocked(auth.signIn).mockResolvedValue(session);
+
+        await expect(useSession.getState().logIn("bruno@correo.com", "12345678")).rejects.toThrow(
+            /dispositivo donde/,
+        );
+        expect(useSession.getState().isSignedIn).toBe(false);
+        expect(auth.signOut).toHaveBeenCalled();
     });
 });
 
@@ -293,6 +385,30 @@ describe("handleAuthChange", () => {
 
         expect(useSession.getState().isSignedIn).toBe(true);
         expect(useSession.getState().user?.uid).toBe("auth-uid");
+    });
+
+    it("unlocks the app and forgets the pending sign-up when its link comes back", async () => {
+        vi.mocked(auth.signUp).mockResolvedValue({ session: null, needsEmailConfirmation: true });
+        await useSession.getState().register(profile, "bruno@correo.com", "12345678");
+
+        await useSession.getState().handleAuthChange(session);
+        expect(useSession.getState().pendingSignUp).toBeNull();
+
+        // Not even a reload brings it back.
+        useSession.setState(initialState, true);
+        await useSession.getState().bootstrap();
+        expect(useSession.getState().pendingSignUp).toBeNull();
+    });
+
+    it("says the account was confirmed when its link opens in another browser", async () => {
+        await useSession.getState().handleAuthChange(session);
+
+        expect(useSession.getState()).toMatchObject({
+            user: null,
+            isSignedIn: false,
+            confirmedElsewhere: true,
+        });
+        expect(auth.signOut).toHaveBeenCalled();
     });
 
     it("ignores it when the device is already signed in", async () => {
