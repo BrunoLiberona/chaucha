@@ -78,14 +78,16 @@ export async function signIn(email: string, password: string): Promise<Session> 
 /**
  * Emails a link that signs the account in on `/restablecer`, where the new
  * password is set. Supabase answers the same whether or not the email has an
- * account, so a success says nothing about it.
+ * account, so a success says nothing about it. Only the interval between two
+ * emails tells them apart, refusing just an existing account: that is said,
+ * rather than promising a link that is not coming.
  */
 export async function requestPasswordReset(email: string): Promise<void> {
     const supabase = requireSupabase();
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
         redirectTo: `${window.location.origin}/restablecer`,
     });
-    if (error) throw error;
+    if (error) throw explainRateLimit(error);
 }
 
 /**

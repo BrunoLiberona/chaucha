@@ -209,6 +209,19 @@ describe("requestPasswordReset", () => {
 
         await expect(requestPasswordReset("bruno@correo.com")).rejects.toThrow("rate limit");
     });
+
+    it("explains in Spanish that it has to wait when the last link went out too recently", async () => {
+        auth.resetPasswordForEmail.mockResolvedValue({
+            data: {},
+            error: new AuthApiError(
+                "For security purposes, you can only request this after 42 seconds.",
+                429,
+                "over_email_send_rate_limit",
+            ),
+        });
+
+        await expect(requestPasswordReset("bruno@correo.com")).rejects.toThrow(/Espera un momento/);
+    });
 });
 
 describe("updatePassword", () => {
