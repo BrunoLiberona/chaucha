@@ -1,7 +1,8 @@
 -- RF7 · Row level security on `public.recurring_transactions` and
 -- `public.scheduled_occurrences`, and the rules that keep them consistent:
 -- everything of one user, one occurrence per calendar date, an account purge
--- that pauses, and a type purge that cannot leave a recurrence without one.
+-- that pauses, a type purge that cannot leave a recurrence without one, and a
+-- purchase in installments that ends (decision 92).
 --
 -- The deferred checks are made immediate, since this file rolls back: each
 -- statement is then checked as it ends.
@@ -16,7 +17,7 @@ set local search_path = public, extensions;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(27);
+select plan(31);
 
 select table_privs_are(
     'public', 'recurring_transactions', 'authenticated',
@@ -143,6 +144,45 @@ select throws_ok(
     '23505',
     null,
     'a calendar date has a single occurrence, so generating it twice cannot duplicate it'
+);
+
+select lives_ok(
+    $$
+        update public.recurring_transactions set is_installment = true
+        where id = 'a7000000-0000-0000-0000-000000000001'
+    $$,
+    'a recurrence that ends after its repetitions can be a purchase in installments'
+);
+
+select throws_ok(
+    $$
+        update public.recurring_transactions set total_repetitions = null
+        where id = 'a7000000-0000-0000-0000-000000000001'
+    $$,
+    '23514',
+    null,
+    'but not one that never ends, which would hold the card forever'
+);
+
+select lives_ok(
+    $$
+        select public.sync_upsert(
+            'recurring_transactions',
+            to_jsonb(r) - 'is_installment'
+                || jsonb_build_object('updated_at', now() + interval '1 second'),
+            true
+        )
+        from public.recurring_transactions r
+        where r.id = 'a7000000-0000-0000-0000-000000000001'
+    $$,
+    'a device on the previous version can still upload it without the field'
+);
+
+select is(
+    (select is_installment from public.recurring_transactions
+     where id = 'a7000000-0000-0000-0000-000000000001'),
+    true,
+    'and leaves it a purchase in installments, as it was'
 );
 
 select throws_ok(
