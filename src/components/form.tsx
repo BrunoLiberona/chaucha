@@ -1,5 +1,5 @@
 import type { JSX } from "react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import type { ReactNode, SelectHTMLAttributes, InputHTMLAttributes } from "react";
 import { dayToText, formatDayInput, parseDay } from "../lib/dates";
 import { formatAmountInput } from "../lib/money";
@@ -43,6 +43,44 @@ const control =
  */
 export function Input(props: InputHTMLAttributes<HTMLInputElement>): JSX.Element {
     return <input {...props} className={control} />;
+}
+
+/**
+ * Password field with a button that shows the text on one click and hides it
+ * on the next, so the user can check what they typed without holding it down.
+ */
+export function PasswordInput(
+    props: Omit<InputHTMLAttributes<HTMLInputElement>, "type">,
+): JSX.Element {
+    const [visible, setVisible] = useState(false);
+
+    return (
+        <div className="relative">
+            <input {...props} type={visible ? "text" : "password"} className={`${control} pr-11`} />
+            <button
+                type="button"
+                aria-label="Mostrar contraseña"
+                aria-pressed={visible}
+                className="absolute inset-y-0 right-0 flex w-10 items-center justify-center text-slate-500 transition hover:text-slate-900"
+                onClick={() => {
+                    setVisible(!visible);
+                }}
+            >
+                <svg
+                    aria-hidden="true"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    className="size-5"
+                >
+                    <path d="M1.5 10S4.5 4 10 4s8.5 6 8.5 6-3 6-8.5 6-8.5-6-8.5-6Z" />
+                    <circle cx="10" cy="10" r="2.5" />
+                    {visible && <path d="M3 17 17 3" strokeLinecap="round" />}
+                </svg>
+            </button>
+        </div>
+    );
 }
 
 /**

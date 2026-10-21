@@ -117,7 +117,8 @@ describe("account path", () => {
         await user.click(screen.getByRole("button", { name: /Crear una cuenta/ }));
 
         expect(screen.getByLabelText("Correo")).toBeVisible();
-        expect(screen.getByLabelText("Contraseña")).toBeVisible();
+        expect(screen.getByLabelText(/^Contraseña/)).toBeVisible();
+        expect(screen.getByLabelText("Repite la contraseña")).toBeVisible();
     });
 
     it("reports every missing field at once", async () => {
@@ -140,7 +141,8 @@ describe("account path", () => {
         await user.click(screen.getByRole("button", { name: /Crear una cuenta/ }));
         await user.type(screen.getByLabelText("Nombre"), "Bruno");
         await user.type(screen.getByLabelText("Correo"), "bruno@");
-        await user.type(screen.getByLabelText("Contraseña"), "12345678");
+        await user.type(screen.getByLabelText(/^Contraseña/), "Clave1234");
+        await user.type(screen.getByLabelText("Repite la contraseña"), "Clave1234");
         await user.click(screen.getByRole("button", { name: "Empezar" }));
 
         // The field is `type="email"`, so native constraint validation refuses
@@ -159,13 +161,14 @@ describe("account path", () => {
         await user.type(screen.getByLabelText("Nombre"), "Bruno");
         await user.selectOptions(screen.getByLabelText(/Moneda base/), "CLP");
         await user.type(screen.getByLabelText("Correo"), "bruno@correo.com");
-        await user.type(screen.getByLabelText("Contraseña"), "12345678");
+        await user.type(screen.getByLabelText(/^Contraseña/), "Clave1234");
+        await user.type(screen.getByLabelText("Repite la contraseña"), "Clave1234");
         await user.click(screen.getByRole("button", { name: "Empezar" }));
 
         expect(register).toHaveBeenCalledWith(
             { name: "Bruno", baseCurrency: "CLP", timezone: detectTimezone() },
             "bruno@correo.com",
-            "12345678",
+            "Clave1234",
         );
     });
 
@@ -177,7 +180,8 @@ describe("account path", () => {
         await user.click(screen.getByRole("button", { name: /Crear una cuenta/ }));
         await user.type(screen.getByLabelText("Nombre"), "Bruno");
         await user.type(screen.getByLabelText("Correo"), "bruno@correo.com");
-        await user.type(screen.getByLabelText("Contraseña"), "12345678");
+        await user.type(screen.getByLabelText(/^Contraseña/), "Clave1234");
+        await user.type(screen.getByLabelText("Repite la contraseña"), "Clave1234");
         await user.click(screen.getByRole("button", { name: "Empezar" }));
 
         expect(await screen.findByRole("alert")).toHaveTextContent("El correo ya está en uso");

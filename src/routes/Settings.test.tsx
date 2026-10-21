@@ -137,10 +137,11 @@ describe("creating an account from local mode (RF1)", () => {
         renderSettings();
 
         await user.type(screen.getByLabelText("Correo"), "bruno@correo.com");
-        await user.type(screen.getByLabelText("Contraseña"), "12345678");
+        await user.type(screen.getByLabelText(/^Contraseña/), "Clave1234");
+        await user.type(screen.getByLabelText("Repite la contraseña"), "Clave1234");
         await user.click(screen.getByRole("button", { name: "Crear cuenta" }));
 
-        expect(createAccountForCurrentUser).toHaveBeenCalledWith("bruno@correo.com", "12345678");
+        expect(createAccountForCurrentUser).toHaveBeenCalledWith("bruno@correo.com", "Clave1234");
     });
 
     it("explains the wait without revealing or promising anything about the email", () => {
@@ -248,19 +249,33 @@ describe("with an account", () => {
         const person = userEvent.setup();
         renderSettings();
 
-        await person.type(screen.getByLabelText(/Contraseña nueva/), "nueva-clave");
+        await person.type(screen.getByLabelText(/^Contraseña nueva/), "NuevaClave1");
+        await person.type(screen.getByLabelText("Repite la contraseña nueva"), "NuevaClave1");
         await person.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
 
-        expect(changePassword).toHaveBeenCalledWith("nueva-clave");
+        expect(changePassword).toHaveBeenCalledWith("NuevaClave1");
         expect(await screen.findByText("Contraseña actualizada.")).toBeVisible();
-        expect(screen.getByLabelText(/Contraseña nueva/)).toHaveValue("");
+        expect(screen.getByLabelText(/^Contraseña nueva/)).toHaveValue("");
+        expect(screen.getByLabelText("Repite la contraseña nueva")).toHaveValue("");
+    });
+
+    it("refuses a new password typed differently the second time", async () => {
+        const person = userEvent.setup();
+        renderSettings();
+
+        await person.type(screen.getByLabelText(/^Contraseña nueva/), "NuevaClave1");
+        await person.type(screen.getByLabelText("Repite la contraseña nueva"), "NuevaClave2");
+        await person.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
+
+        expect(await screen.findByText("Las contraseñas no coinciden")).toBeVisible();
+        expect(changePassword).not.toHaveBeenCalled();
     });
 
     it("refuses a password shorter than the account allows", async () => {
         const person = userEvent.setup();
         renderSettings();
 
-        await person.type(screen.getByLabelText(/Contraseña nueva/), "corta");
+        await person.type(screen.getByLabelText(/^Contraseña nueva/), "corta");
         await person.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
 
         expect(await screen.findByText("Mínimo 8 caracteres")).toBeVisible();
@@ -272,7 +287,8 @@ describe("with an account", () => {
         const person = userEvent.setup();
         renderSettings();
 
-        await person.type(screen.getByLabelText(/Contraseña nueva/), "la-misma-clave");
+        await person.type(screen.getByLabelText(/^Contraseña nueva/), "LaMisma123");
+        await person.type(screen.getByLabelText("Repite la contraseña nueva"), "LaMisma123");
         await person.click(screen.getByRole("button", { name: "Cambiar contraseña" }));
 
         expect(await screen.findByRole("alert")).toHaveTextContent("should be different");

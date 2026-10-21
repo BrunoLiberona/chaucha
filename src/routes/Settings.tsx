@@ -4,7 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate } from "react-router-dom";
 import { ConfirmationPending, ResendConfirmation } from "../components/account";
-import { Alert, Button, Card, Field, Input, Select } from "../components/form";
+import { Alert, Button, Card, Field, Input, PasswordInput, Select } from "../components/form";
 import { COMMON_CURRENCIES, listTimezones } from "../lib/currencies";
 import {
     credentialsSchema,
@@ -240,8 +240,8 @@ function CreateAccountCard(): JSX.Element {
         handleSubmit,
         formState: { errors, isSubmitting },
     } = useForm<CredentialsValues>({
-        resolver: zodResolver(credentialsSchema),
-        defaultValues: { email: "", password: "" },
+        resolver: zodResolver(credentialsSchema(true)),
+        defaultValues: { email: "", password: "", confirmation: "" },
     });
 
     /**
@@ -287,13 +287,15 @@ function CreateAccountCard(): JSX.Element {
                 <Field label="Correo" error={errors.email?.message}>
                     <Input {...register("email")} type="email" autoComplete="email" />
                 </Field>
-                <Field label="Contraseña" error={errors.password?.message}>
-                    <Input
-                        {...register("password")}
-                        type="password"
-                        autoComplete="new-password"
-                        placeholder="Mínimo 8 caracteres"
-                    />
+                <Field
+                    label="Contraseña"
+                    error={errors.password?.message}
+                    hint="Mínimo 8 caracteres, con mayúscula, minúscula y número."
+                >
+                    <PasswordInput {...register("password")} autoComplete="new-password" />
+                </Field>
+                <Field label="Repite la contraseña" error={errors.confirmation?.message}>
+                    <PasswordInput {...register("confirmation")} autoComplete="new-password" />
                 </Field>
 
                 {failure && <Alert>{failure}</Alert>}
@@ -331,7 +333,7 @@ function ChangePasswordCard(): JSX.Element {
         formState: { errors, isSubmitting },
     } = useForm<NewPasswordValues>({
         resolver: zodResolver(newPasswordSchema),
-        defaultValues: { password: "" },
+        defaultValues: { password: "", confirmation: "" },
     });
 
     /**
@@ -352,13 +354,15 @@ function ChangePasswordCard(): JSX.Element {
     return (
         <Card title="Contraseña" description="Cambia la contraseña con la que entras a tu cuenta.">
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-                <Field label="Contraseña nueva" error={errors.password?.message}>
-                    <Input
-                        {...register("password")}
-                        type="password"
-                        autoComplete="new-password"
-                        placeholder="Mínimo 8 caracteres"
-                    />
+                <Field
+                    label="Contraseña nueva"
+                    error={errors.password?.message}
+                    hint="Mínimo 8 caracteres, con mayúscula, minúscula y número."
+                >
+                    <PasswordInput {...register("password")} autoComplete="new-password" />
+                </Field>
+                <Field label="Repite la contraseña nueva" error={errors.confirmation?.message}>
+                    <PasswordInput {...register("confirmation")} autoComplete="new-password" />
                 </Field>
 
                 {failure && <Alert>{failure}</Alert>}

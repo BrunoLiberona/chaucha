@@ -4,7 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate } from "react-router-dom";
 import { ResendConfirmation } from "../components/account";
-import { Alert, Button, Field, Input, Screen } from "../components/form";
+import { Alert, Button, Field, Input, PasswordInput, Screen } from "../components/form";
 import { credentialsSchema, type CredentialsValues } from "../lib/schemas";
 import { BACK } from "../lib/scroll";
 import { isEmailNotConfirmed } from "../services/auth";
@@ -27,7 +27,7 @@ export default function SignIn(): JSX.Element {
         handleSubmit,
         formState: { errors, isSubmitting },
     } = useForm<CredentialsValues>({
-        resolver: zodResolver(credentialsSchema),
+        resolver: zodResolver(credentialsSchema(false)),
         defaultValues: { email: "", password: "" },
     });
 
@@ -64,11 +64,7 @@ export default function SignIn(): JSX.Element {
                 </Field>
 
                 <Field label="Contraseña" error={errors.password?.message}>
-                    <Input
-                        {...register("password")}
-                        type="password"
-                        autoComplete="current-password"
-                    />
+                    <PasswordInput {...register("password")} autoComplete="current-password" />
                 </Field>
 
                 {/* Signing into the account this device signed up keeps its data: the
