@@ -603,6 +603,26 @@ describe("monthFigures with debts", () => {
         );
     });
 
+    it("tells apart what is still to collect of the adjudicated, down to nothing once settled", () => {
+        const base = { direction: "RECEIVABLE" as const, originId: "farmacia-0", amount: 15000 };
+        const salud = (debt: Debt): CategoryFigures =>
+            category(withDebts([debt]).categories, "salud");
+
+        expect(salud(aDebt("abierta", base))).toMatchObject({
+            adjudicated: 15000,
+            collectable: 15000,
+        });
+        expect(
+            salud(aDebt("parcial", { ...base, paidAmount: 6000, status: "PARTIALLY_PAID" })),
+        ).toMatchObject({ adjudicated: 15000, collectable: 9000 });
+        expect(
+            salud(aDebt("cobrada", { ...base, paidAmount: 15000, status: "PAID" })),
+        ).toMatchObject({ adjudicated: 15000, collectable: 0 });
+        expect(
+            salud(aDebt("anulada", { ...base, paidAmount: 6000, status: "CANCELLED" })),
+        ).toMatchObject({ adjudicated: 6000, collectable: 0 });
+    });
+
     it("gives back to the category only what was not collected of a cancelled or deleted debt", () => {
         const base = {
             direction: "RECEIVABLE" as const,
@@ -652,6 +672,7 @@ describe("monthFigures with debts", () => {
         expect(category(month.categories, "mercaderia")).toMatchObject({
             spent: 110000 - 20000 + 60000,
             adjudicated: 20000,
+            collectable: 20000,
             committedDebts: 7000,
         });
     });

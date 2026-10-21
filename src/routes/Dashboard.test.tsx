@@ -425,6 +425,53 @@ describe("the month with debts", () => {
             "/deudas?tipo=a-favor&estado=todas&origen=2026-10&categoria=salud",
         );
     });
+
+    it("shows apart what is left to collect of the adjudicated, which payments bring down", () => {
+        useDebts.setState({
+            debts: [
+                aDebt("farmacia-ana", {
+                    direction: "RECEIVABLE",
+                    originId: "farmacia-0",
+                    amount: 10000,
+                    baseAmount: 10000,
+                    paidAmount: 4000,
+                    paidBaseAmount: 4000,
+                    status: "PARTIALLY_PAID",
+                }),
+            ],
+        });
+        renderAt();
+
+        expect(
+            screen.getByRole("link", { name: "$10.000 adjudicado a otros" }),
+        ).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "$6.000 por cobrar" })).toHaveAttribute(
+            "href",
+            "/deudas?tipo=a-favor&origen=2026-10&categoria=salud",
+        );
+    });
+
+    it("stops showing anything to collect once the adjudicated is collected", () => {
+        useDebts.setState({
+            debts: [
+                aDebt("farmacia-ana", {
+                    direction: "RECEIVABLE",
+                    originId: "farmacia-0",
+                    amount: 10000,
+                    baseAmount: 10000,
+                    paidAmount: 10000,
+                    paidBaseAmount: 10000,
+                    status: "PAID",
+                }),
+            ],
+        });
+        renderAt();
+
+        expect(
+            screen.getByRole("link", { name: "$10.000 adjudicado a otros" }),
+        ).toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: /por cobrar/ })).not.toBeInTheDocument();
+    });
 });
 
 describe("the month's savings", () => {

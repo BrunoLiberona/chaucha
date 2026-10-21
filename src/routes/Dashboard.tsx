@@ -336,7 +336,8 @@ function Progress({ used, planned }: { used: number; planned: number }): JSX.Ele
 /**
  * A category of the month, linking to its movements, to its pending
  * occurrences and payable debts when it has something committed, and to the
- * debts born from it when it adjudicated part of its spending. A parent lists its
+ * debts born from it when it adjudicated part of its spending, with what is
+ * still to collect of them apart. A parent lists its
  * subcategories under it with their own figures, what they committed added
  * after what they spent.
  */
@@ -351,7 +352,8 @@ function CategoryRow({
     pendingOfMonth: string;
     money: (amount: number) => string;
 }): JSX.Element {
-    const { type, planned, spent, adjudicated, committed, committedDebts, over } = category;
+    const { type, planned, spent, adjudicated, collectable, committed, committedDebts, over } =
+        category;
     const excess = spent + committed - (planned ?? 0);
     const committedOccurrences = committed - committedDebts;
 
@@ -403,6 +405,14 @@ function CategoryRow({
                             className="underline underline-offset-2 hover:text-slate-900"
                         >
                             {money(adjudicated)} adjudicado a otros
+                        </Link>
+                    )}
+                    {collectable > 0 && (
+                        <Link
+                            to={`/deudas?tipo=a-favor&origen=${month}&categoria=${type.id}`}
+                            className="underline underline-offset-2 hover:text-slate-900"
+                        >
+                            {money(collectable)} por cobrar
                         </Link>
                     )}
                 </div>
