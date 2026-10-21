@@ -357,9 +357,9 @@ describe("what is still to come", () => {
         useTransactionTypes.setState({ rules: [aRule("super", 200000), aRule("salud", 100000)] });
         renderAt();
 
-        expect(screen.getByRole("link", { name: /Salud/ })).toHaveTextContent(
-            "Excedida por $10.000",
-        );
+        const salud = screen.getByRole("link", { name: /Salud/ });
+        expect(salud).toHaveTextContent("$30.000 + $80.000 de $100.000");
+        expect(salud).toHaveTextContent("Excedida por $10.000");
     });
 });
 

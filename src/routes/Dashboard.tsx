@@ -177,7 +177,8 @@ export default function Dashboard(): JSX.Element | null {
                                 />
                             </dl>
                             <Progress
-                                used={figures.spent + figures.committed}
+                                spent={figures.spent}
+                                committed={figures.committed}
                                 planned={figures.planned}
                             />
                             <dl className="grid grid-cols-2 gap-4 border-t border-slate-100 pt-4">
@@ -316,18 +317,34 @@ function Figure({
 }
 
 /**
- * How much of a budget is used, full and red once it is exceeded. A missing
- * budget with spending is exceeded too (decision 38).
+ * How much of a budget is used, what was spent solid and what is committed
+ * lighter after it. Once exceeded it fills up red, both parts in proportion to
+ * each other; a missing budget with spending is exceeded too (decision 38).
  */
-function Progress({ used, planned }: { used: number; planned: number }): JSX.Element {
+function Progress({
+    spent,
+    committed,
+    planned,
+}: {
+    spent: number;
+    committed: number;
+    planned: number;
+}): JSX.Element {
+    const used = Math.max(spent, 0) + Math.max(committed, 0);
     const over = used > planned;
-    const share = planned > 0 ? Math.min(Math.max(used / planned, 0), 1) : used > 0 ? 1 : 0;
+    const scale = Math.max(planned, used);
+    const percent = (amount: number): string =>
+        `${String(scale > 0 ? (Math.max(amount, 0) / scale) * 100 : 0)}%`;
 
     return (
-        <div className="h-2 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+        <div className="flex h-2 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
             <div
-                className={`h-full rounded-full ${over ? "bg-red-500" : "bg-emerald-500"}`}
-                style={{ width: `${String(Math.round(share * 100))}%` }}
+                className={`h-full ${over ? "bg-red-500" : "bg-emerald-500"}`}
+                style={{ width: percent(spent) }}
+            />
+            <div
+                className={`h-full ${over ? "bg-red-300" : "bg-emerald-300"}`}
+                style={{ width: percent(committed) }}
             />
         </div>
     );
@@ -337,9 +354,9 @@ function Progress({ used, planned }: { used: number; planned: number }): JSX.Ele
  * A category of the month, linking to its movements, to its pending
  * occurrences and payable debts when it has something committed, and to the
  * debts born from it when it adjudicated part of its spending, with what is
- * still to collect of them apart. A parent lists its
- * subcategories under it with their own figures, what they committed added
- * after what they spent.
+ * still to collect of them apart. What it committed shows added after what
+ * it spent, since both weigh on its budget, and so do its subcategories'
+ * listed under it.
  */
 function CategoryRow({
     category,
@@ -373,10 +390,13 @@ function CategoryRow({
                     </p>
                     <p className="shrink-0 text-sm text-slate-600 tabular-nums">
                         {money(spent)}
+                        {committed > 0 && (
+                            <span className="text-slate-400"> + {money(committed)}</span>
+                        )}
                         {planned === null ? " · sin presupuesto" : ` de ${money(planned)}`}
                     </p>
                 </div>
-                <Progress used={spent + committed} planned={planned ?? 0} />
+                <Progress spent={spent} committed={committed} planned={planned ?? 0} />
                 {over && (
                     <p className="text-sm font-medium text-red-700">Excedida por {money(excess)}</p>
                 )}
