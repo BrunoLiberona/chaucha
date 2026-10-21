@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import Dashboard from "./Dashboard";
 import type { TransactionWithItems } from "../repositories/transactions";
+import { useAccounts } from "../stores/accounts";
 import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
@@ -11,6 +12,7 @@ import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type {
+    Account,
     BudgetRule,
     Debt,
     RecurringTransaction,
@@ -25,6 +27,7 @@ import type {
  * RF7 fills what is committed and the income still expected.
  */
 
+const initialAccounts = useAccounts.getState();
 const initialTransactions = useTransactions.getState();
 const initialTypes = useTransactionTypes.getState();
 const initialSession = useSession.getState();
@@ -183,6 +186,12 @@ beforeEach(() => {
         monthBudgets: [],
         load: vi.fn().mockResolvedValue(undefined),
     });
+    useAccounts.setState(initialAccounts, true);
+    useAccounts.setState({
+        status: "ready",
+        accounts: [],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
     useTransactions.setState(initialTransactions, true);
     useTransactions.setState({
         status: "ready",
@@ -271,6 +280,33 @@ describe("the monthly summary", () => {
 
         await events.keyboard("{Escape}");
         expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    });
+
+    it("takes what the accounts closed last month owing off what the income leaves", () => {
+        const rut: Account = {
+            ...stamps,
+            id: "rut",
+            userId: "user-1",
+            name: "Cuenta RUT",
+            institution: "BancoEstado",
+            type: "SIGHT",
+            currency: "CLP",
+            initialBalance: 0,
+            creditLimit: null,
+            statementClosingDay: null,
+            paymentDueDay: null,
+            paymentAccountId: null,
+        };
+        // September's 80.000 left the account that far below zero.
+        useAccounts.setState({ accounts: [rut] });
+        renderAt();
+
+        expect(figure("Sobregiro del mes anterior")).toBe("$80.000");
+        expect(figure("Disponible")).toBe("$40.000");
+        expect(figure("Queda del ingreso")).toBe("$610.000");
+        expect(
+            screen.getByText("Ingreso esperado − gastado − comprometido − sobregiro"),
+        ).toBeInTheDocument();
     });
 
     it("lists each category with its subcategories, marking the ones over budget", () => {

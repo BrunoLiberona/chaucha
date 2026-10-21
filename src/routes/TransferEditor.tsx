@@ -172,7 +172,9 @@ export default function TransferEditor(): JSX.Element | null {
             transactions,
             { recurring, occurrences, splits },
             debts,
+            accounts,
             user.timezone,
+            user.baseCurrency,
         );
         const resolved = savingsOfMonth(figures, month, savings, savingOccurrences);
         executable = { occurrence, saving, amount: occurrenceAmount(occurrence, saving, resolved) };

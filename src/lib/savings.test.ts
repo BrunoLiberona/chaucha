@@ -70,9 +70,7 @@ function anOccurrence(
 // 900.000 expected income: 750.000 left of it.
 const basis: MonthBasis = {
     available: 150000,
-    expectedIncome: 900000,
-    spent: 120000,
-    committed: 30000,
+    incomeLeft: 750000,
 };
 
 describe("monthSavings", () => {

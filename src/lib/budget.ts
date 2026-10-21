@@ -1,9 +1,12 @@
+import { shortfallBefore } from "./accounts";
 import { occurrenceShares } from "./recurrence";
 import { plannedBudget } from "./transactionTypes";
 import { timestampToDay } from "./transactions";
 import type {
+    Account,
     Budget,
     BudgetRule,
+    Currency,
     Debt,
     RecurringSplit,
     RecurringTransaction,
@@ -51,7 +54,9 @@ export interface MonthFigures {
     pendingIncome: number;
     /** What was received plus what is still expected, which does not jump when it arrives. */
     expectedIncome: number;
-    /** What the expected income leaves after what was spent and committed. */
+    /** What the checking and sight accounts closed the month before owing (decision 94). */
+    shortfall: number;
+    /** What the expected income leaves after what was spent and committed, and the shortfall. */
     incomeLeft: number;
     /** Root categories with a budget or movement that month. */
     categories: CategoryFigures[];
@@ -84,6 +89,10 @@ export interface MonthFigures {
  * it does move the account's balance; what is still to collect shows apart,
  * as `collectable`. `debts` holds deleted ones too, to recognize their
  * payments.
+ *
+ * What the checking and sight accounts closed the previous month owing is paid
+ * with this month's income, so it comes off what the income leaves, and so
+ * off what a saving can take from it, but off no category (decision 94).
  */
 export function monthFigures(
     yearMonth: YearMonth,
@@ -97,7 +106,9 @@ export function monthFigures(
         splits: RecurringSplit[];
     },
     debts: Debt[],
+    accounts: Account[],
     timezone: string,
+    baseCurrency: Currency,
 ): MonthFigures {
     const kindOf = new Map(types.map((type) => [type.id, type.kind]));
     const debtById = new Map(debts.map((debt) => [debt.id, debt]));
@@ -314,6 +325,7 @@ export function monthFigures(
         committed += figures.committed;
     }
     const expectedIncome = income + pendingIncome;
+    const shortfall = shortfallBefore(yearMonth, accounts, transactions, timezone, baseCurrency);
     return {
         planned,
         spent,
@@ -323,7 +335,8 @@ export function monthFigures(
         income,
         pendingIncome,
         expectedIncome,
-        incomeLeft: expectedIncome - spent - committed,
+        shortfall,
+        incomeLeft: expectedIncome - spent - committed - shortfall,
         categories,
     };
 }

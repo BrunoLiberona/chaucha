@@ -14,9 +14,7 @@ export const SAVING_MODE_LABELS: Record<SavingAmountMode, string> = {
  */
 export interface MonthBasis {
     available: number;
-    expectedIncome: number;
-    spent: number;
-    committed: number;
+    incomeLeft: number;
 }
 
 /**
@@ -42,7 +40,8 @@ export interface MonthSavings {
  *   a computed one edited with 0 is still computed.
  * - One computed from the budget takes what is left available.
  * - One computed from the income takes what the expected income leaves after
- *   what was spent and is committed.
+ *   what was spent and is committed, and what the accounts closed the month
+ *   before owing (decision 94).
  *
  * A computed amount never goes below zero, stops at `maxAmount`, and is at
  * least `minAmount`, even when nothing is left. Skipped occurrences weigh
@@ -89,7 +88,7 @@ export function monthSavings(
                 : bounded(
                       (saving.amountMode === "REMAINING_BUDGET"
                           ? basis.available
-                          : basis.expectedIncome - basis.spent - basis.committed) - taken,
+                          : basis.incomeLeft) - taken,
                       saving,
                   );
         resolved.set(occurrence.id, value);
@@ -118,16 +117,14 @@ export function bounded(
  * them, which is where every screen takes them from.
  */
 export function savingsOfMonth(
-    figures: Pick<MonthFigures, "available" | "expectedIncome" | "spent" | "committed">,
+    figures: Pick<MonthFigures, "available" | "incomeLeft">,
     yearMonth: YearMonth,
     savings: SavingSchedule[],
     occurrences: ScheduledOccurrence[],
 ): MonthSavings {
     return monthSavings(yearMonth, savings, occurrences, {
         available: figures.available,
-        expectedIncome: figures.expectedIncome,
-        spent: figures.spent,
-        committed: figures.committed,
+        incomeLeft: figures.incomeLeft,
     });
 }
 
@@ -163,7 +160,9 @@ export interface SavingsData {
     transactions: Parameters<typeof monthFigures>[4];
     scheduled: Parameters<typeof monthFigures>[5];
     debts: Parameters<typeof monthFigures>[6];
+    accounts: Parameters<typeof monthFigures>[7];
     timezone: string;
+    baseCurrency: Parameters<typeof monthFigures>[9];
     savings: SavingSchedule[];
     occurrences: ScheduledOccurrence[];
 }
@@ -186,7 +185,9 @@ export function savingsByMonth(
             data.transactions,
             data.scheduled,
             data.debts,
+            data.accounts,
             data.timezone,
+            data.baseCurrency,
         );
         byMonth.set(month, savingsOfMonth(figures, month, data.savings, data.occurrences));
     }

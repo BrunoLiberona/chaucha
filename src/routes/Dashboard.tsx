@@ -7,7 +7,8 @@ import { formatMoney } from "../lib/money";
 import { addDays, addMonths } from "../lib/recurrence";
 import { savingsOfMonth } from "../lib/savings";
 import { syncHeadline } from "../lib/syncStatus";
-import { currentYearMonth } from "../lib/transactionTypes";
+import { currentYearMonth, formatYearMonth } from "../lib/transactionTypes";
+import { useAccounts } from "../stores/accounts";
 import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
@@ -31,6 +32,9 @@ import type { YearMonth } from "../types";
 export default function Dashboard(): JSX.Element | null {
     const user = useSession((s) => s.user);
     const sync = useSync();
+    const accountsStatus = useAccounts((s) => s.status);
+    const accounts = useAccounts((s) => s.accounts);
+    const loadAccounts = useAccounts((s) => s.load);
     const transactionsStatus = useTransactions((s) => s.status);
     const transactions = useTransactions((s) => s.transactions);
     const loadTransactions = useTransactions((s) => s.load);
@@ -54,16 +58,18 @@ export default function Dashboard(): JSX.Element | null {
     const [searchParams, setSearchParams] = useSearchParams();
 
     useEffect(() => {
+        void loadAccounts();
         void loadTransactions();
         void loadTypes();
         void loadRecurring();
         void loadDebts();
         void loadSavings();
-    }, [loadTransactions, loadTypes, loadRecurring, loadDebts, loadSavings]);
+    }, [loadAccounts, loadTransactions, loadTypes, loadRecurring, loadDebts, loadSavings]);
 
     if (!user) return null;
 
     const ready = [
+        accountsStatus,
         transactionsStatus,
         typesStatus,
         recurringStatus,
@@ -83,7 +89,9 @@ export default function Dashboard(): JSX.Element | null {
         transactions,
         { recurring, occurrences, splits },
         debts,
+        accounts,
         user.timezone,
+        user.baseCurrency,
     );
     const saved = savingsOfMonth(figures, month, savings, savingOccurrences);
     // What people owe the user today, whatever month it was born in.
@@ -99,6 +107,7 @@ export default function Dashboard(): JSX.Element | null {
         .reduce((sum, debt) => sum + Math.max(0, debt.baseAmount - debt.paidBaseAmount), 0);
     // The month's pending occurrences, by their due dates.
     const pendingOfMonth = `/recurrentes?desde=${month}-01&hasta=${addDays(addMonths(`${month}-01`, 1), -1)}`;
+    const previousMonth = formatYearMonth(addMonths(`${month}-01`, -1).slice(0, 7));
     // A shortfall reads "-$27.000": the Chilean format would put the minus
     // after the currency sign.
     const money = (amount: number): string =>
@@ -213,10 +222,22 @@ export default function Dashboard(): JSX.Element | null {
                                     }
                                     info="Lo que ya recibiste este mes más lo que esperan tus recurrencias de ingreso pendientes."
                                 />
+                                {figures.shortfall > 0 && (
+                                    <Figure
+                                        label="Sobregiro del mes anterior"
+                                        value={money(figures.shortfall)}
+                                        hint={`Cuentas corrientes y vista al cierre de ${previousMonth}`}
+                                        info="Lo que tus cuentas corrientes y vista terminaron sobregiradas el mes anterior. Lo pagas con el ingreso de este mes, así que se descuenta de lo que queda, sin tocar ninguna categoría."
+                                    />
+                                )}
                                 <Figure
                                     label="Queda del ingreso"
                                     value={money(figures.incomeLeft)}
-                                    hint="Ingreso esperado − gastado − comprometido"
+                                    hint={
+                                        figures.shortfall > 0
+                                            ? "Ingreso esperado − gastado − comprometido − sobregiro"
+                                            : "Ingreso esperado − gastado − comprometido"
+                                    }
                                     info="Lo que te sobra del ingreso del mes, contando con que te devuelvan lo que pagaste por otros."
                                     alert={figures.incomeLeft < 0}
                                 />
