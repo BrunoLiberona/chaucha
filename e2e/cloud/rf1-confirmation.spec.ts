@@ -32,7 +32,8 @@ async function onboard(page: Page, account?: { email: string; password: string }
     await page.getByLabel(/Zona horaria/).selectOption("America/Santiago");
     if (account) {
         await page.getByLabel("Correo").fill(account.email);
-        await page.getByLabel("Contraseña").fill(account.password);
+        await page.getByLabel(/^Contraseña/).fill(account.password);
+        await page.getByLabel("Repite la contraseña").fill(account.password);
     }
     await page.getByRole("button", { name: "Empezar" }).click();
 }
@@ -50,7 +51,10 @@ async function letTheIntervalPass(page: Page): Promise<void> {
  * A fresh address and password, never seen by the stack.
  */
 function newAccount(): { email: string; password: string } {
-    return { email: `rf1-${crypto.randomUUID()}@example.test`, password: crypto.randomUUID() };
+    return {
+        email: `rf1-${crypto.randomUUID()}@example.test`,
+        password: `Clave-${crypto.randomUUID()}`,
+    };
 }
 
 test("an account created from onboarding locks the app until its link comes back", async ({
@@ -97,7 +101,7 @@ test("a link opened in another browser says so, and the first one gets in by sig
     await expect(other.getByRole("heading", { name: "Tu cuenta quedó confirmada" })).toBeVisible();
 
     await first.getByRole("button", { name: "Ya lo confirmé" }).click();
-    await first.getByLabel("Contraseña").fill(account.password);
+    await first.getByLabel(/^Contraseña/).fill(account.password);
     await first.getByRole("button", { name: "Entrar" }).click();
     await expect(first.getByRole("heading", { name: "Hola, Bruno" })).toBeVisible();
 
@@ -105,7 +109,7 @@ test("a link opened in another browser says so, and the first one gets in by sig
     await other.getByRole("button", { name: "Entendido" }).click();
     await other.goto("/entrar");
     await other.getByLabel("Correo").fill(account.email);
-    await other.getByLabel("Contraseña").fill(account.password);
+    await other.getByLabel(/^Contraseña/).fill(account.password);
     await other.getByRole("button", { name: "Entrar" }).click();
     await expect(other.getByRole("heading", { name: "Hola, Bruno" })).toBeVisible();
 });
@@ -118,7 +122,8 @@ test("signing up from local mode keeps the app usable while it waits", async ({ 
 
     await page.goto("/ajustes");
     await page.getByLabel("Correo").fill(account.email);
-    await page.getByLabel("Contraseña").fill(account.password);
+    await page.getByLabel(/^Contraseña/).fill(account.password);
+    await page.getByLabel("Repite la contraseña").fill(account.password);
     await page.getByRole("button", { name: "Crear cuenta" }).click();
     await expect(page.getByText(`Esperando la confirmación de ${account.email}.`)).toBeVisible();
 
@@ -140,7 +145,7 @@ test("signing in with an unconfirmed email offers the link again", async ({ brow
 
     await page.goto("/entrar");
     await page.getByLabel("Correo").fill(account.email);
-    await page.getByLabel("Contraseña").fill(account.password);
+    await page.getByLabel(/^Contraseña/).fill(account.password);
     await page.getByRole("button", { name: "Entrar" }).click();
     await expect(page.getByRole("alert")).toHaveText(/todavía no está confirmado/);
 

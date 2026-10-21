@@ -57,7 +57,7 @@ async function twoDevices(browser: Browser): Promise<[Device, Device]> {
 async function signIn(page: Page, email: string, password: string): Promise<void> {
     await page.goto("/entrar");
     await page.getByLabel("Correo").fill(email);
-    await page.getByLabel("Contraseña").fill(password);
+    await page.getByLabel(/^Contraseña/).fill(password);
     await page.getByRole("button", { name: "Entrar" }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
 }

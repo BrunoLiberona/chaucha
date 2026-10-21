@@ -73,7 +73,7 @@ describe("coming back from the recovery link", () => {
         const person = userEvent.setup();
         renderResetPassword();
 
-        await person.type(screen.getByLabelText(/Contraseña nueva/), "corta");
+        await person.type(screen.getByLabelText(/^Contraseña nueva/), "corta");
         await person.click(screen.getByRole("button", { name: "Guardar contraseña" }));
 
         expect(await screen.findByText("Mínimo 8 caracteres")).toBeVisible();
@@ -84,10 +84,11 @@ describe("coming back from the recovery link", () => {
         const person = userEvent.setup();
         renderResetPassword();
 
-        await person.type(screen.getByLabelText(/Contraseña nueva/), "nueva-clave");
+        await person.type(screen.getByLabelText(/^Contraseña nueva/), "NuevaClave1");
+        await person.type(screen.getByLabelText("Repite la contraseña nueva"), "NuevaClave1");
         await person.click(screen.getByRole("button", { name: "Guardar contraseña" }));
 
-        expect(changePassword).toHaveBeenCalledWith("nueva-clave");
+        expect(changePassword).toHaveBeenCalledWith("NuevaClave1");
         expect(await screen.findByText("Panel")).toBeVisible();
     });
 
@@ -96,7 +97,8 @@ describe("coming back from the recovery link", () => {
         const person = userEvent.setup();
         renderResetPassword();
 
-        await person.type(screen.getByLabelText(/Contraseña nueva/), "la-misma-clave");
+        await person.type(screen.getByLabelText(/^Contraseña nueva/), "LaMisma123");
+        await person.type(screen.getByLabelText("Repite la contraseña nueva"), "LaMisma123");
         await person.click(screen.getByRole("button", { name: "Guardar contraseña" }));
 
         expect(await screen.findByRole("alert")).toHaveTextContent("should be different");

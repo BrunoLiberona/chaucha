@@ -131,12 +131,13 @@ describe("leaving the wait", () => {
 
         await person.click(screen.getByRole("button", { name: "Usar otro correo" }));
         await person.type(screen.getByLabelText("Correo"), "otro@correo.com");
-        await person.type(screen.getByLabelText("Contraseña"), "12345678");
+        await person.type(screen.getByLabelText(/^Contraseña/), "Clave1234");
+        await person.type(screen.getByLabelText("Repite la contraseña"), "Clave1234");
         await person.click(screen.getByRole("button", { name: "Crear cuenta" }));
 
         expect(createAccountForCurrentUser).toHaveBeenCalledWith(
             "otro@correo.com",
-            "12345678",
+            "Clave1234",
             true,
         );
     });

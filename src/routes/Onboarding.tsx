@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate } from "react-router-dom";
-import { Alert, Button, Field, Input, Screen, Select } from "../components/form";
+import { Alert, Button, Field, Input, PasswordInput, Screen, Select } from "../components/form";
 import {
     COMMON_CURRENCIES,
     detectCurrency,
@@ -155,6 +155,7 @@ function ProfileForm({
             timezone: detectTimezone(),
             email: "",
             password: "",
+            confirmation: "",
         },
         shouldUnregister: true,
     });
@@ -236,13 +237,15 @@ function ProfileForm({
                                 placeholder="tu@correo.com"
                             />
                         </Field>
-                        <Field label="Contraseña" error={errors.password?.message}>
-                            <Input
-                                {...field("password")}
-                                type="password"
-                                autoComplete="new-password"
-                                placeholder="Mínimo 8 caracteres"
-                            />
+                        <Field
+                            label="Contraseña"
+                            error={errors.password?.message}
+                            hint="Mínimo 8 caracteres, con mayúscula, minúscula y número."
+                        >
+                            <PasswordInput {...field("password")} autoComplete="new-password" />
+                        </Field>
+                        <Field label="Repite la contraseña" error={errors.confirmation?.message}>
+                            <PasswordInput {...field("confirmation")} autoComplete="new-password" />
                         </Field>
                     </>
                 )}

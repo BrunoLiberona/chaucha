@@ -21,7 +21,7 @@ export const LOCAL_STACK = {
  */
 export async function createAccountInCloud(): Promise<{ email: string; password: string }> {
     const email = `rf12-${crypto.randomUUID()}@example.test`;
-    const password = crypto.randomUUID();
+    const password = `Clave-${crypto.randomUUID()}`;
     const response = await fetch(`${LOCAL_STACK.url}/auth/v1/admin/users`, {
         method: "POST",
         headers: {
@@ -43,7 +43,7 @@ export async function createAccountInCloud(): Promise<{ email: string; password:
  */
 export async function signUpInCloud(): Promise<{ email: string; password: string }> {
     const email = `rf1-${crypto.randomUUID()}@example.test`;
-    const password = crypto.randomUUID();
+    const password = `Clave-${crypto.randomUUID()}`;
     const response = await fetch(`${LOCAL_STACK.url}/auth/v1/signup`, {
         method: "POST",
         headers: { apikey: LOCAL_STACK.anonKey, "Content-Type": "application/json" },

@@ -55,8 +55,34 @@ describe("credentials", () => {
         await user.click(screen.getByRole("button", { name: "Entrar" }));
 
         expect(await screen.findByText("Correo inválido")).toBeVisible();
-        expect(screen.getByText("Mínimo 8 caracteres")).toBeVisible();
+        expect(screen.getByText("Escribe tu contraseña")).toBeVisible();
         expect(logIn).not.toHaveBeenCalled();
+    });
+
+    it("lets in a password from before the strength rules, which the account still has", async () => {
+        const user = userEvent.setup();
+        renderSignIn();
+
+        await user.type(screen.getByLabelText("Correo"), "bruno@correo.com");
+        await user.type(screen.getByLabelText("Contraseña"), "123456");
+        await user.click(screen.getByRole("button", { name: "Entrar" }));
+
+        expect(logIn).toHaveBeenCalledWith("bruno@correo.com", "123456");
+    });
+
+    it("shows the password on one click and hides it on the next, without holding it", async () => {
+        const user = userEvent.setup();
+        renderSignIn();
+        const password = screen.getByLabelText("Contraseña");
+        const toggle = screen.getByRole("button", { name: "Mostrar contraseña" });
+
+        await user.click(toggle);
+        expect(password).toHaveAttribute("type", "text");
+        expect(toggle).toHaveAttribute("aria-pressed", "true");
+
+        await user.click(toggle);
+        expect(password).toHaveAttribute("type", "password");
+        expect(toggle).toHaveAttribute("aria-pressed", "false");
     });
 
     it("signs in with what was typed", async () => {

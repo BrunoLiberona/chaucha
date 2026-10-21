@@ -4,7 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useNavigate } from "react-router-dom";
 import { ConfirmationPending, ResendConfirmation } from "../components/account";
-import { Alert, Button, Field, Input, Screen } from "../components/form";
+import { Alert, Button, Field, Input, PasswordInput, Screen } from "../components/form";
 import { credentialsSchema, type CredentialsValues } from "../lib/schemas";
 import { isEmailNotConfirmed } from "../services/auth";
 import { useSession } from "../stores/session";
@@ -113,8 +113,8 @@ function CredentialsForm({
         handleSubmit,
         formState: { errors, isSubmitting },
     } = useForm<CredentialsValues>({
-        resolver: zodResolver(credentialsSchema),
-        defaultValues: { email: confirmed ? email : "", password: "" },
+        resolver: zodResolver(credentialsSchema(!confirmed)),
+        defaultValues: { email: confirmed ? email : "", password: "", confirmation: "" },
     });
 
     /**
@@ -158,15 +158,26 @@ function CredentialsForm({
                         autoFocus={!confirmed}
                     />
                 </Field>
-                <Field label="Contraseña" error={errors.password?.message}>
-                    <Input
+                <Field
+                    label="Contraseña"
+                    error={errors.password?.message}
+                    hint={
+                        confirmed
+                            ? undefined
+                            : "Mínimo 8 caracteres, con mayúscula, minúscula y número."
+                    }
+                >
+                    <PasswordInput
                         {...register("password")}
-                        type="password"
                         autoComplete={confirmed ? "current-password" : "new-password"}
                         autoFocus={confirmed}
-                        placeholder={confirmed ? undefined : "Mínimo 8 caracteres"}
                     />
                 </Field>
+                {!confirmed && (
+                    <Field label="Repite la contraseña" error={errors.confirmation?.message}>
+                        <PasswordInput {...register("confirmation")} autoComplete="new-password" />
+                    </Field>
+                )}
 
                 {failure && <Alert>{failure}</Alert>}
 

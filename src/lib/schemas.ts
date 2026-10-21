@@ -21,14 +21,64 @@ export const profileSchema = z.object({
 export type ProfileValues = z.infer<typeof profileSchema>;
 
 export const emailSchema = z.email("Correo inválido");
-export const passwordSchema = z.string().min(8, "Mínimo 8 caracteres");
 
-export const credentialsSchema = z.object({
+const credentialsShape = z.object({
     email: emailSchema,
-    password: passwordSchema,
+    password: z.string(),
+    confirmation: z.string().optional(),
 });
 
-export type CredentialsValues = z.infer<typeof credentialsSchema>;
+export type CredentialsValues = z.infer<typeof credentialsShape>;
+
+/**
+ * RF1. A new account's password has to pass the rules and be typed twice; on
+ * sign-in any password goes through, since accounts created before the rules
+ * keep the one they had until they change it.
+ */
+export function credentialsSchema(isNew: boolean): typeof credentialsShape {
+    return credentialsShape.superRefine((values, ctx) => {
+        if (isNew) {
+            checkNewPassword(values, ctx);
+        } else if (values.password === "") {
+            ctx.addIssue({ code: "custom", path: ["password"], message: "Escribe tu contraseña" });
+        }
+    });
+}
+
+/**
+ * Reports a password that breaks the rules, or else a confirmation that does
+ * not match it.
+ */
+function checkNewPassword(
+    values: { password?: string; confirmation?: string },
+    ctx: z.RefinementCtx,
+): void {
+    // The same rules the Auth server enforces (`password_requirements`), ASCII
+    // only like it, so a password the form accepts is never refused there.
+    const rules = z
+        .string()
+        .min(8, "Mínimo 8 caracteres")
+        .regex(/[A-Z]/, "Incluye al menos una mayúscula")
+        .regex(/[a-z]/, "Incluye al menos una minúscula")
+        .regex(/[0-9]/, "Incluye al menos un número");
+    const password = rules.safeParse(values.password ?? "");
+    if (!password.success) {
+        ctx.addIssue({
+            code: "custom",
+            path: ["password"],
+            message: password.error.issues[0].message,
+        });
+        return;
+    }
+
+    if (values.confirmation !== values.password) {
+        ctx.addIssue({
+            code: "custom",
+            path: ["confirmation"],
+            message: "Las contraseñas no coinciden",
+        });
+    }
+}
 
 export const recoveryRequestSchema = z.object({
     email: emailSchema,
@@ -36,9 +86,12 @@ export const recoveryRequestSchema = z.object({
 
 export type RecoveryRequestValues = z.infer<typeof recoveryRequestSchema>;
 
-export const newPasswordSchema = z.object({
-    password: passwordSchema,
-});
+export const newPasswordSchema = z
+    .object({
+        password: z.string(),
+        confirmation: z.string(),
+    })
+    .superRefine(checkNewPassword);
 
 export type NewPasswordValues = z.infer<typeof newPasswordSchema>;
 
@@ -770,6 +823,7 @@ const onboardingShape = z.object({
     ...profileSchema.shape,
     email: z.string().optional(),
     password: z.string().optional(),
+    confirmation: z.string().optional(),
 });
 
 export type OnboardingValues = z.infer<typeof onboardingShape>;
@@ -792,13 +846,6 @@ export function onboardingSchema(withAccount: boolean): typeof onboardingShape {
             });
         }
 
-        const password = passwordSchema.safeParse(values.password);
-        if (!password.success) {
-            ctx.addIssue({
-                code: "custom",
-                path: ["password"],
-                message: password.error.issues[0].message,
-            });
-        }
+        checkNewPassword(values, ctx);
     });
 }

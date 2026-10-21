@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate } from "react-router-dom";
-import { Alert, Button, Field, Input, Screen } from "../components/form";
+import { Alert, Button, Field, PasswordInput, Screen } from "../components/form";
 import { newPasswordSchema, type NewPasswordValues } from "../lib/schemas";
 import { useSession } from "../stores/session";
 
@@ -25,7 +25,7 @@ export default function ResetPassword(): JSX.Element {
         formState: { errors, isSubmitting },
     } = useForm<NewPasswordValues>({
         resolver: zodResolver(newPasswordSchema),
-        defaultValues: { password: "" },
+        defaultValues: { password: "", confirmation: "" },
     });
 
     /**
@@ -78,14 +78,19 @@ export default function ResetPassword(): JSX.Element {
             subtitle="La usarás para entrar desde ahora en todos tus dispositivos."
         >
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
-                <Field label="Contraseña nueva" error={errors.password?.message}>
-                    <Input
+                <Field
+                    label="Contraseña nueva"
+                    error={errors.password?.message}
+                    hint="Mínimo 8 caracteres, con mayúscula, minúscula y número."
+                >
+                    <PasswordInput
                         {...register("password")}
-                        type="password"
                         autoComplete="new-password"
                         autoFocus
-                        placeholder="Mínimo 8 caracteres"
                     />
+                </Field>
+                <Field label="Repite la contraseña nueva" error={errors.confirmation?.message}>
+                    <PasswordInput {...register("confirmation")} autoComplete="new-password" />
                 </Field>
 
                 {failure && <Alert>{failure}</Alert>}

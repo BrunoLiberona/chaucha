@@ -3,6 +3,7 @@ import {
     accountSchema,
     credentialsSchema,
     debtSchema,
+    newPasswordSchema,
     occurrenceSchema,
     onboardingSchema,
     profileSchema,
@@ -90,27 +91,93 @@ describe("profileSchema", () => {
 });
 
 describe("credentialsSchema", () => {
+    const strong = { email: "bruno@correo.com", password: "Clave1234", confirmation: "Clave1234" };
+
     it("accepts a well-formed pair", () => {
-        const parsed = credentialsSchema.parse({ email: "bruno@correo.com", password: "12345678" });
+        const parsed = credentialsSchema(true).parse(strong);
 
         expect(parsed.email).toBe("bruno@correo.com");
     });
 
     it("rejects a malformed email", () => {
-        const result = credentialsSchema.safeParse({ email: "bruno@", password: "12345678" });
+        const result = credentialsSchema(true).safeParse({ ...strong, email: "bruno@" });
 
         expect(result.success).toBe(false);
         expect(result.error?.issues[0].message).toBe("Correo inválido");
     });
 
-    it("rejects a password shorter than eight characters", () => {
-        const result = credentialsSchema.safeParse({
-            email: "bruno@correo.com",
-            password: "1234567",
+    it.each([
+        ["Clave12", "Mínimo 8 caracteres"],
+        ["clave1234", "Incluye al menos una mayúscula"],
+        ["CLAVE1234", "Incluye al menos una minúscula"],
+        ["ClaveClave", "Incluye al menos un número"],
+    ])("rejects a new password the account would refuse: %s", (password, message) => {
+        const result = credentialsSchema(true).safeParse({
+            ...strong,
+            password,
+            confirmation: password,
         });
 
         expect(result.success).toBe(false);
-        expect(result.error?.issues[0].message).toBe("Mínimo 8 caracteres");
+        expect(result.error?.issues.map((issue) => issue.message)).toEqual([message]);
+    });
+
+    it("asks to type a new password twice, so a typo does not lock the user out", () => {
+        const result = credentialsSchema(true).safeParse({ ...strong, confirmation: "Clave1243" });
+
+        expect(result.success).toBe(false);
+        expect(result.error?.issues[0].path[0]).toBe("confirmation");
+        expect(result.error?.issues[0].message).toBe("Las contraseñas no coinciden");
+    });
+
+    it("lets an existing password through on sign-in, since older ones predate the rules", () => {
+        const result = credentialsSchema(false).safeParse({
+            email: "bruno@correo.com",
+            password: "123456",
+        });
+
+        expect(result.success).toBe(true);
+    });
+
+    it("still asks for some password on sign-in", () => {
+        const result = credentialsSchema(false).safeParse({
+            email: "bruno@correo.com",
+            password: "",
+        });
+
+        expect(result.success).toBe(false);
+        expect(result.error?.issues[0].message).toBe("Escribe tu contraseña");
+    });
+});
+
+describe("newPasswordSchema", () => {
+    it("holds a changed password to the same rules as a new account", () => {
+        const result = newPasswordSchema.safeParse({
+            password: "clave1234",
+            confirmation: "clave1234",
+        });
+
+        expect(result.success).toBe(false);
+        expect(result.error?.issues[0].message).toBe("Incluye al menos una mayúscula");
+    });
+
+    it("asks for the confirmation to match", () => {
+        const result = newPasswordSchema.safeParse({
+            password: "Clave1234",
+            confirmation: "Clave12345",
+        });
+
+        expect(result.success).toBe(false);
+        expect(result.error?.issues[0].path[0]).toBe("confirmation");
+    });
+
+    it("accepts a strong password typed twice", () => {
+        const result = newPasswordSchema.safeParse({
+            password: "Clave1234",
+            confirmation: "Clave1234",
+        });
+
+        expect(result.success).toBe(true);
     });
 });
 
@@ -134,12 +201,25 @@ describe("onboardingSchema", () => {
         ]);
     });
 
+    it("asks for the password twice on the account path", () => {
+        const result = onboardingSchema(true).safeParse({
+            ...profile,
+            email: "bruno@correo.com",
+            password: "Clave1234",
+            confirmation: "",
+        });
+
+        expect(result.success).toBe(false);
+        expect(result.error?.issues.map((issue) => issue.path[0])).toEqual(["confirmation"]);
+    });
+
     it("still validates the profile on the account path", () => {
         const result = onboardingSchema(true).safeParse({
             ...profile,
             name: "",
             email: "bruno@correo.com",
-            password: "12345678",
+            password: "Clave1234",
+            confirmation: "Clave1234",
         });
 
         expect(result.success).toBe(false);
