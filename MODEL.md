@@ -102,6 +102,15 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 80 | El pago de una deuda en contra se puede adjudicar a otras personas | Alguien pagó algo por el usuario y por otros, y el usuario le devuelve todo: lo que le toca a cada uno de los demás es una deuda a favor nacida del ítem del pago, igual que en cualquier gasto (RF4). El pago sigue pagando la deuda por su monto completo, y en el presupuesto queda solo la parte propia. El cobro de una deuda a favor no se adjudica: entra a la cuenta y queda fuera del presupuesto |
 | 81 | Una cuenta creada desde el inicio bloquea la aplicación hasta confirmar el correo | Antes, quien se registraba desde el Onboarding entraba en modo local mientras tanto, y si el enlace vencía sin usarse, la cuenta quedaba sin confirmar sin que nadie lo notara. Ahora `/confirmar` retiene la aplicación y ofrece reenviar el correo, usar otro, entrar con la contraseña si se confirmó en otro lado, o seguir sin cuenta, que pasa a modo local. Quien se registra desde Ajustes, viniendo del modo local, sigue usando la aplicación, y Ajustes le ofrece reenviar mientras espera. El usuario local se crea igual antes del registro, para que su `id` sobreviva (decisión 18), pero no entra a la sesión hasta que el registro resulta: si falla, el Onboarding sigue a la vista con el motivo. El registro pendiente (el correo, y si bloquea) se guarda en `localStorage`, junto a la sesión de Supabase, y no en `User`, que se sincroniza. Un enlace abierto en un navegador que no tiene ese usuario, como el de la aplicación de correo, confirma la cuenta pero no puede entrar, porque la nube todavía no tiene la fila: cierra esa sesión y dice que se vuelva a entrar en el dispositivo del registro, y después se puede iniciar sesión en cualquier otro |
 | 82 | Una contraseña nueva exige 8 caracteres con mayúscula, minúscula y número, en el formulario y en el servidor | La regla es la misma en los dos lados, y en ASCII como la de GoTrue (`lower_upper_letters_digits`), para que el formulario nunca envíe una contraseña que el servidor rechace con un mensaje en inglés. Se escribe dos veces al registrarse, al cambiarla y al recuperarla, porque un error de tipeo deja al usuario fuera de su cuenta. Iniciar sesión no la valida: GoTrue solo revisa la regla al fijar una contraseña, así que las cuentas creadas antes siguen entrando con la suya hasta que la cambien. El botón para mostrarla se alterna con un clic en vez de mantenerse apretado |
+| 83 | El día de facturación de una tarjeta es inclusivo | Con 22, el período va del 23 del mes anterior al 22, como se leen los estados de cuenta chilenos ("período facturado 23/09 al 22/10"). Un mes sin ese día cierra en su último día. El vencimiento es el primer día de pago después del cierre: el mismo mes si el día de pago viene después, el siguiente si no |
+| 84 | Cada facturación guarda sus fechas, y el usuario puede moverlas | El banco corre el cierre por fines de semana y feriados, así que el día de la tarjeta solo las propone. Los períodos quedan contiguos: mover el cierre de uno mueve el inicio del siguiente, y mover el inicio, el cierre del anterior. `edited` marca las que se tocaron a mano; cambiar el día de facturación de la tarjeta recalcula el período abierto si nadie lo editó, y nunca uno cerrado |
+| 85 | Las facturaciones se materializan solas, con un id derivado de la tarjeta y el mes en que cierran | Como las instancias (decisión 9), al cargar: desde el período del movimiento más antiguo de la tarjeta, o de su registro, hasta el abierto hoy, también hacia atrás cuando se registra una compra anterior al primer período. Dos dispositivos crean la misma fila (decisión 25). Se sellan con el comienzo de su período y no con la hora actual, para que una edición hecha en cualquier dispositivo le gane a una materialización que llegue después, y perder una así contra otra versión no se avisa (decisión 90) |
+| 86 | Una transacción pertenece a la facturación que contiene su fecha, salvo que se haya movido a mano | `Transaction.statementId` se guarda solo cuando el usuario la movió, típicamente una compra del día de cierre que el banco cargó al día siguiente; en null, manda la fecha. Así, corregir las fechas de un período reubica sola lo que no se movió, sin reescribir ni volver a subir cada transacción, y lo registrado antes de esta funcionalidad cae en su período sin migrarlo. Cambiar la transacción de cuenta la deja sin facturación |
+| 87 | El estado de una facturación se deriva, no se guarda | Se quitó `status` y la enumeración `StatementStatus`. Lo facturado es lo que suman los movimientos de la tarjeta en el período, sin las patas de los traspasos que pagan una facturación: las compras suman y las devoluciones restan. Lo pagado es lo que llegó a la tarjeta por los traspasos que la pagan. Está abierta hasta su cierre, y después por pagar, pagada en parte o pagada. Guardarlo dependería de "hoy" y de los pagos, y crearía conflictos como los que resolvió la decisión 67 |
+| 88 | Pagar una facturación es un traspaso que sabe qué facturación paga | `Transfer.statementId`, como `scheduledOccurrenceId` en los ahorros (decisión 51), y la facturación tiene que ser de la cuenta de destino. Caben varios, porque se paga en partes; el pago parte de la cuenta de pago de la tarjeta por lo que falta. Eliminar el traspaso la deja por pagar otra vez sin hacer nada, porque el estado se deriva, y cambiarle el destino la deja de pagar |
+| 89 | Eliminar una tarjeta oculta sus facturaciones; purgarla las borra | El criterio de RF2 hablaba de eliminar, pero eliminar es lógico y se puede deshacer: restaurar la tarjeta devuelve sus facturaciones con las fechas que tenían. Purgarla las borra, y sus transacciones y los traspasos que las pagaban quedan sin facturación. Como con las cuentas, `push_changes` lo hace con `clock_timestamp()` y no con el `SET NULL` de la clave foránea, que no movería `updated_at` (decisión 69); lo que llega tarde para una tarjeta purgada se descarta o llega sin facturación |
+| 90 | Perder una facturación que nadie editó no se avisa | Si la versión local solo se materializó de los días de la tarjeta, que otra versión le gane no descarta nada que el usuario haya hecho. Una con `edited` sí se avisa, como cualquier edición (decisión 74) |
+| 91 | Los atajos de RF6 para tarjetas parten de la facturación | La facturación lista sus movimientos y lleva a la lista de movimientos filtrada por ella (`?facturacion=`), que reemplaza el mes y el rango de días, porque una facturación no es exactamente sus días. Comparar con una cuenta muestra lo que entró a esa cuenta en los mismos días frente a lo facturado, para ver si lo que se fue apartando alcanza |
 
 ---
 
@@ -269,14 +278,21 @@ Ver [Borrado lógico y purgado](#borrado-lógico-y-purgado).
 
 ```
 CreditStatement
+  userId: User [FK]
   accountId: Account [FK]
   startDate: Date
   endDate: Date
-  dueDate: Date
-  status: StatementStatus
+  dueDate: Date?
+  edited: Boolean
 ```
 
-Una facturación de tarjeta. Las transacciones del período la referencian vía `Transaction.statementId`, lo que permite el análisis de RF6 sobre lo gastado por período de facturación.
+Una facturación de tarjeta (RF2): un período de `startDate` a `endDate`, ambos incluidos (decisión 83), que vence en `dueDate`, null mientras la tarjeta no tenga día de pago. `userId` repite el de la tarjeta, que es de crédito de tipo `CREDIT_CARD` (decisión 22), del mismo usuario por clave foránea compuesta.
+
+Las fechas las propone el día de facturación de la tarjeta, y el usuario las puede mover (decisión 84); `edited` marca las que movió. Los períodos de una tarjeta quedan contiguos. Se materializan solas con un id derivado de la tarjeta y el mes en que cierran (decisión 85).
+
+**Qué movimientos tiene.** Los de la tarjeta cuya fecha cae en el período, salvo los que se movieron a mano a otra con `Transaction.statementId` (decisión 86), y sin las patas de los traspasos que pagan una facturación.
+
+**No guarda estado** (decisión 87). Lo facturado, lo pagado y si está abierta, por pagar, pagada en parte o pagada se derivan de sus movimientos, de los traspasos que la pagan (`Transfer.statementId`, decisión 88) y de la fecha de hoy.
 
 ### Transaction
 
@@ -312,7 +328,7 @@ Restricción: como máximo uno de los tres puede estar definido.
 
 **Moneda de la cuenta** (RF11). La moneda de la transacción es la de sus ítems, que empieza siendo la de la cuenta y puede ser otra: una compra en dólares cargada a una cuenta en pesos. Entonces `accountRate` dice cuántos pesos valió cada dólar en la cuenta, y el saldo suma el monto convertido (decisión 55). Es null exactamente cuando los ítems van en la moneda de la cuenta, y en una cuenta en moneda base coincide con el `exchangeRate` de los ítems. En Postgres lo verifica un trigger diferido al commit, como el desglose; una transacción que quedó sin cuenta por un purgado conserva lo que tenía.
 
-`statementId` **no** es un origen: indica a qué facturación pertenece la transacción y es ortogonal a los otros tres (una compra con tarjeta originada en una recurrencia tiene ambos).
+`statementId` **no** es un origen: indica a qué facturación pertenece la transacción y es ortogonal a los otros tres (una compra con tarjeta originada en una recurrencia tiene ambos). Se guarda solo cuando el usuario movió la transacción a mano; en null, la facturación es la que contiene su fecha (decisión 86). Siempre es de la misma cuenta que la transacción.
 
 El tipo de origen conviene derivarlo en consulta y no almacenarlo, para que no se desincronice de los FK.
 
@@ -437,11 +453,12 @@ Transfer
   timestamp: Date
   exchangeRate: Number?   // solo si las cuentas tienen monedas distintas
   scheduledOccurrenceId: ScheduledOccurrence? [FK]  // la instancia de ahorro que ejecutó (decisión 51)
+  statementId: CreditStatement? [FK]                // la facturación que paga (decisión 88)
 ```
 
 Un traspaso son dos transacciones que apuntan aquí vía `Transaction.transferId` (decisión 3). Cada pata afecta el saldo de su cuenta de forma natural, y la entidad resuelve lo que dos transacciones sueltas no podían: mostrar el traspaso como un solo movimiento, borrar ambas patas juntas, y guardar el tipo de cambio cuando las cuentas están en monedas distintas, caso en que los montos de cada pata **no** coinciden.
 
-Los pagos de facturaciones de tarjeta (RF2) y las ejecuciones de ahorros (RF10) se registran como `Transfer`.
+Los pagos de facturaciones de tarjeta (RF2) y las ejecuciones de ahorros (RF10) se registran como `Transfer`. El de una facturación apunta a ella con `statementId`, y la facturación es de la cuenta de destino (decisión 88).
 
 Las cuentas son nullable por la decisión 6: si se purga una, el traspaso sobrevive con la pata huérfana en vez de arrastrar sus transacciones a la eliminación.
 
@@ -593,6 +610,8 @@ erDiagram
     User                 ||--o{ Account : posee
     User                 ||--o{ TransactionType : define
     Account              ||--o{ CreditStatement : factura
+    CreditStatement      ||--o{ Transaction : "movida a mano"
+    CreditStatement      ||--o{ Transfer : "pagada por"
     Account              ||--o{ Transaction : registra
     TransactionType      ||--o{ TransactionType : "subcategoría de"
     TransactionType      ||--o{ Budget : "excepción del mes"
@@ -630,7 +649,6 @@ erDiagram
 | `SavingAmountMode` | FIXED, REMAINING_BUDGET, REMAINING_INCOME |
 | `SplitMode` | FIXED, PERCENT |
 | `AccountType` | CHECKING, SIGHT, SAVINGS, CREDIT_CARD, CREDIT_LINE |
-| `StatementStatus` | OPEN, CLOSED, PAID |
 | `Recurrence` | DAILY, WEEKLY, MONTHLY, YEARLY |
 | `Currency` | ISO 4217 (CLP, USD, EUR, …) |
 | `Institution` | catálogo abierto de bancos e instituciones |
@@ -656,7 +674,7 @@ El **purgado** elimina físicamente la fila, y ahí cada entidad se comporta dis
 | `CreditStatement` | `accountId` | `CASCADE` — una facturación sin tarjeta no significa nada |
 | `Account` | `paymentAccountId` | `SET NULL` |
 
-Al eliminar en cascada las facturaciones, `Transaction.statementId` queda en `SET NULL`.
+Al eliminar en cascada las facturaciones, `Transaction.statementId` y `Transfer.statementId` quedan en `SET NULL`. La eliminación lógica de la tarjeta, en cambio, no les hace nada: se ocultan con ella y vuelven al restaurarla (decisión 89).
 
 El purgado es seguro aquí porque ninguna fórmula de presupuesto mira `accountId`, y `Transaction` tiene su propio `userId` para el RLS. Si la propiedad se dedujera vía la cuenta, purgar dejaría al usuario sin acceso a sus propias transacciones.
 
@@ -719,7 +737,7 @@ Por eso el estado pagado no compite: se deriva del pago (decisión 67). Una inst
 El purgado borra filas físicamente, y un dispositivo desconectado puede haber creado mientras tanto filas que apuntan a lo purgado. Al sincronizar, esas referencias reciben el mismo tratamiento que se aplicó al purgar, en vez de rechazarse por clave foránea:
 
 - **`TransactionType`**: se reasignan al comodín de su misma naturaleza (decisión 13). El registro de purgados guarda a qué comodín se reasignó cada tipo, para siempre (decisión 63), para aplicarlo a lo que llegue tarde. Ese mismo registro evita que un predeterminado purgado reaparezca: un dispositivo cuya réplica todavía no tiene tipos los crea con los mismos ids derivados (decisiones 25 y 26), y al sincronizar debe descartar los que ya se purgaron.
-- **`Account`**: se ponen en null, igual que al purgar (decisión 23). Una transacción creada sin conexión en una cuenta que otro dispositivo purgó queda sin cuenta, como las que ya existían. No hace falta recordar nada: el destino es siempre null.
+- **`Account`**: se ponen en null, igual que al purgar (decisión 23). Una transacción creada sin conexión en una cuenta que otro dispositivo purgó queda sin cuenta, como las que ya existían. No hace falta recordar nada: el destino es siempre null. Si era una tarjeta, una facturación suya que llega tarde no se escribe, y una transacción o un traspaso que apuntaban a una quedan también sin facturación (decisión 89).
 - **`Contact`**: el purgado se bloquea si hay deudas abiertas, pero una deuda nueva puede llegar después de purgar. Queda sin persona, igual que una transacción de una cuenta purgada, y la interfaz pide asignarle otra antes de pagarla (decisión 47).
 
 La regla de purgado no es solo una operación puntual: también se aplica a lo que llega tarde. El dispositivo la aplica al bajar el registro, antes de subir (decisión 64), y la nube otra vez al recibir, por lo que se haya purgado entre la bajada y la subida (decisión 69). Una fila purgada no revive por una edición que tenía pendiente, ni un presupuesto o un reparto de lo purgado se escriben.
@@ -747,7 +765,7 @@ En cada vuelta, antes de subir (decisión 64), la aplicación pide a cada tabla 
 
 RF12 pide notificar cuando la resolución descarta cambios propios. Con la regla base eso es detectable: si al sincronizar la versión remota gana sobre una edición local que todavía no se había enviado, hubo una pérdida real y hay que decirlo. Las tres excepciones de arriba, en cambio, no descartan nada —suman, o eligen la única opción coherente— y no necesitan aviso.
 
-Lo descartado se anota en la tabla local `discarded` (decisión 72), al subir, al bajar o al repetir un purgado, con la versión que se perdió. Pagar una instancia no se anota aunque otra versión de la fila gane, porque el pago sigue mandando.
+Lo descartado se anota en la tabla local `discarded` (decisión 72), al subir, al bajar o al repetir un purgado, con la versión que se perdió. Pagar una instancia no se anota aunque otra versión de la fila gane, porque el pago sigue mandando, ni una facturación que este dispositivo solo materializó (decisión 90).
 
 El subtítulo del Dashboard lo dice sin interrumpir, y `/sincronizacion` cuenta qué era en palabras, por qué se perdió y cuándo, hasta que el usuario pulsa "Entendido" (decisiones 73 y 74). La misma pantalla muestra lo que la nube rechazó, con su motivo, y las instancias pagadas dos veces, con un enlace a cada pago para borrar el que sobre (decisión 68). Cerrar sesión con cambios sin subir dice qué se perdería y deja esperar o cerrar igual (decisión 75).
 

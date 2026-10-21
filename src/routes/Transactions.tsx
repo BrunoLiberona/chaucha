@@ -17,12 +17,14 @@ import {
 import { useRememberSearch } from "../lib/listSearch";
 import { amountToText, formatMoney, parseAmount } from "../lib/money";
 import { BACK } from "../lib/scroll";
+import { statementFigures } from "../lib/statements";
 import { hasBreakdown, timestampToDay, transactionTotal } from "../lib/transactions";
 import { TYPE_KIND_LABELS, formatYearMonth, typeLabel } from "../lib/transactionTypes";
 import { transferLegs } from "../lib/transfers";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useSession } from "../stores/session";
+import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, TransactionType, TypeKind, User } from "../types";
@@ -45,24 +47,47 @@ export default function Transactions(): JSX.Element | null {
     const typesStatus = useTransactionTypes((s) => s.status);
     const types = useTransactionTypes((s) => s.types);
     const loadTypes = useTransactionTypes((s) => s.load);
+    const statementsStatus = useStatements((s) => s.status);
+    const statements = useStatements((s) => s.statements);
+    const payments = useStatements((s) => s.payments);
+    const loadStatements = useStatements((s) => s.load);
 
     // Breakdowns show under their transaction until the user collapses them all.
     const [showItems, setShowItems] = useState(true);
     const [searchParams, setSearchParams] = useSearchParams();
     useRememberSearch("/movimientos", searchParams);
 
-    // Rows name their account and category, so all three are read first.
+    // Rows name their account and category, so those are read first, and
+    // the statements for filtering on one.
     useEffect(() => {
         void load();
         void loadAccounts();
         void loadTypes();
-    }, [load, loadAccounts, loadTypes]);
+        void loadStatements();
+    }, [load, loadAccounts, loadTypes, loadStatements]);
 
     if (!user) return null;
 
-    const ready = [status, accountsStatus, typesStatus].every((s) => s === "ready");
+    const ready = [status, accountsStatus, typesStatus, statementsStatus].every(
+        (s) => s === "ready",
+    );
     const filters = readFilters(searchParams, user.timezone);
-    const shown = filterMovements(transactions, filters, types, user.timezone);
+
+    // The statement filtered on, with the movements it holds.
+    const statement = statements.find((candidate) => candidate.id === filters.statementId);
+    const inStatement = new Set(
+        statement
+            ? statementFigures(
+                  statement,
+                  statements,
+                  transactions,
+                  payments,
+                  user.timezone,
+                  timestampToDay(new Date().toISOString(), user.timezone),
+              ).movements.map((transaction) => transaction.id)
+            : [],
+    );
+    const shown = filterMovements(transactions, filters, types, user.timezone, inStatement);
 
     /**
      * Applies a change to the filters, replacing the URL rather than piling
@@ -138,7 +163,29 @@ export default function Transactions(): JSX.Element | null {
                     )}
                 </div>
 
-                {filters.from === null && filters.to === null && (
+                {statement && (
+                    <div className="flex items-center justify-between gap-2 rounded-2xl bg-white px-4 py-3 text-sm shadow-sm">
+                        <Link
+                            to={`/facturaciones/${statement.id}`}
+                            className="text-slate-700 underline"
+                        >
+                            Facturación del {dayToText(statement.startDate)} al{" "}
+                            {dayToText(statement.endDate)} de{" "}
+                            {accounts.find((account) => account.id === statement.accountId)?.name}
+                        </Link>
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => {
+                                change({ statementId: null });
+                            }}
+                        >
+                            Quitar
+                        </Button>
+                    </div>
+                )}
+
+                {filters.statementId === null && filters.from === null && filters.to === null && (
                     <MonthPicker
                         month={filters.month}
                         onChange={(month) => {
@@ -274,6 +321,7 @@ function FilterPanel({
         onChange({
             from: null,
             to: null,
+            statementId: null,
             name: "",
             typeId: null,
             accountId: null,

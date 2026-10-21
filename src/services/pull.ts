@@ -354,13 +354,17 @@ async function applyRow(
 }
 
 /**
- * Whether a local row is an occurrence this device paid. An edit of one is
- * never lost to a newer version: its status follows the payment (MODEL.md §
- * Sincronización, exception 3), and nothing else of a paid occurrence is
- * edited.
+ * Whether losing a local row to a newer version loses nothing the user did,
+ * so there is nothing to tell them. An occurrence this device paid keeps its
+ * status by the payment (MODEL.md § Sincronización, exception 3), and nothing
+ * else of a paid occurrence is edited. A statement whose dates nobody edited
+ * here was only materialized from the card's days (RF2).
  */
 export function isPaidHere(table: SyncedTable, row: Record<string, unknown> | undefined): boolean {
-    return table === "scheduledOccurrences" && row?.status === "PAID";
+    return (
+        (table === "scheduledOccurrences" && row?.status === "PAID") ||
+        (table === "creditStatements" && row?.edited === false)
+    );
 }
 
 /**

@@ -5,8 +5,10 @@ import { createAccountInCloud } from "./stack";
  * RF12 in real browsers against the local stack: two devices of the same
  * account, each an origin with its own replica and session. What one writes
  * reaches the other, also on a screen already open; deleting propagates; an
- * occurrence paid on one and skipped later on the other stays paid; and an
- * edit a newer one replaced is told to the user.
+ * occurrence paid on one and skipped later on the other stays paid; an edit
+ * a newer one replaced is told to the user; and a card statement, which both
+ * devices materialize as the same row, takes the dates and the payment of
+ * the other without telling of a loss (RF2).
  *
  * The clock is the real one: two devices stamping the same instant would tie,
  * and the server turns away what comes too far ahead of its own.
@@ -245,4 +247,70 @@ test("tells the user about an edit a newer one from another device replaced", as
     await expect(second.page.getByText("Al día")).toBeVisible();
     await second.page.goto("/cuentas");
     await expect(second.page.getByRole("link", { name: /^Cuenta RUT \(primero\)/ })).toBeVisible();
+});
+
+test("a card statement edited and paid on one device reaches the other, with nothing lost to tell", async ({
+    browser,
+}) => {
+    const [first, second] = await twoDevices(browser);
+    await createRut(first.page);
+    await first.page.goto("/cuentas/nueva");
+    await first.page.getByLabel("Nombre").fill("Visa");
+    await first.page.getByLabel("Banco o institución").fill("Banco de Chile");
+    await first.page.getByLabel("Tipo").selectOption("CREDIT_CARD");
+    await first.page.getByLabel("Cupo", { exact: true }).fill("1000000");
+    await first.page.getByLabel(/Deuda inicial/).fill("0");
+    await first.page.getByLabel("Día de facturación").fill("28");
+    await first.page.getByLabel("Día de pago").fill("5");
+    await first.page.getByLabel(/Cuenta de pago/).selectOption({ label: "Cuenta RUT" });
+    await first.page.getByRole("button", { name: "Crear cuenta" }).click();
+    await expect(first.page).toHaveURL(/\/cuentas$/);
+
+    // A purchase on the card today, in its open period.
+    await first.page.goto("/movimientos/nueva");
+    await first.page.getByLabel("Nombre").fill("Zapatos");
+    await first.page.getByRole("combobox", { name: /^Cuenta/ }).selectOption({ label: "Visa" });
+    const category = first.page.getByLabel("Categoría");
+    const value = await category
+        .getByRole("option", { name: "Ropa/Accesorios" })
+        .first()
+        .getAttribute("value");
+    await category.selectOption(value ?? "");
+    await first.page.getByLabel("Monto (CLP)").fill("30000");
+    await first.page.getByRole("button", { name: "Registrar transacción" }).click();
+    await expect(first.page).toHaveURL(/\/movimientos\?mes=/);
+    await settled(first.page);
+
+    // The second materializes the same period on its own before hearing more.
+    await second.page.goto("/cuentas");
+    await eventually(second.page, async () => {
+        await expect(second.page.getByRole("link", { name: /Facturación abierta/ })).toBeVisible({
+            timeout: 1500,
+        });
+    });
+
+    // The first sets its due date by hand and pays it.
+    await first.page.goto("/cuentas");
+    await first.page.getByRole("link", { name: /Facturación abierta/ }).click();
+    await first.page.getByRole("link", { name: /al/ }).first().click();
+    const closing = await first.page.getByLabel("Cierre").inputValue();
+    await first.page.getByLabel("Vencimiento").fill(closing);
+    await first.page.getByRole("button", { name: "Guardar fechas" }).click();
+    await expect(first.page.getByText("Fechas guardadas.")).toBeVisible();
+    await first.page.getByRole("link", { name: "Pagar" }).click();
+    await first.page.getByRole("button", { name: "Pagar" }).click();
+    await expect(first.page).toHaveURL(/\/facturaciones\//);
+    const statement = new URL(first.page.url()).pathname;
+    await settled(first.page);
+
+    // The second sees both, and has nothing of its own it lost.
+    await second.page.goto(statement);
+    await eventually(second.page, async () => {
+        await expect(second.page.getByText(`vence el ${closing}`)).toBeVisible({ timeout: 1500 });
+        await expect(second.page.locator("dl > div").filter({ hasText: "Pagado" })).toContainText(
+            "$30.000",
+            { timeout: 1500 },
+        );
+    });
+    await settled(second.page);
 });

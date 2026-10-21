@@ -10,6 +10,7 @@ import type {
     Budget,
     BudgetRule,
     Contact,
+    CreditStatement,
     Debt,
     RecurringSplit,
     RecurringTransaction,
@@ -45,6 +46,7 @@ class AppDatabase extends Dexie {
     recurringSplits!: EntityTable<RecurringSplit, "id">;
     debts!: EntityTable<Debt, "id">;
     savingSchedules!: EntityTable<SavingSchedule, "id">;
+    creditStatements!: EntityTable<CreditStatement, "id">;
     outbox!: EntityTable<OutboxEntry, "key">;
     syncState!: EntityTable<SyncStateEntry, "key">;
     discarded!: EntityTable<DiscardedEdit, "id">;
@@ -184,6 +186,28 @@ class AppDatabase extends Dexie {
         this.version(13).stores({
             discarded: "++id, at",
         });
+
+        // RF2. A card's statements are indexed by card, to materialize and
+        // purge them, and the transactions and transfers by the statement
+        // they were moved to or pay. No transaction had a statement yet, and
+        // no transfer paid one, which the upgrade writes down for transfers
+        // so the field is always there.
+        this.version(14)
+            .stores({
+                creditStatements: "id, userId, accountId, updatedAt",
+                transactions:
+                    "id, userId, accountId, transferId, scheduledOccurrenceId, paidDebtId, statementId, updatedAt",
+                transfers:
+                    "id, userId, fromAccountId, toAccountId, scheduledOccurrenceId, statementId, updatedAt",
+            })
+            .upgrade(async (transaction) => {
+                await transaction
+                    .table<Transfer>("transfers")
+                    .toCollection()
+                    .modify((transfer) => {
+                        transfer.statementId = null;
+                    });
+            });
 
         this.use(
             outboxMiddleware(

@@ -10,6 +10,7 @@ import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
+import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, TransactionType, User } from "../types";
@@ -21,6 +22,7 @@ import type { Account, TransactionType, User } from "../types";
  */
 
 const initialTransactions = useTransactions.getState();
+const initialStatements = useStatements.getState();
 const initialAccounts = useAccounts.getState();
 const initialTypes = useTransactionTypes.getState();
 const initialSession = useSession.getState();
@@ -158,6 +160,14 @@ function aLeg(
 let actions: Record<string, Mock>;
 
 beforeEach(() => {
+    useStatements.setState(initialStatements, true);
+    useStatements.setState({
+        status: "ready",
+        statements: [],
+        payments: [],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+
     // 23:00 of the 1st in Santiago, already the 2nd in UTC.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-10-02T02:00:00.000Z"));
@@ -414,5 +424,96 @@ describe("a stored transfer", () => {
         renderAt("/movimientos/traspasos/nada");
 
         expect(screen.getByText(/no existe o fue eliminado/)).toBeInTheDocument();
+    });
+});
+
+describe("paying a card statement", () => {
+    const visa = anAccount("visa", "Visa", {
+        type: "CREDIT_CARD",
+        creditLimit: 1000000,
+        statementClosingDay: 22,
+        paymentDueDay: 5,
+        paymentAccountId: "savings",
+    });
+    const september = {
+        ...stamps,
+        id: "sep",
+        userId: "user-1",
+        accountId: "visa",
+        startDate: "2026-08-23",
+        endDate: "2026-09-22",
+        dueDate: "2026-10-05",
+        edited: false,
+    };
+
+    beforeEach(() => {
+        // A purchase of 80.000 in the period, of which 30.000 were paid.
+        const purchase = { ...aLeg("compra", "x", "visa", "CLP", -80000, 1), transferId: null };
+        useAccounts.setState({ accounts: [rut, savings, visa] });
+        useTransactions.setState({
+            transactions: [
+                purchase,
+                ...aTransfer("abono", ["rut", "CLP", 30000], ["visa", "CLP", 30000]),
+            ],
+        });
+        useStatements.setState({
+            statements: [september],
+            payments: [
+                {
+                    ...stamps,
+                    id: "abono",
+                    userId: "user-1",
+                    fromAccountId: "rut",
+                    toAccountId: "visa",
+                    timestamp: "2026-09-25T15:00:00.000Z",
+                    exchangeRate: null,
+                    scheduledOccurrenceId: null,
+                    statementId: "sep",
+                },
+            ],
+        });
+    });
+
+    it("starts from the card's paying account, towards the card, for what is left", async () => {
+        const events = userEvent.setup();
+        render(
+            <MemoryRouter initialEntries={["/movimientos/traspasos/nuevo?facturacion=sep"]}>
+                <Routes>
+                    <Route path="/movimientos/traspasos/nuevo" element={<TransferEditor />} />
+                    <Route path="/facturaciones/:id" element={<p>Detalle de la facturación</p>} />
+                </Routes>
+            </MemoryRouter>,
+        );
+
+        expect(screen.getByText(/faltan \$50\.000/)).toBeInTheDocument();
+        expect(screen.getByLabelText("Desde")).toHaveValue("savings");
+        expect(screen.getByLabelText("Hacia")).toHaveValue("visa");
+        expect(screen.getByLabelText("Monto (CLP)")).toHaveValue("50.000");
+        await events.click(screen.getByRole("button", { name: "Pagar" }));
+
+        expect(actions.createTransfer).toHaveBeenCalledWith(
+            expect.objectContaining({
+                fromAccountId: "savings",
+                toAccountId: "visa",
+                amount: 50000,
+                statementId: "sep",
+            }),
+        );
+        expect(await screen.findByText("Detalle de la facturación")).toBeInTheDocument();
+    });
+
+    it("tells when the statement no longer exists", () => {
+        renderAt("/movimientos/traspasos/nuevo?facturacion=nada");
+
+        expect(screen.getByText(/Esa facturación no existe/)).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Pagar" })).not.toBeInTheDocument();
+    });
+
+    it("says which statement a stored payment pays", () => {
+        renderAt("/movimientos/traspasos/abono");
+
+        expect(
+            screen.getByRole("link", { name: /facturación del 23\/08\/2026 al 22\/09\/2026/ }),
+        ).toHaveAttribute("href", "/facturaciones/sep");
     });
 });

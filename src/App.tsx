@@ -23,6 +23,8 @@ import SavingEditor from "./routes/SavingEditor";
 import Savings from "./routes/Savings";
 import Settings from "./routes/Settings";
 import SignIn from "./routes/SignIn";
+import StatementDetail from "./routes/StatementDetail";
+import Statements from "./routes/Statements";
 import Sync from "./routes/Sync";
 import TransactionEditor from "./routes/TransactionEditor";
 import TransactionTypeEditor from "./routes/TransactionTypeEditor";
@@ -35,6 +37,7 @@ import { useDebts } from "./stores/debts";
 import { useRecurring } from "./stores/recurring";
 import { useSavings } from "./stores/savings";
 import { useSession } from "./stores/session";
+import { useStatements } from "./stores/statements";
 import { useSync } from "./stores/sync";
 import { useTransactions } from "./stores/transactions";
 import { useTransactionTypes } from "./stores/transactionTypes";
@@ -213,6 +216,22 @@ function App(): JSX.Element {
                     element={
                         <RequireUser>
                             <AccountEditor />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/cuentas/:id/facturaciones"
+                    element={
+                        <RequireUser>
+                            <Statements />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/facturaciones/:id"
+                    element={
+                        <RequireUser>
+                            <StatementDetail />
                         </RequireUser>
                     }
                 />
@@ -417,6 +436,7 @@ function reloadAfterPull(): void {
         useContacts,
         useDebts,
         useSavings,
+        useStatements,
     ];
     for (const store of stores) {
         const { status, load } = store.getState();

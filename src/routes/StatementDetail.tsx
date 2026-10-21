@@ -1,0 +1,327 @@
+import type { JSX } from "react";
+import { useEffect, useState } from "react";
+import { Link, Navigate, useParams } from "react-router-dom";
+import { Alert, Button, Card, DateInput, Field, Select } from "../components/form";
+import { dayToText, parseDay } from "../lib/dates";
+import { formatMoney } from "../lib/money";
+import { BACK } from "../lib/scroll";
+import { STATEMENT_STATE_LABELS, statementFigures } from "../lib/statements";
+import { timestampToDay, transactionTotal } from "../lib/transactions";
+import { useAccounts } from "../stores/accounts";
+import { useSession } from "../stores/session";
+import { useStatements } from "../stores/statements";
+import { useTransactions } from "../stores/transactions";
+import type { CreditStatement } from "../types";
+
+/**
+ * RF2 and RF6: one statement of a card. What it billed and what was paid of
+ * it, paying the rest, its dates, its movements, and how much reached another
+ * account in the same period, to check that what was set aside for the card
+ * matches what it spent.
+ */
+export default function StatementDetail(): JSX.Element | null {
+    const { id } = useParams();
+    const user = useSession((s) => s.user);
+    const accountsStatus = useAccounts((s) => s.status);
+    const accounts = useAccounts((s) => s.accounts);
+    const loadAccounts = useAccounts((s) => s.load);
+    const transactionsStatus = useTransactions((s) => s.status);
+    const transactions = useTransactions((s) => s.transactions);
+    const loadTransactions = useTransactions((s) => s.load);
+    const status = useStatements((s) => s.status);
+    const statements = useStatements((s) => s.statements);
+    const payments = useStatements((s) => s.payments);
+    const load = useStatements((s) => s.load);
+    const [compareId, setCompareId] = useState("");
+
+    useEffect(() => {
+        void loadAccounts();
+        void loadTransactions();
+        void load();
+    }, [loadAccounts, loadTransactions, load]);
+
+    if (!user) return null;
+    if ([accountsStatus, transactionsStatus, status].some((s) => s !== "ready")) {
+        return <p className="p-8 text-sm text-slate-500">Cargando…</p>;
+    }
+
+    const statement = statements.find((candidate) => candidate.id === id);
+    const card = accounts.find((account) => account.id === statement?.accountId);
+    if (!statement || !card || card.deletedAt) return <Navigate to="/cuentas" replace />;
+
+    const today = timestampToDay(new Date().toISOString(), user.timezone);
+    const figures = statementFigures(
+        statement,
+        statements,
+        transactions,
+        payments,
+        user.timezone,
+        today,
+    );
+    const remaining = figures.billed - figures.paid;
+    const own = payments.filter((payment) => payment.statementId === statement.id);
+    const money = (amount: number): string => formatMoney(amount, card.currency);
+
+    // What reached the account compared against, over the same days.
+    const compared = accounts.find((account) => account.id === compareId);
+    const received = transactions
+        .filter((transaction) => {
+            const day = timestampToDay(transaction.timestamp, user.timezone);
+            return (
+                transaction.accountId === compareId &&
+                day >= statement.startDate &&
+                day <= statement.endDate
+            );
+        })
+        .map((transaction) => transactionTotal(transaction.items) * (transaction.accountRate ?? 1))
+        .filter((amount) => amount > 0)
+        .reduce((sum, amount) => sum + amount, 0);
+
+    return (
+        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+            <div className="mx-auto w-full max-w-lg space-y-4">
+                <header className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                        <h1 className="text-xl font-semibold text-slate-900">Facturación</h1>
+                        <p className="truncate text-sm text-slate-600">{card.name}</p>
+                    </div>
+                    <Link
+                        to={`/cuentas/${card.id}/facturaciones`}
+                        state={BACK}
+                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                    >
+                        Volver
+                    </Link>
+                </header>
+
+                <Card
+                    title={`${dayToText(statement.startDate)} al ${dayToText(statement.endDate)}`}
+                    description={[
+                        STATEMENT_STATE_LABELS[figures.state],
+                        statement.dueDate && `vence el ${dayToText(statement.dueDate)}`,
+                    ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                >
+                    <dl className="space-y-1 text-sm">
+                        <div className="flex justify-between">
+                            <dt className="text-slate-600">Facturado</dt>
+                            <dd className="font-medium text-slate-900 tabular-nums">
+                                {money(figures.billed)}
+                            </dd>
+                        </div>
+                        <div className="flex justify-between">
+                            <dt className="text-slate-600">Pagado</dt>
+                            <dd className="text-slate-900 tabular-nums">{money(figures.paid)}</dd>
+                        </div>
+                        {remaining > 0 && (
+                            <div className="flex justify-between">
+                                <dt className="text-slate-600">Falta pagar</dt>
+                                <dd className="text-slate-900 tabular-nums">{money(remaining)}</dd>
+                            </div>
+                        )}
+                    </dl>
+                    {remaining > 0 && (
+                        <Link
+                            to={`/movimientos/traspasos/nuevo?facturacion=${statement.id}`}
+                            className="mt-4 inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
+                        >
+                            Pagar
+                        </Link>
+                    )}
+                    {own.length > 0 && (
+                        <ul className="mt-4 space-y-1 text-sm">
+                            {own.map((payment) => (
+                                <li key={payment.id}>
+                                    <Link
+                                        to={`/movimientos/traspasos/${payment.id}`}
+                                        className="text-slate-600 underline hover:text-slate-900"
+                                    >
+                                        Pago del{" "}
+                                        {dayToText(
+                                            timestampToDay(payment.timestamp, user.timezone),
+                                        )}
+                                    </Link>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </Card>
+
+                <StatementDates key={statement.id} statement={statement} />
+
+                <Card title="Movimientos">
+                    {figures.movements.length === 0 ? (
+                        <p className="text-sm text-slate-600">No hay movimientos en el período.</p>
+                    ) : (
+                        <ul className="divide-y divide-slate-100">
+                            {figures.movements.map((transaction) => (
+                                <li key={transaction.id}>
+                                    <Link
+                                        to={
+                                            transaction.transferId
+                                                ? `/movimientos/traspasos/${transaction.transferId}`
+                                                : `/movimientos/${transaction.id}`
+                                        }
+                                        className="flex justify-between gap-4 py-2 text-sm transition hover:bg-slate-50"
+                                    >
+                                        <span className="min-w-0 truncate text-slate-900">
+                                            {transaction.name}
+                                            <span className="ml-2 text-slate-500">
+                                                {dayToText(
+                                                    timestampToDay(
+                                                        transaction.timestamp,
+                                                        user.timezone,
+                                                    ),
+                                                )}
+                                            </span>
+                                        </span>
+                                        <span className="shrink-0 text-slate-900 tabular-nums">
+                                            {money(
+                                                -transactionTotal(transaction.items) *
+                                                    (transaction.accountRate ?? 1),
+                                            )}
+                                        </span>
+                                    </Link>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    <Link
+                        to={`/movimientos?facturacion=${statement.id}`}
+                        className="mt-3 inline-block text-sm font-medium text-slate-600 underline hover:text-slate-900"
+                    >
+                        Ver en movimientos
+                    </Link>
+                </Card>
+
+                <Card
+                    title="Comparar con una cuenta"
+                    description="Lo que entró a otra cuenta en el mismo período, por ejemplo lo que fuiste apartando para pagar la tarjeta."
+                >
+                    <Field label="Cuenta">
+                        <Select
+                            value={compareId}
+                            onChange={(event) => {
+                                setCompareId(event.target.value);
+                            }}
+                        >
+                            <option value="">Elige una cuenta</option>
+                            {accounts
+                                .filter((account) => !account.deletedAt && account.id !== card.id)
+                                .map((account) => (
+                                    <option key={account.id} value={account.id}>
+                                        {account.name}
+                                    </option>
+                                ))}
+                        </Select>
+                    </Field>
+                    {compared && (
+                        <dl className="mt-4 space-y-1 text-sm">
+                            <div className="flex justify-between">
+                                <dt className="text-slate-600">Entró a {compared.name}</dt>
+                                <dd className="text-slate-900 tabular-nums">
+                                    {formatMoney(received, compared.currency)}
+                                </dd>
+                            </div>
+                            {compared.currency === card.currency && (
+                                <div className="flex justify-between">
+                                    <dt className="text-slate-600">
+                                        {received >= figures.billed
+                                            ? "Sobra respecto de lo facturado"
+                                            : "Falta respecto de lo facturado"}
+                                    </dt>
+                                    <dd className="text-slate-900 tabular-nums">
+                                        {money(Math.abs(received - figures.billed))}
+                                    </dd>
+                                </div>
+                            )}
+                        </dl>
+                    )}
+                </Card>
+            </div>
+        </div>
+    );
+}
+
+/**
+ * The dates of a statement, which the user may move when the bank shifts its
+ * closing (RF2). Moving the start or the end moves the neighbouring period's.
+ */
+function StatementDates({ statement }: { statement: CreditStatement }): JSX.Element {
+    const update = useStatements((s) => s.update);
+    const [texts, setTexts] = useState({
+        startDate: dayToText(statement.startDate),
+        endDate: dayToText(statement.endDate),
+        dueDate: statement.dueDate === null ? "" : dayToText(statement.dueDate),
+    });
+    const [failure, setFailure] = useState<string | null>(null);
+    const [saved, setSaved] = useState(false);
+
+    /**
+     * Saves the dates as typed, showing whatever is wrong with them.
+     */
+    async function save(): Promise<void> {
+        setFailure(null);
+        setSaved(false);
+
+        // Every date has to be a day; the due date may be left empty.
+        const start = parseDay(texts.startDate);
+        const end = parseDay(texts.endDate);
+        const due = texts.dueDate.trim() === "" ? null : parseDay(texts.dueDate);
+        for (const parsed of [start, end, due]) {
+            if (parsed && "error" in parsed) {
+                setFailure(parsed.error);
+                return;
+            }
+        }
+        if (!("value" in start) || !("value" in end) || (due && !("value" in due))) return;
+
+        try {
+            await update(statement.id, {
+                startDate: start.value,
+                endDate: end.value,
+                dueDate: due ? due.value : null,
+            });
+            setSaved(true);
+        } catch (error) {
+            setFailure(error instanceof Error ? error.message : "No se pudo guardar");
+        }
+    }
+
+    const fields = [
+        ["startDate", "Desde"],
+        ["endDate", "Cierre"],
+        ["dueDate", "Vencimiento"],
+    ] as const;
+
+    return (
+        <Card
+            title="Fechas"
+            description="Si el banco movió el cierre, corrígelo aquí: el período vecino se ajusta solo."
+        >
+            <div className="grid gap-4 sm:grid-cols-3">
+                {fields.map(([field, label]) => (
+                    <Field key={field} label={label}>
+                        <DateInput
+                            value={texts[field]}
+                            onChange={(event) => {
+                                setTexts({ ...texts, [field]: event.target.value });
+                            }}
+                            onPick={(text) => {
+                                setTexts({ ...texts, [field]: text });
+                            }}
+                        />
+                    </Field>
+                ))}
+            </div>
+            <div className="mt-4 space-y-3">
+                {failure && <Alert>{failure}</Alert>}
+                {saved && <Alert tone="success">Fechas guardadas.</Alert>}
+                <Button type="button" variant="secondary" onClick={() => void save()}>
+                    Guardar fechas
+                </Button>
+            </div>
+        </Card>
+    );
+}

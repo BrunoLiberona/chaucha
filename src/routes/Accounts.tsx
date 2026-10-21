@@ -3,9 +3,14 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Alert, Button, Card } from "../components/form";
 import { ACCOUNT_TYPE_LABELS, availableCredit, currentBalance } from "../lib/accounts";
+import { dayToText } from "../lib/dates";
 import { formatMoney } from "../lib/money";
 import { BACK } from "../lib/scroll";
+import { statementFigures } from "../lib/statements";
+import { timestampToDay } from "../lib/transactions";
 import { useAccounts } from "../stores/accounts";
+import { useSession } from "../stores/session";
+import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import type { Account } from "../types";
 
@@ -20,12 +25,16 @@ export default function Accounts(): JSX.Element {
     const transactionsStatus = useTransactions((s) => s.status);
     const transactions = useTransactions((s) => s.transactions);
     const loadTransactions = useTransactions((s) => s.load);
+    const statementsStatus = useStatements((s) => s.status);
+    const loadStatements = useStatements((s) => s.load);
 
-    // Balances need the transactions, so both are read before showing any.
+    // Balances need the transactions, and a card's line its statements, so
+    // all are read before showing any.
     useEffect(() => {
         void load();
         void loadTransactions();
-    }, [load, loadTransactions]);
+        void loadStatements();
+    }, [load, loadTransactions, loadStatements]);
 
     const active = accounts.filter((account) => !account.deletedAt);
     const deleted = accounts.filter((account) => account.deletedAt);
@@ -44,7 +53,7 @@ export default function Accounts(): JSX.Element {
                     </Link>
                 </header>
 
-                {status !== "ready" || transactionsStatus !== "ready" ? (
+                {[status, transactionsStatus, statementsStatus].some((s) => s !== "ready") ? (
                     <p className="text-sm text-slate-500">Cargando…</p>
                 ) : (
                     <>
@@ -99,7 +108,7 @@ function AccountRow({
     const payer = accounts.find((other) => other.id === account.paymentAccountId);
 
     // The statement line only says what the user actually filled in.
-    const statement = [
+    const days = [
         account.statementClosingDay && `factura el día ${String(account.statementClosingDay)}`,
         account.paymentDueDay && `paga el día ${String(account.paymentDueDay)}`,
         payer && `desde ${payer.name}${payer.deletedAt ? " (eliminada)" : ""}`,
@@ -116,9 +125,9 @@ function AccountRow({
                     <p className="text-sm text-slate-600">
                         {account.institution} · {ACCOUNT_TYPE_LABELS[account.type]}
                     </p>
-                    {statement.length > 0 && (
+                    {days.length > 0 && (
                         <p className="mt-0.5 text-xs text-slate-500">
-                            {statement.join(" · ").replace(/^./, (c) => c.toUpperCase())}
+                            {days.join(" · ").replace(/^./, (c) => c.toUpperCase())}
                         </p>
                     )}
                 </div>
@@ -142,7 +151,59 @@ function AccountRow({
                     )}
                 </div>
             </Link>
+            {account.type === "CREDIT_CARD" && <StatementLine card={account} />}
         </li>
+    );
+}
+
+/**
+ * What a card has to pay next (RF2): the oldest closed statement not fully
+ * paid, or else the open one so far, leading to all of its statements.
+ */
+function StatementLine({ card }: { card: Account }): JSX.Element | null {
+    const user = useSession((s) => s.user);
+    const statements = useStatements((s) => s.statements);
+    const payments = useStatements((s) => s.payments);
+    const transactions = useTransactions((s) => s.transactions);
+    if (!user) return null;
+
+    const today = timestampToDay(new Date().toISOString(), user.timezone);
+    const own = statements
+        .filter((statement) => statement.accountId === card.id)
+        .map((statement) => ({
+            statement,
+            figures: statementFigures(
+                statement,
+                statements,
+                transactions,
+                payments,
+                user.timezone,
+                today,
+            ),
+        }));
+    const owed = own.find(
+        ({ figures }) => figures.state === "UNPAID" || figures.state === "PARTIALLY_PAID",
+    );
+    const open = own.find(({ figures }) => figures.state === "OPEN");
+
+    // Owed first, since it has a due date; the open one is still adding up.
+    let text = "Facturaciones";
+    if (owed) {
+        const due = owed.statement.dueDate;
+        text = `Por pagar ${formatMoney(owed.figures.billed - owed.figures.paid, card.currency)}${
+            due ? `, vence el ${dayToText(due)}` : ""
+        }`;
+    } else if (open) {
+        text = `Facturación abierta: ${formatMoney(open.figures.billed, card.currency)}`;
+    }
+
+    return (
+        <Link
+            to={`/cuentas/${card.id}/facturaciones`}
+            className="block border-t border-slate-50 px-4 py-2 text-sm text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+        >
+            {text} ›
+        </Link>
     );
 }
 
@@ -207,8 +268,10 @@ function DeletedAccounts({ deleted }: { deleted: Account[] }): JSX.Element {
                                 <p>
                                     Purgar <strong>{account.name}</strong> la borra definitivamente.
                                     Sus transacciones se conservan sin cuenta asociada, y las
-                                    tarjetas que se pagaban desde ella quedan sin cuenta de pago. No
-                                    se puede deshacer.
+                                    tarjetas que se pagaban desde ella quedan sin cuenta de pago.
+                                    {account.type === "CREDIT_CARD" &&
+                                        " Sus facturaciones se borran."}{" "}
+                                    No se puede deshacer.
                                 </p>
                                 <div className="mt-3 flex gap-2">
                                     <Button onClick={() => void run(purge, account.id)}>

@@ -104,6 +104,7 @@ const october: MovementFilters = {
     month: "2026-10",
     from: null,
     to: null,
+    statementId: null,
     name: "",
     typeId: null,
     accountId: null,
@@ -114,10 +115,14 @@ const october: MovementFilters = {
 /**
  * The ids left by these filters, on top of the October month.
  */
-function ids(filters: Partial<MovementFilters>): string[] {
-    return filterMovements(transactions, { ...october, ...filters }, types, "America/Santiago").map(
-        (transaction) => transaction.id,
-    );
+function ids(filters: Partial<MovementFilters>, inStatement = new Set<string>()): string[] {
+    return filterMovements(
+        transactions,
+        { ...october, ...filters },
+        types,
+        "America/Santiago",
+        inStatement,
+    ).map((transaction) => transaction.id);
 }
 
 describe("filterMovements", () => {
@@ -135,6 +140,18 @@ describe("filterMovements", () => {
         ]);
         expect(ids({ from: "2026-10-06" })).toEqual(["lider"]);
         expect(ids({ to: "2026-09-30" })).toEqual(["tarde"]);
+    });
+
+    it("replaces the month and the days with a card statement's movements (RF2)", () => {
+        // A statement holds what was moved to it by hand, not quite its days.
+        const statement = new Set(["tarde", "lider"]);
+
+        expect(ids({ statementId: "sep" }, statement)).toEqual(["lider", "tarde"]);
+        expect(ids({ statementId: "sep", from: "2026-10-06" }, statement)).toEqual([
+            "lider",
+            "tarde",
+        ]);
+        expect(ids({ statementId: "sep", name: "lider" }, statement)).toEqual(["lider"]);
     });
 
     it("finds a name in the transaction or its items, ignoring case and accents", () => {
@@ -185,6 +202,7 @@ describe("the filters in the URL", () => {
             month: "2026-09",
             from: "2026-09-01",
             to: "2026-09-15",
+            statementId: "statement-1",
             name: "líder",
             typeId: "super",
             accountId: NO_ACCOUNT,

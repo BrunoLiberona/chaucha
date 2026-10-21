@@ -20,6 +20,7 @@ import {
     listSavingOccurrences,
     skipSavingOccurrence,
 } from "../repositories/savings";
+import { ensureStatements, listStatements, updateStatement } from "../repositories/statements";
 import { createTransaction, type TransactionInput } from "../repositories/transactions";
 import { createUser } from "../repositories/users";
 import type { Account, ScheduledOccurrence, TransactionType, User } from "../types";
@@ -178,6 +179,65 @@ describe("pullChanges", () => {
         expect(await db.discarded.toArray()).toMatchObject([
             { table: "accounts", rowId: account.id, reason: "replaced", row: account },
         ]);
+    });
+
+    describe("statements", () => {
+        it("takes the dates another device set over a period only materialized here, without a notice", async () => {
+            // Both devices materialize the same row from the card's days
+            // (decision 25); only an edit by hand is something to lose.
+            const visa = await createAccount(user.id, {
+                ...sight,
+                name: "Visa",
+                type: "CREDIT_CARD",
+                creditLimit: 1000000,
+                statementClosingDay: 22,
+                paymentDueDay: 5,
+            });
+            await ensureStatements(user.id);
+            const [open] = await listStatements(user.id);
+            const edited = {
+                ...open,
+                endDate: "2099-12-23",
+                edited: true,
+                updatedAt: "2099-01-01T00:00:00.000Z",
+            };
+            inCloud("credit_statements", edited, "2026-10-14T10:00:00.000000+00:00");
+
+            const result = await pullChanges();
+
+            expect(open.accountId).toBe(visa.id);
+            expect(await db.creditStatements.get(open.id)).toEqual(edited);
+            expect(result.discarded).toEqual([]);
+            expect(await db.discarded.count()).toBe(0);
+        });
+
+        it("still says so when the dates replaced were set by hand here", async () => {
+            await createAccount(user.id, {
+                ...sight,
+                name: "Visa",
+                type: "CREDIT_CARD",
+                creditLimit: 1000000,
+                statementClosingDay: 22,
+                paymentDueDay: null,
+            });
+            await ensureStatements(user.id);
+            const [open] = await listStatements(user.id);
+            await updateStatement(open.id, { ...open, endDate: "2099-12-21" });
+            inCloud(
+                "credit_statements",
+                {
+                    ...open,
+                    endDate: "2099-12-23",
+                    edited: true,
+                    updatedAt: "2099-01-01T00:00:00.000Z",
+                },
+                "2026-10-14T10:00:00.000000+00:00",
+            );
+
+            const result = await pullChanges();
+
+            expect(result.discarded).toEqual([`creditStatements:${open.id}`]);
+        });
     });
 
     describe("transactions", () => {

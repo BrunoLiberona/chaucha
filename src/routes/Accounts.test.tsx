@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import Accounts from "./Accounts";
 import { useAccounts } from "../stores/accounts";
+import { useSession } from "../stores/session";
+import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import type { TransactionWithItems } from "../repositories/transactions";
 import type { Account } from "../types";
@@ -15,6 +17,8 @@ import type { Account } from "../types";
 
 const initialAccounts = useAccounts.getState();
 const initialTransactions = useTransactions.getState();
+const initialStatements = useStatements.getState();
+const initialSession = useSession.getState();
 
 /**
  * An account with every entity field filled in, overridable per test.
@@ -63,6 +67,15 @@ let restore: Mock;
 let purge: Mock;
 
 beforeEach(() => {
+    useSession.setState(initialSession, true);
+    useStatements.setState(initialStatements, true);
+    useStatements.setState({
+        status: "ready",
+        statements: [],
+        payments: [],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+
     restore = vi.fn().mockResolvedValue(undefined);
     purge = vi.fn().mockResolvedValue(undefined);
 
@@ -181,6 +194,55 @@ describe("active accounts", () => {
         expect(row).toHaveTextContent(
             "Factura el día 25 · paga el día 5 · desde Corriente antigua (eliminada)",
         );
+    });
+
+    it("leads from a card to its statements, saying what it has to pay next", () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2026-10-10T15:00:00.000Z"));
+        useSession.setState({
+            status: "ready",
+            user: {
+                id: "user-1",
+                createdAt: "2026-09-27T12:00:00.000Z",
+                updatedAt: "2026-09-27T12:00:00.000Z",
+                deletedAt: null,
+                name: "Bruno",
+                baseCurrency: "CLP",
+                timezone: "America/Santiago",
+            },
+        });
+        const statement = {
+            id: "sep",
+            createdAt: "2026-08-26T00:00:00.000Z",
+            updatedAt: "2026-08-26T00:00:00.000Z",
+            deletedAt: null,
+            userId: "user-1",
+            accountId: "visa",
+            startDate: "2026-08-30",
+            endDate: "2026-09-29",
+            dueDate: "2026-10-05",
+            edited: false,
+        };
+        useStatements.setState({
+            statements: [
+                statement,
+                {
+                    ...statement,
+                    id: "oct",
+                    startDate: "2026-09-30",
+                    endDate: "2026-10-29",
+                    dueDate: "2026-11-05",
+                },
+            ],
+        });
+        useTransactions.setState({ transactions: [aTransaction("t1", "visa", -45000)] });
+
+        renderAccounts();
+
+        const line = within(activeList()).getByRole("link", { name: /Por pagar/ });
+        expect(line).toHaveTextContent("Por pagar $45.000, vence el 05/10/2026");
+        expect(line).toHaveAttribute("href", "/cuentas/visa/facturaciones");
+        vi.useRealTimers();
     });
 
     it("leaves deleted accounts out of the balances", () => {

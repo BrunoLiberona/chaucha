@@ -2,11 +2,11 @@
  * Data model types. The source of truth is MODEL.md.
  *
  * Entities are added as their RF is implemented; today `User` (RF1), `Account`
- * (RF2), `TransactionType` with its budgets (RF3), `Transaction` with its
- * items (RF4), `Transfer` (RF5), the recurring transactions with their
- * occurrences (RF7), the people of the user's circle with the splits of
- * those recurrences (RF8), the debts with them (RF9) and the savings (RF10)
- * exist. The enumerations are complete because they are the shared vocabulary
+ * (RF2) with the statements of its cards, `TransactionType` with its budgets
+ * (RF3), `Transaction` with its items (RF4), `Transfer` (RF5), the recurring
+ * transactions with their occurrences (RF7), the people of the user's circle
+ * with the splits of those recurrences (RF8), the debts with them (RF9) and
+ * the savings (RF10) exist. The enumerations are complete because they are the shared vocabulary
  * of the whole model.
  */
 
@@ -49,8 +49,6 @@ export type SavingAmountMode = "FIXED" | "REMAINING_BUDGET" | "REMAINING_INCOME"
 export type SplitMode = "FIXED" | "PERCENT";
 
 export type AccountType = "CHECKING" | "SIGHT" | "SAVINGS" | "CREDIT_CARD" | "CREDIT_LINE";
-
-export type StatementStatus = "OPEN" | "CLOSED" | "PAID";
 
 export type Recurrence = "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY";
 
@@ -102,6 +100,31 @@ export interface Account extends Entity {
     statementClosingDay: number | null;
     paymentDueDay: number | null;
     paymentAccountId: string | null;
+}
+
+/**
+ * RF2. One billing period of a credit card, from `startDate` to `endDate`,
+ * both included and as `YYYY-MM-DD`, paid by `dueDate`, null while the card
+ * has no payment day. The card's closing day only proposes the dates, and the
+ * user may move them, since banks shift the closing for weekends and holidays.
+ * Periods stay contiguous: moving one's end moves the next one's start.
+ *
+ * Statements are materialized from the closing day, with an id derived from
+ * the card and the month they close in, so two devices create the same row
+ * (decision 25). `edited` marks one whose dates the user changed by hand,
+ * which a later change of the closing day leaves alone.
+ *
+ * There is no stored status: whether it is open, billed or paid follows from
+ * today, its movements and the transfers that pay it (`statementFigures`).
+ * `userId` repeats the card's.
+ */
+export interface CreditStatement extends Entity {
+    userId: string;
+    accountId: string;
+    startDate: string;
+    endDate: string;
+    dueDate: string | null;
+    edited: boolean;
 }
 
 /**
@@ -162,8 +185,9 @@ export interface Budget extends Entity {
  *
  * The last three references are the origin, and at most one is set (see
  * `transactionOrigin`). `statementId` is not an origin: a card purchase that
- * came from a recurrence has both. `statementId` waits for RF2's statements,
- * and the saving origin of `scheduledOccurrenceId` for RF10.
+ * came from a recurrence has both. It is set only when the user moved the
+ * transaction to a statement by hand; null means the statement whose period
+ * holds its date (RF2).
  *
  * `accountRate` is how many units of the account's currency 1 unit of the
  * items' currency is worth, when they differ (RF11); null when they are the
@@ -220,7 +244,8 @@ export interface TransactionItem extends Entity {
  *
  * `scheduledOccurrenceId` is the occurrence of a saving it executed (RF10).
  * The legs keep the transfer as their only origin, so the transfer is what
- * knows which occurrence it was (decision 51).
+ * knows which occurrence it was (decision 51). `statementId`, likewise, is
+ * the card statement it pays (RF2), a statement of the destination.
  */
 export interface Transfer extends Entity {
     userId: string;
@@ -229,6 +254,7 @@ export interface Transfer extends Entity {
     timestamp: string;
     exchangeRate: number | null;
     scheduledOccurrenceId: string | null;
+    statementId: string | null;
 }
 
 /**
