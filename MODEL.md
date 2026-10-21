@@ -112,6 +112,8 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 90 | Perder una facturación que nadie editó no se avisa | Si la versión local solo se materializó de los días de la tarjeta, que otra versión le gane no descarta nada que el usuario haya hecho. Una con `edited` sí se avisa, como cualquier edición (decisión 74) |
 | 91 | Los atajos de RF6 para tarjetas parten de la facturación | La facturación lista sus movimientos y lleva a la lista de movimientos filtrada por ella (`?facturacion=`), que reemplaza el mes y el rango de días, porque una facturación no es exactamente sus días. Comparar con una cuenta muestra lo que entró a esa cuenta en los mismos días frente a lo facturado, para ver si lo que se fue apartando alcanza |
 | 92 | Una compra en cuotas reserva el cupo completo desde el primer día, sin contar dos veces en el presupuesto | Sigue siendo una recurrencia con una instancia por cuota, cada una contando en su mes, y `RecurringTransaction.isInstallment` la marca: solo un gasto que termina, en una tarjeta de crédito. El cupo disponible descuenta además todas las cuotas por cobrar, leídas del calendario completo y no solo de los 12 meses materializados: una pendiente por su monto, una pagada u omitida por nada, una todavía no materializada por el monto de la compra. Una pausada sigue reservando, porque el banco la sigue cobrando; una eliminada no. La tarjeta muestra la deuda total, saldo más cuotas por cobrar. Se descartó registrar la compra completa como una transacción repartida en el presupuesto, que cambiaba la fórmula de `gastado`, y dos registros paralelos, fáciles de desincronizar. Las cuotas que vencen en un período y nadie confirmó se listan en su facturación para confirmarlas, porque el banco las factura igual; pagar la facturación no las marca. Los períodos de la tarjeta llegan hasta el inicio de sus compras en cuotas. Un dispositivo con la versión anterior sube la recurrencia sin el campo, y Postgres conserva lo que tenía |
+| 93 | El resumen compara el ahorro del mes con lo que queda del ingreso, no con el disponible | El ahorro no sale del presupuesto de gastos sino de lo que sobra del ingreso (decisión 12): compararlo con el disponible daba más de 100 % sin que nada anduviera mal. Lo que queda del ingreso supone que se cobra lo adjudicado; lo que falta cobrar se muestra aparte, sin entrar en ninguna fórmula. Los modos `REMAINING_BUDGET` y `REMAINING_INCOME` no cambian |
+| 94 | Lo que las cuentas corrientes y vista cerraron debiendo el mes anterior se descuenta de lo que queda del ingreso | En la interfaz es el sobregiro del mes anterior, lo que la planilla del usuario llamaba saldo negativo del mes anterior: se paga con el ingreso del mes, así que baja lo que queda de él y lo que un ahorro `REMAINING_INCOME` puede tomar, pero no el disponible ni ninguna categoría, que siguen siendo el plan de gasto del mes. Se calcula de los saldos al cierre y no se guarda: lo que llega después, como una deuda cobrada, lo corrige desde el mes siguiente sin tocar los anteriores, y nada se cuenta dos veces porque no sigue a ninguna deuda. Solo cuentan las cuentas en la moneda base, que no necesitan tasa; las de crédito viven bajo cero y las de ahorro no se gastan. Lo que sobra en positivo no se arrastra |
 
 ---
 
@@ -839,18 +841,25 @@ ingresoEsperado(M)  = Σ ScheduledOccurrence.baseAmount
                               status = PENDING, y date cae en M
                     + Σ TransactionItem.baseAmount
                         de tipos kind = INCOME ya registrados en M
+
+sobregiro(M)        = Σ MAX(0, -saldo(C) al cierre de M - 1)
+                        donde C es CHECKING o SIGHT, en la moneda base,
+                              y no se eliminó antes de que M empezara
+
+quedaIngreso(M)     = ingresoEsperado(M) - gastadoMes(M) - comprometidoMes(M)
+                    - sobregiro(M)
 ```
 
 `ingresoEsperado` mezcla lo proyectado con lo ya recibido, de modo que la cifra no salte cuando llega el sueldo: la ocurrencia pasa de `PENDING` a `PAID` y el monto se mueve del primer término al segundo.
+
+`sobregiro` es lo que las cuentas corrientes y vista cerraron debiendo el mes anterior, que se paga con el ingreso de este (decisión 94). Se lee de los saldos, así que lo que llega después, una deuda cobrada entre otras cosas, lo baja desde el mes siguiente a su llegada sin reescribir ninguno anterior.
 
 ### Resolución del monto de un ahorro
 
 ```
 FIXED            → amount
 REMAINING_BUDGET → disponibleMes(M)      - ahorros ya resueltos antes en M
-REMAINING_INCOME → ingresoEsperado(M)
-                   - gastadoMes(M) - comprometidoMes(M)
-                   - ahorros ya resueltos antes en M
+REMAINING_INCOME → quedaIngreso(M)       - ahorros ya resueltos antes en M
 ```
 
 Nunca baja de cero, se acota por `maxAmount`, y `minAmount` se respeta aunque no sobre nada (decisión 53). `FIXED` resuelve en la moneda del ahorro; los dos modos calculados resuelven directamente en moneda base, por la restricción de `SavingSchedule`.

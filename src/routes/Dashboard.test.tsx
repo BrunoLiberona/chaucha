@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import Dashboard from "./Dashboard";
 import type { TransactionWithItems } from "../repositories/transactions";
+import { useAccounts } from "../stores/accounts";
 import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
@@ -11,6 +12,7 @@ import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type {
+    Account,
     BudgetRule,
     Debt,
     RecurringTransaction,
@@ -25,6 +27,7 @@ import type {
  * RF7 fills what is committed and the income still expected.
  */
 
+const initialAccounts = useAccounts.getState();
 const initialTransactions = useTransactions.getState();
 const initialTypes = useTransactionTypes.getState();
 const initialSession = useSession.getState();
@@ -183,6 +186,12 @@ beforeEach(() => {
         monthBudgets: [],
         load: vi.fn().mockResolvedValue(undefined),
     });
+    useAccounts.setState(initialAccounts, true);
+    useAccounts.setState({
+        status: "ready",
+        accounts: [],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
     useTransactions.setState(initialTransactions, true);
     useTransactions.setState({
         status: "ready",
@@ -252,6 +261,52 @@ describe("the monthly summary", () => {
         expect(figure("Disponible")).toBe("$40.000");
         expect(figure("Ingreso esperado")).toBe("$900.000");
         expect(figure("Queda del ingreso")).toBe("$690.000");
+    });
+
+    it("spells out how what is available and what is left of the income come out", () => {
+        renderAt();
+
+        const summary = screen.getByRole("region", { name: "Presupuesto del mes" });
+        expect(summary).toHaveTextContent("Presupuestado − gastado − comprometido");
+        expect(summary).toHaveTextContent("Ingreso esperado − gastado − comprometido");
+    });
+
+    it("explains what each figure is on asking, and hides it again", async () => {
+        const events = userEvent.setup();
+        renderAt();
+
+        await events.click(screen.getByRole("button", { name: "Qué es Comprometido" }));
+        expect(screen.getByRole("tooltip")).toHaveTextContent(/Lo que debes y vence este mes/);
+
+        await events.keyboard("{Escape}");
+        expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    });
+
+    it("takes what the accounts closed last month owing off what the income leaves", () => {
+        const rut: Account = {
+            ...stamps,
+            id: "rut",
+            userId: "user-1",
+            name: "Cuenta RUT",
+            institution: "BancoEstado",
+            type: "SIGHT",
+            currency: "CLP",
+            initialBalance: 0,
+            creditLimit: null,
+            statementClosingDay: null,
+            paymentDueDay: null,
+            paymentAccountId: null,
+        };
+        // September's 80.000 left the account that far below zero.
+        useAccounts.setState({ accounts: [rut] });
+        renderAt();
+
+        expect(figure("Sobregiro del mes anterior")).toBe("$80.000");
+        expect(figure("Disponible")).toBe("$40.000");
+        expect(figure("Queda del ingreso")).toBe("$610.000");
+        expect(
+            screen.getByText("Ingreso esperado − gastado − comprometido − sobregiro"),
+        ).toBeInTheDocument();
     });
 
     it("lists each category with its subcategories, marking the ones over budget", () => {
@@ -357,9 +412,9 @@ describe("what is still to come", () => {
         useTransactionTypes.setState({ rules: [aRule("super", 200000), aRule("salud", 100000)] });
         renderAt();
 
-        expect(screen.getByRole("link", { name: /Salud/ })).toHaveTextContent(
-            "Excedida por $10.000",
-        );
+        const salud = screen.getByRole("link", { name: /Salud/ });
+        expect(salud).toHaveTextContent("$30.000 + $80.000 de $100.000");
+        expect(salud).toHaveTextContent("Excedida por $10.000");
     });
 });
 
@@ -419,11 +474,102 @@ describe("the month with debts", () => {
         renderAt();
 
         expect(figure("Gastado")).toBe("$200.000");
-        expect(screen.getByText("Sin $10.000 adjudicado a otros")).toBeInTheDocument();
+        expect(screen.getByText("Además pagaste $10.000 por otros")).toBeInTheDocument();
         expect(screen.getByRole("link", { name: "$10.000 adjudicado a otros" })).toHaveAttribute(
             "href",
             "/deudas?tipo=a-favor&estado=todas&origen=2026-10&categoria=salud",
         );
+    });
+
+    it("shows apart what is left to collect of the adjudicated, which payments bring down", () => {
+        useDebts.setState({
+            debts: [
+                aDebt("farmacia-ana", {
+                    direction: "RECEIVABLE",
+                    originId: "farmacia-0",
+                    amount: 10000,
+                    baseAmount: 10000,
+                    paidAmount: 4000,
+                    paidBaseAmount: 4000,
+                    status: "PARTIALLY_PAID",
+                }),
+            ],
+        });
+        renderAt();
+
+        expect(
+            screen.getByRole("link", { name: "$10.000 adjudicado a otros" }),
+        ).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "$6.000 por cobrar" })).toHaveAttribute(
+            "href",
+            "/deudas?tipo=a-favor&origen=2026-10&categoria=salud",
+        );
+    });
+
+    it("stops showing anything to collect once the adjudicated is collected", () => {
+        useDebts.setState({
+            debts: [
+                aDebt("farmacia-ana", {
+                    direction: "RECEIVABLE",
+                    originId: "farmacia-0",
+                    amount: 10000,
+                    baseAmount: 10000,
+                    paidAmount: 10000,
+                    paidBaseAmount: 10000,
+                    status: "PAID",
+                }),
+            ],
+        });
+        renderAt();
+
+        expect(
+            screen.getByRole("link", { name: "$10.000 adjudicado a otros" }),
+        ).toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: /por cobrar/ })).not.toBeInTheDocument();
+    });
+
+    it("adds up what people still owe, from any month, apart from the budget", () => {
+        useDebts.setState({
+            debts: [
+                aDebt("farmacia-ana", {
+                    direction: "RECEIVABLE",
+                    originId: "farmacia-0",
+                    amount: 10000,
+                    baseAmount: 10000,
+                    paidAmount: 4000,
+                    paidBaseAmount: 4000,
+                    status: "PARTIALLY_PAID",
+                }),
+                aDebt("prestamo-junio", {
+                    direction: "RECEIVABLE",
+                    amount: 50000,
+                    baseAmount: 50000,
+                    dueDate: "2026-06-30",
+                }),
+                aDebt("cobrada", {
+                    direction: "RECEIVABLE",
+                    paidAmount: 25000,
+                    paidBaseAmount: 25000,
+                    status: "PAID",
+                }),
+                aDebt("por-aprobar", { direction: "RECEIVABLE", approvalStatus: "PENDING" }),
+                aDebt("le-debo"),
+            ],
+        });
+        renderAt();
+
+        expect(figure("Por cobrar")).toBe("$56.000");
+        expect(figure("Gastado")).toBe("$200.000");
+        expect(screen.getByRole("link", { name: "Ver lo que te deben" })).toHaveAttribute(
+            "href",
+            "/deudas?tipo=a-favor",
+        );
+    });
+
+    it("leaves out what is owed when nobody owes anything", () => {
+        renderAt();
+
+        expect(screen.queryByText("Por cobrar")).not.toBeInTheDocument();
     });
 });
 
@@ -451,7 +597,7 @@ describe("the month's savings", () => {
         };
     }
 
-    it("shows what is set aside apart, against what is available, without touching it", () => {
+    it("shows what is set aside apart, against what the income leaves, without touching it", () => {
         useSavings.setState({
             savings: [
                 {
@@ -487,8 +633,9 @@ describe("the month's savings", () => {
             "$20.000",
         );
         expect(savings).toHaveTextContent("$10.000 ahorrado, $10.000 por ahorrar");
-        expect(within(savings).getByText("Del disponible").nextElementSibling).toHaveTextContent(
-            "50 %",
+        // 20.000 of the 690.000 the income leaves.
+        expect(within(savings).getByText("Del ingreso").nextElementSibling).toHaveTextContent(
+            "3 %",
         );
         expect(figure("Disponible")).toBe("$40.000");
     });

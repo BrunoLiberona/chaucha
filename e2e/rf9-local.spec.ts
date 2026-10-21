@@ -131,7 +131,7 @@ test("commits what is owed, pays it in parts, and keeps what was adjudicated out
     await expect(page).toHaveURL(/\/movimientos\?mes=2026-10$/);
     await page.goto("/dashboard");
     await expect(summary(page)).toContainText(/Gastado\s*\$25\.000/);
-    await expect(summary(page)).toContainText("Sin $10.000 adjudicado a otros");
+    await expect(summary(page)).toContainText("Además pagaste $10.000 por otros");
 
     // Ana pays her part back: the account gets it, the budget does not change.
     await page.getByRole("link", { name: "$10.000 adjudicado a otros" }).click();

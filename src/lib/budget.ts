@@ -1,9 +1,12 @@
+import { shortfallBefore } from "./accounts";
 import { occurrenceShares } from "./recurrence";
 import { plannedBudget } from "./transactionTypes";
 import { timestampToDay } from "./transactions";
 import type {
+    Account,
     Budget,
     BudgetRule,
+    Currency,
     Debt,
     RecurringSplit,
     RecurringTransaction,
@@ -26,6 +29,8 @@ export interface CategoryFigures {
     spent: number;
     /** What the month's movements gave other people, taken out of `spent` (RF9). */
     adjudicated: number;
+    /** The part of `adjudicated` not collected yet from debts still open; `spent` ignores it. */
+    collectable: number;
     /** Pending occurrences of recurrences (RF7) and payable debts due in the month (RF9). */
     committed: number;
     /** The part of `committed` that is payable debts. */
@@ -49,7 +54,9 @@ export interface MonthFigures {
     pendingIncome: number;
     /** What was received plus what is still expected, which does not jump when it arrives. */
     expectedIncome: number;
-    /** What the expected income leaves after what was spent and committed. */
+    /** What the checking and sight accounts closed the month before owing (decision 94). */
+    shortfall: number;
+    /** What the expected income leaves after what was spent and committed, and the shortfall. */
     incomeLeft: number;
     /** Root categories with a budget or movement that month. */
     categories: CategoryFigures[];
@@ -79,8 +86,13 @@ export interface MonthFigures {
  * from an item takes its amount out of what that item spent, in the item's
  * month: cancelled or deleted, only what was collected stays out (decision
  * 50). That is why collecting a receivable debt counts in no budget, though
- * it does move the account's balance. `debts` holds deleted ones too, to
- * recognize their payments.
+ * it does move the account's balance; what is still to collect shows apart,
+ * as `collectable`. `debts` holds deleted ones too, to recognize their
+ * payments.
+ *
+ * What the checking and sight accounts closed the previous month owing is paid
+ * with this month's income, so it comes off what the income leaves, and so
+ * off what a saving can take from it, but off no category (decision 94).
  */
 export function monthFigures(
     yearMonth: YearMonth,
@@ -94,7 +106,9 @@ export function monthFigures(
         splits: RecurringSplit[];
     },
     debts: Debt[],
+    accounts: Account[],
     timezone: string,
+    baseCurrency: Currency,
 ): MonthFigures {
     const kindOf = new Map(types.map((type) => [type.id, type.kind]));
     const debtById = new Map(debts.map((debt) => [debt.id, debt]));
@@ -109,6 +123,7 @@ export function monthFigures(
     // their items gave other people.
     const spentOf = new Map<string, number>();
     const adjudicatedOf = new Map<string, number>();
+    const collectableOf = new Map<string, number>();
     let income = 0;
     for (const transaction of transactions) {
         if (transaction.deletedAt || transaction.transferId !== null) continue;
@@ -138,6 +153,18 @@ export function monthFigures(
                         : debt.baseAmount;
                 spentOf.set(debt.typeId, (spentOf.get(debt.typeId) ?? 0) - share);
                 adjudicatedOf.set(debt.typeId, (adjudicatedOf.get(debt.typeId) ?? 0) + share);
+
+                // What of it is still owed, only shown: collecting it moves no budget.
+                if (
+                    !debt.deletedAt &&
+                    (debt.status === "OPEN" || debt.status === "PARTIALLY_PAID")
+                ) {
+                    collectableOf.set(
+                        debt.typeId,
+                        (collectableOf.get(debt.typeId) ?? 0) +
+                            Math.max(0, debt.baseAmount - debt.paidBaseAmount),
+                    );
+                }
             }
         }
     }
@@ -196,6 +223,7 @@ export function monthFigures(
             planned: number | null;
             spent: number;
             adjudicated: number;
+            collectable: number;
             committed: number;
             committedDebts: number;
         }
@@ -214,6 +242,7 @@ export function monthFigures(
             planned,
             spent: spentOf.get(type.id) ?? 0,
             adjudicated: adjudicatedOf.get(type.id) ?? 0,
+            collectable: collectableOf.get(type.id) ?? 0,
             committed: (committedOf.get(type.id) ?? 0) + committedDebts,
             committedDebts,
         });
@@ -232,6 +261,7 @@ export function monthFigures(
             planned: null,
             spent: 0,
             adjudicated: 0,
+            collectable: 0,
             committed: 0,
             committedDebts: 0,
         };
@@ -254,6 +284,10 @@ export function monthFigures(
             (sum, child) => sum + child.adjudicated,
             mine.adjudicated,
         );
+        const collectable = children.reduce(
+            (sum, child) => sum + child.collectable,
+            mine.collectable,
+        );
         const committed = children.reduce((sum, child) => sum + child.committed, mine.committed);
         const committedDebts = children.reduce(
             (sum, child) => sum + child.committedDebts,
@@ -264,6 +298,7 @@ export function monthFigures(
             planned,
             spent,
             adjudicated,
+            collectable,
             committed,
             committedDebts,
             available: (planned ?? 0) - spent - committed,
@@ -290,6 +325,7 @@ export function monthFigures(
         committed += figures.committed;
     }
     const expectedIncome = income + pendingIncome;
+    const shortfall = shortfallBefore(yearMonth, accounts, transactions, timezone, baseCurrency);
     return {
         planned,
         spent,
@@ -299,7 +335,8 @@ export function monthFigures(
         income,
         pendingIncome,
         expectedIncome,
-        incomeLeft: expectedIncome - spent - committed,
+        shortfall,
+        incomeLeft: expectedIncome - spent - committed - shortfall,
         categories,
     };
 }

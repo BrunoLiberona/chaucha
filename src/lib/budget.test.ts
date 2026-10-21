@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { monthFigures, type CategoryFigures } from "./budget";
 import type {
+    Account,
     BudgetRule,
     Debt,
     RecurringSplit,
@@ -176,7 +177,9 @@ function figures(yearMonth: string): ReturnType<typeof monthFigures> {
         transactions,
         { recurring: [], occurrences: [], splits: [] },
         [],
+        [],
         "America/Santiago",
+        "CLP",
     );
 }
 
@@ -309,7 +312,9 @@ describe("monthFigures with recurrences", () => {
             transactions,
             { recurring, occurrences, splits: [] },
             [],
+            [],
             "America/Santiago",
+            "CLP",
         );
     }
 
@@ -385,7 +390,9 @@ describe("monthFigures with shared recurrences", () => {
                 splits,
             },
             [],
+            [],
             "America/Santiago",
+            "CLP",
         );
     }
 
@@ -429,6 +436,55 @@ describe("monthFigures with shared recurrences", () => {
         expect(withSplits([aSplit("sueldo-mensual", "ana", "PERCENT", 50)]).pendingIncome).toBe(
             1500000,
         );
+    });
+});
+
+describe("monthFigures with accounts that closed the month before short", () => {
+    it("comes off what the income leaves, and not off the budget", () => {
+        const falabella: Account = {
+            ...stamps,
+            id: "falabella",
+            userId: "user-1",
+            name: "Falabella",
+            institution: "Banco Falabella",
+            type: "CHECKING",
+            currency: "CLP",
+            initialBalance: -50000,
+            creditLimit: null,
+            statementClosingDay: null,
+            paymentDueDay: null,
+            paymentAccountId: null,
+        };
+        const scheduled = { recurring: [], occurrences: [], splits: [] };
+        const clean = monthFigures(
+            "2026-10",
+            types,
+            rules,
+            [],
+            transactions,
+            scheduled,
+            [],
+            [],
+            "America/Santiago",
+            "CLP",
+        );
+        const short = monthFigures(
+            "2026-10",
+            types,
+            rules,
+            [],
+            transactions,
+            scheduled,
+            [],
+            [falabella],
+            "America/Santiago",
+            "CLP",
+        );
+
+        expect(short.shortfall).toBe(50000);
+        expect(short.incomeLeft).toBe(clean.incomeLeft - 50000);
+        expect(short.available).toBe(clean.available);
+        expect(short.categories).toEqual(clean.categories);
     });
 });
 
@@ -484,7 +540,9 @@ describe("monthFigures with debts", () => {
             [...transactions, ...extra],
             { recurring: [], occurrences: [], splits: [] },
             debts,
+            [],
             "America/Santiago",
+            "CLP",
         );
     }
 
@@ -603,6 +661,26 @@ describe("monthFigures with debts", () => {
         );
     });
 
+    it("tells apart what is still to collect of the adjudicated, down to nothing once settled", () => {
+        const base = { direction: "RECEIVABLE" as const, originId: "farmacia-0", amount: 15000 };
+        const salud = (debt: Debt): CategoryFigures =>
+            category(withDebts([debt]).categories, "salud");
+
+        expect(salud(aDebt("abierta", base))).toMatchObject({
+            adjudicated: 15000,
+            collectable: 15000,
+        });
+        expect(
+            salud(aDebt("parcial", { ...base, paidAmount: 6000, status: "PARTIALLY_PAID" })),
+        ).toMatchObject({ adjudicated: 15000, collectable: 9000 });
+        expect(
+            salud(aDebt("cobrada", { ...base, paidAmount: 15000, status: "PAID" })),
+        ).toMatchObject({ adjudicated: 15000, collectable: 0 });
+        expect(
+            salud(aDebt("anulada", { ...base, paidAmount: 6000, status: "CANCELLED" })),
+        ).toMatchObject({ adjudicated: 6000, collectable: 0 });
+    });
+
     it("gives back to the category only what was not collected of a cancelled or deleted debt", () => {
         const base = {
             direction: "RECEIVABLE" as const,
@@ -652,6 +730,7 @@ describe("monthFigures with debts", () => {
         expect(category(month.categories, "mercaderia")).toMatchObject({
             spent: 110000 - 20000 + 60000,
             adjudicated: 20000,
+            collectable: 20000,
             committedDebts: 7000,
         });
     });

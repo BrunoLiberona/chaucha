@@ -1,5 +1,5 @@
 import type { JSX } from "react";
-import { useEffect } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { MonthPicker } from "../components/monthPicker";
 import { monthFigures, type CategoryFigures } from "../lib/budget";
@@ -7,7 +7,8 @@ import { formatMoney } from "../lib/money";
 import { addDays, addMonths } from "../lib/recurrence";
 import { savingsOfMonth } from "../lib/savings";
 import { syncHeadline } from "../lib/syncStatus";
-import { currentYearMonth } from "../lib/transactionTypes";
+import { currentYearMonth, formatYearMonth } from "../lib/transactionTypes";
+import { useAccounts } from "../stores/accounts";
 import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
@@ -23,12 +24,17 @@ import type { YearMonth } from "../types";
  * figures, the ones over budget marked. A category opens its movements of
  * that month, what it has committed opens its pending occurrences (RF7) and
  * debts (RF9), and what it adjudicated to other people the debts born from
- * it. The month's savings show apart, against what is available, since they
- * belong to no category (RF10, decision 12).
+ * it. What people still owe shows apart, from any month, since collecting it
+ * moves no budget. The month's savings show apart too, against what the
+ * income leaves, since they belong to no category (RF10, decisions 12 and 93).
+ * Each figure says what it is on asking.
  */
 export default function Dashboard(): JSX.Element | null {
     const user = useSession((s) => s.user);
     const sync = useSync();
+    const accountsStatus = useAccounts((s) => s.status);
+    const accounts = useAccounts((s) => s.accounts);
+    const loadAccounts = useAccounts((s) => s.load);
     const transactionsStatus = useTransactions((s) => s.status);
     const transactions = useTransactions((s) => s.transactions);
     const loadTransactions = useTransactions((s) => s.load);
@@ -52,16 +58,18 @@ export default function Dashboard(): JSX.Element | null {
     const [searchParams, setSearchParams] = useSearchParams();
 
     useEffect(() => {
+        void loadAccounts();
         void loadTransactions();
         void loadTypes();
         void loadRecurring();
         void loadDebts();
         void loadSavings();
-    }, [loadTransactions, loadTypes, loadRecurring, loadDebts, loadSavings]);
+    }, [loadAccounts, loadTransactions, loadTypes, loadRecurring, loadDebts, loadSavings]);
 
     if (!user) return null;
 
     const ready = [
+        accountsStatus,
         transactionsStatus,
         typesStatus,
         recurringStatus,
@@ -81,11 +89,25 @@ export default function Dashboard(): JSX.Element | null {
         transactions,
         { recurring, occurrences, splits },
         debts,
+        accounts,
         user.timezone,
+        user.baseCurrency,
     );
     const saved = savingsOfMonth(figures, month, savings, savingOccurrences);
+    // What people owe the user today, whatever month it was born in.
+    const receivable = debts
+        .filter(
+            (debt) =>
+                !debt.deletedAt &&
+                debt.direction === "RECEIVABLE" &&
+                (debt.status === "OPEN" || debt.status === "PARTIALLY_PAID") &&
+                debt.approvalStatus !== "PENDING" &&
+                debt.approvalStatus !== "REJECTED",
+        )
+        .reduce((sum, debt) => sum + Math.max(0, debt.baseAmount - debt.paidBaseAmount), 0);
     // The month's pending occurrences, by their due dates.
     const pendingOfMonth = `/recurrentes?desde=${month}-01&hasta=${addDays(addMonths(`${month}-01`, 1), -1)}`;
+    const previousMonth = formatYearMonth(addMonths(`${month}-01`, -1).slice(0, 7));
     // A shortfall reads "-$27.000": the Chilean format would put the minus
     // after the currency sign.
     const money = (amount: number): string =>
@@ -155,29 +177,38 @@ export default function Dashboard(): JSX.Element | null {
                                 Presupuesto del mes
                             </h2>
                             <dl className="grid grid-cols-2 gap-4">
-                                <Figure label="Presupuestado" value={money(figures.planned)} />
+                                <Figure
+                                    label="Presupuestado"
+                                    value={money(figures.planned)}
+                                    info="La suma de los presupuestos de tus categorías este mes."
+                                />
                                 <Figure
                                     label="Gastado"
                                     value={money(figures.spent)}
                                     hint={
                                         figures.adjudicated > 0
-                                            ? `Sin ${money(figures.adjudicated)} adjudicado a otros`
+                                            ? `Además pagaste ${money(figures.adjudicated)} por otros`
                                             : undefined
                                     }
+                                    info="Lo que gastaste para ti este mes. Lo que pagaste por otras personas no cuenta: queda en las deudas que te deben."
                                 />
                                 <Figure
                                     label="Comprometido"
                                     value={money(figures.committed)}
                                     hint="Deudas y recurrencias pendientes"
+                                    info="Lo que debes y vence este mes, más las recurrencias de gasto que faltan. Pesa en el presupuesto desde ya."
                                 />
                                 <Figure
                                     label="Disponible"
                                     value={money(figures.available)}
+                                    hint="Presupuestado − gastado − comprometido"
+                                    info="Lo que te queda del presupuesto para gastar este mes."
                                     alert={figures.available < 0}
                                 />
                             </dl>
                             <Progress
-                                used={figures.spent + figures.committed}
+                                spent={figures.spent}
+                                committed={figures.committed}
                                 planned={figures.planned}
                             />
                             <dl className="grid grid-cols-2 gap-4 border-t border-slate-100 pt-4">
@@ -189,22 +220,54 @@ export default function Dashboard(): JSX.Element | null {
                                             ? `${money(figures.income)} recibido, ${money(figures.pendingIncome)} por recibir`
                                             : undefined
                                     }
+                                    info="Lo que ya recibiste este mes más lo que esperan tus recurrencias de ingreso pendientes."
                                 />
+                                {figures.shortfall > 0 && (
+                                    <Figure
+                                        label="Sobregiro del mes anterior"
+                                        value={money(figures.shortfall)}
+                                        hint={`Cuentas corrientes y vista al cierre de ${previousMonth}`}
+                                        info="Lo que tus cuentas corrientes y vista terminaron sobregiradas el mes anterior. Lo pagas con el ingreso de este mes, así que se descuenta de lo que queda, sin tocar ninguna categoría."
+                                    />
+                                )}
                                 <Figure
                                     label="Queda del ingreso"
                                     value={money(figures.incomeLeft)}
-                                    hint="Tras lo gastado y comprometido"
+                                    hint={
+                                        figures.shortfall > 0
+                                            ? "Ingreso esperado − gastado − comprometido − sobregiro"
+                                            : "Ingreso esperado − gastado − comprometido"
+                                    }
+                                    info="Lo que te sobra del ingreso del mes, contando con que te devuelvan lo que pagaste por otros."
                                     alert={figures.incomeLeft < 0}
                                 />
+                                {receivable > 0 && (
+                                    <Figure
+                                        label="Por cobrar"
+                                        value={money(receivable)}
+                                        hint="De este mes y los anteriores"
+                                        info="Lo que te deben hoy, de cualquier mes. Cobrarlo no cambia el presupuesto: entra al saldo de tus cuentas."
+                                    />
+                                )}
                             </dl>
-                            {(figures.committed > 0 || figures.pendingIncome > 0) && (
-                                <Link
-                                    to={pendingOfMonth}
-                                    className="inline-block text-sm font-medium text-slate-600 underline underline-offset-2 hover:text-slate-900"
-                                >
-                                    Ver lo pendiente del mes
-                                </Link>
-                            )}
+                            <div className="flex flex-wrap gap-x-4 gap-y-1">
+                                {(figures.committed > 0 || figures.pendingIncome > 0) && (
+                                    <Link
+                                        to={pendingOfMonth}
+                                        className="inline-block text-sm font-medium text-slate-600 underline underline-offset-2 hover:text-slate-900"
+                                    >
+                                        Ver lo pendiente del mes
+                                    </Link>
+                                )}
+                                {receivable > 0 && (
+                                    <Link
+                                        to="/deudas?tipo=a-favor"
+                                        className="inline-block text-sm font-medium text-slate-600 underline underline-offset-2 hover:text-slate-900"
+                                    >
+                                        Ver lo que te deben
+                                    </Link>
+                                )}
+                            </div>
                         </section>
 
                         {saved.total > 0 && (
@@ -224,15 +287,17 @@ export default function Dashboard(): JSX.Element | null {
                                                 ? `${money(saved.executed)} ahorrado, ${money(saved.pending)} por ahorrar`
                                                 : undefined
                                         }
+                                        info="Lo que tus ahorros apartan este mes, ya ahorrado o por ahorrar. No pesa en ninguna categoría."
                                     />
                                     <Figure
-                                        label="Del disponible"
+                                        label="Del ingreso"
                                         value={
-                                            figures.available > 0
-                                                ? `${String(Math.round((saved.total / figures.available) * 100))} %`
+                                            figures.incomeLeft > 0
+                                                ? `${String(Math.round((saved.total / figures.incomeLeft) * 100))} %`
                                                 : "—"
                                         }
-                                        hint="Lo que el ahorro toma de lo que queda del presupuesto"
+                                        hint="Lo que el ahorro toma de lo que queda del ingreso"
+                                        info="El ahorro sale de lo que te sobra del ingreso, no del presupuesto de gastos. Sobre 100 % estás ahorrando más de lo que te sobra."
                                     />
                                 </dl>
                                 <Link
@@ -287,22 +352,75 @@ export default function Dashboard(): JSX.Element | null {
 }
 
 /**
- * One figure of the month with its label, red when it went negative.
+ * One figure of the month with its label, red when it went negative. What it
+ * is opens beside the label on hovering, focusing or tapping it, since a
+ * phone has no hover.
  */
 function Figure({
     label,
     value,
     hint,
+    info,
     alert = false,
 }: {
     label: string;
     value: string;
     hint?: string;
+    info: string;
     alert?: boolean;
 }): JSX.Element {
+    const [open, setOpen] = useState(false);
+    const tooltipId = useId();
+
     return (
         <div>
-            <dt className="text-sm text-slate-500">{label}</dt>
+            <dt className="relative flex items-center gap-1 text-sm text-slate-500">
+                {label}
+                <button
+                    type="button"
+                    aria-label={`Qué es ${label}`}
+                    aria-expanded={open}
+                    aria-describedby={open ? tooltipId : undefined}
+                    className="rounded-full text-slate-400 hover:text-slate-600 focus-visible:text-slate-600"
+                    onClick={() => {
+                        setOpen(true);
+                    }}
+                    onMouseEnter={() => {
+                        setOpen(true);
+                    }}
+                    onMouseLeave={() => {
+                        setOpen(false);
+                    }}
+                    onBlur={() => {
+                        setOpen(false);
+                    }}
+                    onKeyDown={(event) => {
+                        if (event.key === "Escape") setOpen(false);
+                    }}
+                >
+                    <svg
+                        viewBox="0 0 20 20"
+                        fill="currentColor"
+                        className="size-4"
+                        aria-hidden="true"
+                    >
+                        <path
+                            fillRule="evenodd"
+                            d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.25v2.25a.75.75 0 0 0 1.5 0V10a1 1 0 0 0-1-1H9Z"
+                            clipRule="evenodd"
+                        />
+                    </svg>
+                </button>
+                {open && (
+                    <span
+                        id={tooltipId}
+                        role="tooltip"
+                        className="absolute top-full left-0 z-10 mt-1 w-64 rounded-lg bg-slate-900 px-3 py-2 text-xs text-white shadow-lg"
+                    >
+                        {info}
+                    </span>
+                )}
+            </dt>
             <dd
                 className={`text-lg font-semibold tabular-nums ${
                     alert ? "text-red-700" : "text-slate-900"
@@ -316,18 +434,34 @@ function Figure({
 }
 
 /**
- * How much of a budget is used, full and red once it is exceeded. A missing
- * budget with spending is exceeded too (decision 38).
+ * How much of a budget is used, what was spent solid and what is committed
+ * lighter after it. Once exceeded it fills up red, both parts in proportion to
+ * each other; a missing budget with spending is exceeded too (decision 38).
  */
-function Progress({ used, planned }: { used: number; planned: number }): JSX.Element {
+function Progress({
+    spent,
+    committed,
+    planned,
+}: {
+    spent: number;
+    committed: number;
+    planned: number;
+}): JSX.Element {
+    const used = Math.max(spent, 0) + Math.max(committed, 0);
     const over = used > planned;
-    const share = planned > 0 ? Math.min(Math.max(used / planned, 0), 1) : used > 0 ? 1 : 0;
+    const scale = Math.max(planned, used);
+    const percent = (amount: number): string =>
+        `${String(scale > 0 ? (Math.max(amount, 0) / scale) * 100 : 0)}%`;
 
     return (
-        <div className="h-2 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+        <div className="flex h-2 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
             <div
-                className={`h-full rounded-full ${over ? "bg-red-500" : "bg-emerald-500"}`}
-                style={{ width: `${String(Math.round(share * 100))}%` }}
+                className={`h-full ${over ? "bg-red-500" : "bg-emerald-500"}`}
+                style={{ width: percent(spent) }}
+            />
+            <div
+                className={`h-full ${over ? "bg-red-300" : "bg-emerald-300"}`}
+                style={{ width: percent(committed) }}
             />
         </div>
     );
@@ -336,9 +470,10 @@ function Progress({ used, planned }: { used: number; planned: number }): JSX.Ele
 /**
  * A category of the month, linking to its movements, to its pending
  * occurrences and payable debts when it has something committed, and to the
- * debts born from it when it adjudicated part of its spending. A parent lists its
- * subcategories under it with their own figures, what they committed added
- * after what they spent.
+ * debts born from it when it adjudicated part of its spending, with what is
+ * still to collect of them apart. What it committed shows added after what
+ * it spent, since both weigh on its budget, and so do its subcategories'
+ * listed under it.
  */
 function CategoryRow({
     category,
@@ -351,7 +486,8 @@ function CategoryRow({
     pendingOfMonth: string;
     money: (amount: number) => string;
 }): JSX.Element {
-    const { type, planned, spent, adjudicated, committed, committedDebts, over } = category;
+    const { type, planned, spent, adjudicated, collectable, committed, committedDebts, over } =
+        category;
     const excess = spent + committed - (planned ?? 0);
     const committedOccurrences = committed - committedDebts;
 
@@ -371,10 +507,13 @@ function CategoryRow({
                     </p>
                     <p className="shrink-0 text-sm text-slate-600 tabular-nums">
                         {money(spent)}
+                        {committed > 0 && (
+                            <span className="text-slate-400"> + {money(committed)}</span>
+                        )}
                         {planned === null ? " · sin presupuesto" : ` de ${money(planned)}`}
                     </p>
                 </div>
-                <Progress used={spent + committed} planned={planned ?? 0} />
+                <Progress spent={spent} committed={committed} planned={planned ?? 0} />
                 {over && (
                     <p className="text-sm font-medium text-red-700">Excedida por {money(excess)}</p>
                 )}
@@ -403,6 +542,14 @@ function CategoryRow({
                             className="underline underline-offset-2 hover:text-slate-900"
                         >
                             {money(adjudicated)} adjudicado a otros
+                        </Link>
+                    )}
+                    {collectable > 0 && (
+                        <Link
+                            to={`/deudas?tipo=a-favor&origen=${month}&categoria=${type.id}`}
+                            className="underline underline-offset-2 hover:text-slate-900"
+                        >
+                            {money(collectable)} por cobrar
                         </Link>
                     )}
                 </div>

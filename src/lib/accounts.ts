@@ -1,13 +1,15 @@
 import { calendar } from "./recurrence";
-import { transactionTotal } from "./transactions";
+import { timestampToDay, transactionTotal } from "./transactions";
 import type {
     Account,
     AccountType,
+    Currency,
     RecurringTransaction,
     SavingSchedule,
     ScheduledOccurrence,
     Transaction,
     TransactionItem,
+    YearMonth,
 } from "../types";
 
 /** How each account type is named in the interface. */
@@ -46,6 +48,38 @@ export function currentBalance(
                 balance + transactionTotal(transaction.items) * (transaction.accountRate ?? 1),
             account.initialBalance,
         );
+}
+
+/**
+ * What the checking and sight accounts in the base currency closed the month
+ * before `yearMonth` owing, as a positive amount: the sum of the balances below
+ * zero when it ended in `timezone` (decision 94). It is read from the balances
+ * and stores nothing, so money that arrives later, a collected debt among it,
+ * lowers it from the month after it arrives.
+ *
+ * Credit accounts live below zero and savings ones are not spent from; an
+ * account in another currency would need a rate for it, and one deleted before
+ * the month began is no longer the user's.
+ */
+export function shortfallBefore(
+    yearMonth: YearMonth,
+    accounts: Account[],
+    transactions: (Transaction & { items: TransactionItem[] })[],
+    timezone: string,
+    baseCurrency: Currency,
+): number {
+    const start = `${yearMonth}-01`;
+    const before = transactions.filter(
+        (transaction) => timestampToDay(transaction.timestamp, timezone) < start,
+    );
+    return accounts
+        .filter(
+            (account) =>
+                (account.type === "CHECKING" || account.type === "SIGHT") &&
+                account.currency === baseCurrency &&
+                !(account.deletedAt && timestampToDay(account.deletedAt, timezone) < start),
+        )
+        .reduce((sum, account) => sum + Math.max(0, -currentBalance(account, before)), 0);
 }
 
 /**
