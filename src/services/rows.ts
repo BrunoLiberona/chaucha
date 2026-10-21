@@ -6,6 +6,7 @@ import type { SyncedTable } from "../lib/outbox";
 export const REMOTE_TABLES: Record<SyncedTable, string> = {
     users: "users",
     accounts: "accounts",
+    creditStatements: "credit_statements",
     transactionTypes: "transaction_types",
     budgetRules: "budget_rules",
     budgets: "budgets",

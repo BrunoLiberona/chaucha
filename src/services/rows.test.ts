@@ -6,6 +6,7 @@ import type {
     Budget,
     BudgetRule,
     Contact,
+    CreditStatement,
     Debt,
     RecurringSplit,
     RecurringTransaction,
@@ -30,6 +31,7 @@ import type {
 interface Rows {
     users: User;
     accounts: Account;
+    creditStatements: CreditStatement;
     transactionTypes: TransactionType;
     budgetRules: BudgetRule;
     budgets: Budget;
@@ -72,6 +74,15 @@ const rows: { [T in SyncedTable]: Required<Rows[T]> } = {
         statementClosingDay: 25,
         paymentDueDay: 5,
         paymentAccountId: "account-2",
+    },
+    creditStatements: {
+        ...stamps,
+        userId: "user-1",
+        accountId: "account-1",
+        startDate: "2026-09-26",
+        endDate: "2026-10-25",
+        dueDate: "2026-11-05",
+        edited: false,
     },
     transactionTypes: {
         ...stamps,
@@ -155,6 +166,7 @@ const rows: { [T in SyncedTable]: Required<Rows[T]> } = {
         timestamp: "2026-10-14T15:00:00.000Z",
         exchangeRate: null,
         scheduledOccurrenceId: null,
+        statementId: "statement-1",
     },
     transactions: {
         ...stamps,
@@ -221,6 +233,7 @@ const columns: Record<string, string[]> = {
         "type",
         "user_id",
     ],
+    credit_statements: ["account_id", "due_date", "edited", "end_date", "start_date", "user_id"],
     transaction_types: ["color", "icon", "is_system", "kind", "name", "parent_id", "user_id"],
     budget_rules: ["amount", "type_id", "valid_from"],
     budgets: ["amount", "month", "type_id", "year"],
@@ -272,6 +285,7 @@ const columns: Record<string, string[]> = {
         "exchange_rate",
         "from_account_id",
         "scheduled_occurrence_id",
+        "statement_id",
         "timestamp",
         "to_account_id",
         "user_id",

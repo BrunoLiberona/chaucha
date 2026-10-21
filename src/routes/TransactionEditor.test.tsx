@@ -12,11 +12,13 @@ import { useContacts } from "../stores/contacts";
 import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
+import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type {
     Account,
     Contact,
+    CreditStatement,
     Debt,
     RecurringTransaction,
     ScheduledOccurrence,
@@ -31,6 +33,7 @@ import type {
  */
 
 const initialTransactions = useTransactions.getState();
+const initialStatements = useStatements.getState();
 const initialAccounts = useAccounts.getState();
 const initialTypes = useTransactionTypes.getState();
 const initialSession = useSession.getState();
@@ -200,6 +203,14 @@ function anOccurrence(
 let actions: Record<string, Mock>;
 
 beforeEach(() => {
+    useStatements.setState(initialStatements, true);
+    useStatements.setState({
+        status: "ready",
+        statements: [],
+        payments: [],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+
     // 23:00 of the 28th in Santiago, already the 29th in UTC.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-09-29T02:00:00.000Z"));
@@ -336,6 +347,7 @@ describe("a new transaction", () => {
             day: "2026-09-28",
             accountId: "rut",
             accountRate: null,
+            statementId: null,
             // Noon of the 28th in Santiago.
             timestamp: "2026-09-28T15:00:00.000Z",
             items: [
@@ -571,6 +583,78 @@ describe("an existing transaction", () => {
         renderAt("/movimientos/nada");
 
         expect(screen.getByText(/no existe o fue eliminada/)).toBeInTheDocument();
+    });
+});
+
+describe("on a card with statements (RF2)", () => {
+    const visa = anAccount("visa", "Visa", {
+        type: "CREDIT_CARD",
+        creditLimit: 1000000,
+        statementClosingDay: 22,
+    });
+    const statement = (id: string, startDate: string, endDate: string): CreditStatement => ({
+        id,
+        createdAt: "2026-09-01T12:00:00.000Z",
+        updatedAt: "2026-09-01T12:00:00.000Z",
+        deletedAt: null,
+        userId: "user-1",
+        accountId: "visa",
+        startDate,
+        endDate,
+        dueDate: null,
+        edited: false,
+    });
+
+    beforeEach(() => {
+        useAccounts.setState({ accounts: [rut, visa] });
+        useStatements.setState({
+            statements: [
+                statement("sep", "2026-08-23", "2026-09-22"),
+                statement("oct", "2026-09-23", "2026-10-22"),
+            ],
+        });
+    });
+
+    it("offers to move a purchase to another statement, by its date unless chosen", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        expect(screen.queryByLabelText(/Facturación/)).not.toBeInTheDocument();
+        await events.selectOptions(screen.getByLabelText("Cuenta"), "visa");
+        const picker = screen.getByLabelText(/Facturación/);
+        expect(picker).toHaveValue("");
+        expect(
+            within(picker)
+                .getAllByRole("option")
+                .map((option) => option.textContent),
+        ).toEqual(["Según la fecha", "23/09/2026 al 22/10/2026", "23/08/2026 al 22/09/2026"]);
+
+        await events.selectOptions(picker, "oct");
+        await events.type(screen.getByLabelText("Nombre"), "Zapatos");
+        await events.selectOptions(screen.getByLabelText("Categoría"), "super");
+        await events.type(screen.getByLabelText("Monto (CLP)"), "50000");
+        await events.click(screen.getByRole("button", { name: "Registrar transacción" }));
+
+        expect(actions.create).toHaveBeenCalledWith(
+            expect.objectContaining({ accountId: "visa", statementId: "oct" }),
+        );
+    });
+
+    it("forgets the statement chosen when the account changes", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        await events.selectOptions(screen.getByLabelText("Cuenta"), "visa");
+        await events.selectOptions(screen.getByLabelText(/Facturación/), "oct");
+        await events.selectOptions(screen.getByLabelText("Cuenta"), "rut");
+        await events.type(screen.getByLabelText("Nombre"), "Pan");
+        await events.selectOptions(screen.getByLabelText("Categoría"), "super");
+        await events.type(screen.getByLabelText("Monto (CLP)"), "1000");
+        await events.click(screen.getByRole("button", { name: "Registrar transacción" }));
+
+        expect(actions.create).toHaveBeenCalledWith(
+            expect.objectContaining({ accountId: "rut", statementId: null }),
+        );
     });
 });
 

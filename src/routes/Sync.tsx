@@ -53,6 +53,10 @@ export default function Sync(): JSX.Element | null {
                 return "Tus preferencias";
             case "accounts":
                 return `La cuenta ${name}`;
+            case "creditStatements":
+                return `La facturación del ${dayToText(String(row.startDate))} al ${dayToText(
+                    String(row.endDate),
+                )} de ${named(row.accountId)}`;
             case "transactionTypes":
                 return `La categoría ${name}`;
             case "budgetRules":

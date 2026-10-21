@@ -9,6 +9,7 @@ import {
     writeItemShares,
     type ShareInput,
 } from "./debts";
+import { checkStatement } from "./statements";
 
 /**
  * One line of the breakdown as the user decides it. `id` is set when editing
@@ -40,10 +41,15 @@ export interface OriginInput {
  *
  * `accountRate` converts the items' currency to the account's, and is left
  * out or null when they are the same (decision 55).
+ *
+ * `statementId` is the card statement the user moved it to by hand (RF2), or
+ * null for the one its date falls in. Left out, an edit keeps the one it had
+ * while the account stays the same.
  */
 export interface TransactionInput {
     accountId: string | null;
     accountRate?: number | null;
+    statementId?: string | null;
     name: string;
     timestamp: string;
     items: ItemInput[];
@@ -109,7 +115,7 @@ export async function createTransaction(
             accountRate: input.accountRate ?? null,
             name: input.name.trim(),
             timestamp: input.timestamp,
-            statementId: null,
+            statementId: input.statementId ?? null,
             paidDebtId,
             scheduledOccurrenceId: origin.scheduledOccurrenceId ?? null,
             transferId: null,
@@ -143,6 +149,7 @@ export function writeTables(): Dexie.Table[] {
         db.users,
         db.debts,
         db.contacts,
+        db.creditStatements,
     ];
 }
 
@@ -198,7 +205,7 @@ async function writeShares(
 export async function checkInput(
     userId: string,
     input: TransactionInput,
-    previous: Pick<TransactionWithItems, "accountId" | "items"> | null,
+    previous: Pick<TransactionWithItems, "accountId" | "items" | "statementId"> | null,
 ): Promise<void> {
     if (input.name.trim() === "") throw new Error("Ponle un nombre a la transacción");
     if (Number.isNaN(Date.parse(input.timestamp))) throw new Error("La fecha no es válida");
@@ -233,6 +240,11 @@ export async function checkInput(
 
     await checkAccount(userId, input.accountId, previous);
     await checkAccountRate(input, user.baseCurrency);
+    await checkStatement(
+        input.statementId ?? null,
+        input.accountId,
+        previous?.accountId === input.accountId ? previous.statementId : null,
+    );
     await checkTypes(userId, input.items, previous);
 }
 
@@ -365,6 +377,12 @@ export async function updateTransaction(
             ...current,
             accountId: input.accountId,
             accountRate: input.accountRate ?? null,
+            statementId:
+                input.statementId !== undefined
+                    ? input.statementId
+                    : input.accountId === current.accountId
+                      ? current.statementId
+                      : null,
             name: input.name.trim(),
             timestamp: input.timestamp,
             updatedAt: timestamp,
@@ -538,6 +556,7 @@ export async function detachAccount(accountId: string, timestamp: string): Promi
         transactions.map((transaction) => ({
             ...transaction,
             accountId: null,
+            statementId: null,
             updatedAt: timestamp,
         })),
     );

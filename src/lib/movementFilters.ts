@@ -10,7 +10,9 @@ export const NO_ACCOUNT = "sin-cuenta";
 
 /**
  * What the movements list shows (RF6). A range of days replaces the month
- * when either end is set; days are `YYYY-MM-DD` where the user lives.
+ * when either end is set; days are `YYYY-MM-DD` where the user lives. A card
+ * statement replaces both: its movements are those it holds (RF2), which are
+ * not quite its days, since a movement can be moved to another one by hand.
  * Amounts compare against a movement's total without its sign, in its own
  * currency.
  */
@@ -18,6 +20,7 @@ export interface MovementFilters {
     month: YearMonth;
     from: string | null;
     to: string | null;
+    statementId: string | null;
     name: string;
     typeId: string | null;
     accountId: string | null;
@@ -54,6 +57,7 @@ export function readFilters(params: URLSearchParams, timezone: string): Movement
         month: matching("mes", /^\d{4}-(0[1-9]|1[0-2])$/) ?? currentYearMonth(timezone),
         from: matching("desde", day),
         to: matching("hasta", day),
+        statementId: matching("facturacion", /^.+$/),
         name: params.get("nombre") ?? "",
         typeId: matching("categoria", /^.+$/),
         accountId: matching("cuenta", /^.+$/),
@@ -69,6 +73,7 @@ export function writeFilters(filters: MovementFilters): URLSearchParams {
     const params = new URLSearchParams({ mes: filters.month });
     if (filters.from) params.set("desde", filters.from);
     if (filters.to) params.set("hasta", filters.to);
+    if (filters.statementId) params.set("facturacion", filters.statementId);
     if (filters.name.trim() !== "") params.set("nombre", filters.name);
     if (filters.typeId) params.set("categoria", filters.typeId);
     if (filters.accountId) params.set("cuenta", filters.accountId);
@@ -84,6 +89,7 @@ export function hasFilters(filters: MovementFilters): boolean {
     return (
         filters.from !== null ||
         filters.to !== null ||
+        filters.statementId !== null ||
         filters.name.trim() !== "" ||
         filters.typeId !== null ||
         filters.accountId !== null ||
@@ -97,12 +103,14 @@ export function hasFilters(filters: MovementFilters): boolean {
  * includes its subcategories, and a name matches the transaction's or any of
  * its items', ignoring case and accents. A transfer is one movement: when
  * either leg passes, both stay, so the list can still show it whole (RF5).
+ * `inStatement` holds the ids of the movements of the statement filtered on.
  */
 export function filterMovements<T extends Transaction & { items: TransactionItem[] }>(
     transactions: T[],
     filters: MovementFilters,
     types: TransactionType[],
     timezone: string,
+    inStatement = new Set<string>(),
 ): T[] {
     const typeIds = filters.typeId
         ? new Set([
@@ -116,9 +124,11 @@ export function filterMovements<T extends Transaction & { items: TransactionItem
      * Whether one transaction passes every filter on its own.
      */
     function passes(transaction: T): boolean {
-        // The period: a range of days if set, the month otherwise.
+        // The period: a statement, a range of days, or the month.
         const day = timestampToDay(transaction.timestamp, timezone);
-        if (filters.from !== null || filters.to !== null) {
+        if (filters.statementId !== null) {
+            if (!inStatement.has(transaction.id)) return false;
+        } else if (filters.from !== null || filters.to !== null) {
             if (filters.from !== null && day < filters.from) return false;
             if (filters.to !== null && day > filters.to) return false;
         } else if (!day.startsWith(filters.month)) {

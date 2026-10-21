@@ -1,0 +1,233 @@
+import { describe, expect, it } from "vitest";
+import { closingDate, dueAfter, nextMonth, statementFigures, statementOf } from "./statements";
+import type { CreditStatement, Transaction, TransactionItem } from "../types";
+
+/**
+ * RF2. A card's periods and what each one owes are derived, never stored, so
+ * the rules that place a movement in a period and add it up are pinned here.
+ */
+
+const stamps = {
+    createdAt: "2026-10-01T12:00:00.000Z",
+    updatedAt: "2026-10-01T12:00:00.000Z",
+    deletedAt: null,
+};
+
+/**
+ * A statement of the Visa, overridable per test.
+ */
+function aStatement(id: string, startDate: string, endDate: string): CreditStatement {
+    return {
+        ...stamps,
+        id,
+        userId: "user-1",
+        accountId: "visa",
+        startDate,
+        endDate,
+        dueDate: null,
+        edited: false,
+    };
+}
+
+const september = aStatement("sep", "2026-08-23", "2026-09-22");
+const october = aStatement("oct", "2026-09-23", "2026-10-22");
+const statements = [september, october];
+
+/**
+ * A transaction of a single item with the amount signed from the account.
+ */
+function aTransaction(
+    id: string,
+    timestamp: string,
+    amount: number,
+    overrides: Partial<Transaction> = {},
+): Transaction & { items: TransactionItem[] } {
+    return {
+        ...stamps,
+        id,
+        userId: "user-1",
+        accountId: "visa",
+        accountRate: null,
+        name: id,
+        timestamp,
+        statementId: null,
+        paidDebtId: null,
+        scheduledOccurrenceId: null,
+        transferId: null,
+        ...overrides,
+        items: [
+            {
+                ...stamps,
+                id: `${id}-item`,
+                userId: "user-1",
+                transactionId: id,
+                typeId: "type-1",
+                name: id,
+                currency: "CLP",
+                quantity: 1,
+                amount,
+                exchangeRate: 1,
+                baseAmount: amount,
+                position: 0,
+            },
+        ],
+    };
+}
+
+describe("closingDate", () => {
+    it("closes on the card's day, or on the last day of a month too short for it", () => {
+        expect(closingDate("2026-10", 22)).toBe("2026-10-22");
+        expect(closingDate("2026-02", 30)).toBe("2026-02-28");
+        expect(closingDate("2028-02", 31)).toBe("2028-02-29");
+    });
+});
+
+describe("dueAfter", () => {
+    it("is due the same month when the payment day comes after the closing", () => {
+        expect(dueAfter("2026-10-05", 25)).toBe("2026-10-25");
+    });
+
+    it("and the next month otherwise, as a card closing on the 22nd and paid on the 5th", () => {
+        expect(dueAfter("2026-10-22", 5)).toBe("2026-11-05");
+        expect(dueAfter("2026-12-22", 22)).toBe("2027-01-22");
+        expect(dueAfter("2026-01-31", 31)).toBe("2026-02-28");
+    });
+});
+
+describe("nextMonth", () => {
+    it("moves to the next month, across the year", () => {
+        expect(nextMonth("2026-01")).toBe("2026-02");
+        expect(nextMonth("2026-12")).toBe("2027-01");
+    });
+});
+
+describe("statementOf", () => {
+    it("places a purchase on the closing day in the period it closes, since the day is included", () => {
+        const purchase = aTransaction("zapatos", "2026-10-22T15:00:00.000Z", -50000);
+
+        expect(statementOf(purchase, statements, "America/Santiago")?.id).toBe("oct");
+    });
+
+    it("reads the day where the user lives, not in UTC", () => {
+        // 01:00 UTC on the 23rd is still the 22nd in Santiago.
+        const late = aTransaction("tarde", "2026-09-23T01:00:00.000Z", -1000);
+
+        expect(statementOf(late, statements, "America/Santiago")?.id).toBe("sep");
+    });
+
+    it("follows a move by hand over the date, as when the bank posted it a day later", () => {
+        const moved = aTransaction("movida", "2026-09-22T15:00:00.000Z", -1000, {
+            statementId: "oct",
+        });
+
+        expect(statementOf(moved, statements, "America/Santiago")?.id).toBe("oct");
+    });
+
+    it("falls back to the date when the statement it was moved to is gone", () => {
+        const moved = aTransaction("movida", "2026-09-22T15:00:00.000Z", -1000, {
+            statementId: "purgada",
+        });
+
+        expect(statementOf(moved, statements, "America/Santiago")?.id).toBe("sep");
+    });
+
+    it("leaves out what is on another account or outside every period", () => {
+        const debit = aTransaction("rut", "2026-10-01T15:00:00.000Z", -1000, { accountId: "rut" });
+        const before = aTransaction("antes", "2026-07-01T15:00:00.000Z", -1000);
+
+        expect(statementOf(debit, statements, "America/Santiago")).toBeNull();
+        expect(statementOf(before, statements, "America/Santiago")).toBeNull();
+    });
+});
+
+describe("statementFigures", () => {
+    const payment = aTransaction("pago", "2026-10-03T15:00:00.000Z", 30000, {
+        transferId: "pago-sep",
+    });
+    const transactions = [
+        aTransaction("zapatos", "2026-10-01T15:00:00.000Z", -50000),
+        aTransaction("devolucion", "2026-10-02T15:00:00.000Z", 5000),
+        aTransaction("libro", "2026-10-04T15:00:00.000Z", -10, { accountRate: 950 }),
+        aTransaction("agosto", "2026-09-01T15:00:00.000Z", -40000),
+        payment,
+        aTransaction("pago-rut", "2026-10-03T15:00:00.000Z", -30000, {
+            accountId: "rut",
+            transferId: "pago-sep",
+        }),
+    ];
+    const payments = [{ id: "pago-sep", statementId: "sep" }];
+
+    it("bills the period's purchases less its refunds, at what reached the card", () => {
+        const figures = statementFigures(
+            october,
+            statements,
+            transactions,
+            payments,
+            "America/Santiago",
+            "2026-10-20",
+        );
+
+        expect(figures.billed).toBe(50000 - 5000 + 9500);
+        expect(figures.movements.map((transaction) => transaction.id).sort()).toEqual([
+            "devolucion",
+            "libro",
+            "zapatos",
+        ]);
+    });
+
+    it("leaves a payment out of the period it falls in, and counts it for the statement it pays", () => {
+        const figures = statementFigures(
+            september,
+            statements,
+            transactions,
+            payments,
+            "America/Santiago",
+            "2026-10-20",
+        );
+
+        expect(figures.billed).toBe(40000);
+        expect(figures.paid).toBe(30000);
+        expect(figures.state).toBe("PARTIALLY_PAID");
+    });
+
+    it("is open until it closes, whatever was paid", () => {
+        expect(
+            statementFigures(
+                october,
+                statements,
+                transactions,
+                [],
+                "America/Santiago",
+                "2026-10-22",
+            ).state,
+        ).toBe("OPEN");
+    });
+
+    it("is to be paid once closed with nothing paid, and paid once the payments cover it", () => {
+        const unpaid = statementFigures(
+            september,
+            statements,
+            transactions,
+            [],
+            "America/Santiago",
+            "2026-10-20",
+        );
+        const covered = statementFigures(
+            september,
+            statements,
+            [
+                ...transactions,
+                aTransaction("resto", "2026-10-05T15:00:00.000Z", 10000, {
+                    transferId: "resto-sep",
+                }),
+            ],
+            [...payments, { id: "resto-sep", statementId: "sep" }],
+            "America/Santiago",
+            "2026-10-20",
+        );
+
+        expect(unpaid.state).toBe("UNPAID");
+        expect(covered.paid).toBe(40000);
+        expect(covered.state).toBe("PAID");
+    });
+});

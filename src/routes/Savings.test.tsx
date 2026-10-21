@@ -11,6 +11,7 @@ import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
+import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, SavingSchedule, ScheduledOccurrence, TransactionType, User } from "../types";
@@ -25,6 +26,7 @@ import type { Account, SavingSchedule, ScheduledOccurrence, TransactionType, Use
 const initialSavings = useSavings.getState();
 const initialAccounts = useAccounts.getState();
 const initialTransactions = useTransactions.getState();
+const initialStatements = useStatements.getState();
 const initialTypes = useTransactionTypes.getState();
 const initialRecurring = useRecurring.getState();
 const initialDebts = useDebts.getState();
@@ -169,6 +171,14 @@ const farmacia: TransactionWithItems = {
 let actions: Record<string, Mock>;
 
 beforeEach(() => {
+    useStatements.setState(initialStatements, true);
+    useStatements.setState({
+        status: "ready",
+        statements: [],
+        payments: [],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+
     // Noon of Saturday 10 October 2026 in Santiago.
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-10-10T15:00:00.000Z"));

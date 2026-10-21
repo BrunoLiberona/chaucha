@@ -6,6 +6,7 @@ import Transactions from "./Transactions";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useSession } from "../stores/session";
+import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, TransactionType, User } from "../types";
@@ -17,6 +18,7 @@ import type { Account, TransactionType, User } from "../types";
  */
 
 const initialTransactions = useTransactions.getState();
+const initialStatements = useStatements.getState();
 const initialAccounts = useAccounts.getState();
 const initialTypes = useTransactionTypes.getState();
 const initialSession = useSession.getState();
@@ -120,6 +122,14 @@ function aTransaction(
 }
 
 beforeEach(() => {
+    useStatements.setState(initialStatements, true);
+    useStatements.setState({
+        status: "ready",
+        statements: [],
+        payments: [],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-09-29T15:00:00.000Z"));
 
@@ -426,6 +436,36 @@ describe("month and filters", () => {
 
         expect(shownNames()).toEqual(["Gas", "Ferretería"]);
         expect(screen.getByLabelText("Categoría")).toHaveValue("casa");
+    });
+
+    it("opens on a card statement's movements, leaving the month aside until removed (RF2)", async () => {
+        const events = userEvent.setup();
+        useStatements.setState({
+            statements: [
+                {
+                    ...stamps,
+                    id: "sep",
+                    userId: "user-1",
+                    accountId: "rut",
+                    startDate: "2026-09-28",
+                    endDate: "2026-09-29",
+                    dueDate: null,
+                    edited: false,
+                },
+            ],
+        });
+        renderList("/movimientos?mes=2026-08&facturacion=sep");
+
+        expect(shownNames()).toEqual(["Sueldo", "Ferretería"]);
+        expect(
+            screen.getByRole("link", {
+                name: /Facturación del 28\/09\/2026 al 29\/09\/2026 de Cuenta RUT/,
+            }),
+        ).toHaveAttribute("href", "/facturaciones/sep");
+
+        await events.click(screen.getByRole("button", { name: "Quitar" }));
+
+        expect(screen.getByText(/No hay movimientos en agosto/i)).toBeInTheDocument();
     });
 
     it("reaches the transactions a purged account left without one", async () => {

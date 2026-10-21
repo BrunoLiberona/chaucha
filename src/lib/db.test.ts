@@ -45,12 +45,12 @@ function anAccount(overrides: Partial<Account> = {}): Account {
 }
 
 describe("schema", () => {
-    it("declares version 13 with the indexes the queries need", () => {
+    it("declares version 14 with the indexes the queries need", () => {
         // A failure here means someone edited an existing `.version()` instead
         // of adding a new one. Doing that leaves devices that already ran the
         // old version with a schema nobody upgrades. Every new table or index
         // goes in as an additional version, with its own migration test below.
-        expect(db.verno).toBe(13);
+        expect(db.verno).toBe(14);
         expect(db.users.schema.primKey.keyPath).toBe("id");
         expect(db.users.schema.indexes.map((index) => index.name).sort()).toEqual([
             "uid",
@@ -66,6 +66,7 @@ describe("schema", () => {
             "accountId",
             "paidDebtId",
             "scheduledOccurrenceId",
+            "statementId",
             "transferId",
             "updatedAt",
             "userId",
@@ -73,7 +74,13 @@ describe("schema", () => {
         expect(db.transfers.schema.indexes.map((index) => index.name).sort()).toEqual([
             "fromAccountId",
             "scheduledOccurrenceId",
+            "statementId",
             "toAccountId",
+            "updatedAt",
+            "userId",
+        ]);
+        expect(db.creditStatements.schema.indexes.map((index) => index.name).sort()).toEqual([
+            "accountId",
             "updatedAt",
             "userId",
         ]);
@@ -481,6 +488,7 @@ describe("upgrade from version 9", () => {
             id: "t-1",
             userId: "user-1",
             scheduledOccurrenceId: null,
+            statementId: null,
         });
         const intoA1 = await db.savingSchedules.where("accountId").equals("a-1").toArray();
         expect(intoA1.map((saving) => saving.id)).toEqual(["s-1"]);
@@ -633,6 +641,37 @@ describe("upgrade from version 12", () => {
             value: "2026-10-15",
         });
         expect(await db.discarded.count()).toBe(0);
+    });
+});
+
+describe("upgrade from version 13", () => {
+    it("marks the transfers of a device that ran RF12 as paying no statement", async () => {
+        // Rebuild the device as RF12 left it, with a card and a transfer to it.
+        db.close();
+        await Dexie.delete("payments-app");
+        const old = new Dexie("payments-app");
+        old.version(13).stores({
+            users: "id, uid, updatedAt",
+            accounts: "id, userId, paymentAccountId, updatedAt",
+            transactions:
+                "id, userId, accountId, transferId, scheduledOccurrenceId, paidDebtId, updatedAt",
+            transfers: "id, userId, fromAccountId, toAccountId, scheduledOccurrenceId, updatedAt",
+            discarded: "++id, at",
+        });
+        await old.table("accounts").add(anAccount({ id: "visa", type: "CREDIT_CARD" }));
+        await old.table("transfers").add({ id: "t-1", userId: "user-1", toAccountId: "visa" });
+        old.close();
+
+        await db.open();
+
+        expect(await db.transfers.get("t-1")).toEqual({
+            id: "t-1",
+            userId: "user-1",
+            toAccountId: "visa",
+            statementId: null,
+        });
+        expect(await db.creditStatements.count()).toBe(0);
+        expect(await db.transfers.where("statementId").equals("s-1").count()).toBe(0);
     });
 });
 

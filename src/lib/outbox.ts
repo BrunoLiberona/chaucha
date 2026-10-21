@@ -8,6 +8,7 @@ import type { DBCore, DBCoreMutateRequest, DBCoreTable, Middleware } from "dexie
 export const SYNCED_TABLES = [
     "users",
     "accounts",
+    "creditStatements",
     "transactionTypes",
     "budgetRules",
     "budgets",

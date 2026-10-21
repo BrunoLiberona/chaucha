@@ -46,6 +46,7 @@ import { useContacts } from "../stores/contacts";
 import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
+import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type {
@@ -111,10 +112,12 @@ export default function TransactionEditor(): JSX.Element | null {
     const debtsStatus = useDebts((s) => s.status);
     const debts = useDebts((s) => s.debts);
     const loadDebts = useDebts((s) => s.load);
+    const statementsStatus = useStatements((s) => s.status);
+    const loadStatements = useStatements((s) => s.load);
 
     // The recurrences are read for the occurrence being paid, or the one an
     // existing transaction paid; the people and debts for what its items
-    // share, and the debt it pays.
+    // share, and the debt it pays; the statements for a card's.
     useEffect(() => {
         void loadTransactions();
         void loadAccounts();
@@ -122,7 +125,16 @@ export default function TransactionEditor(): JSX.Element | null {
         void loadRecurring();
         void loadContacts();
         void loadDebts();
-    }, [loadTransactions, loadAccounts, loadTypes, loadRecurring, loadContacts, loadDebts]);
+        void loadStatements();
+    }, [
+        loadTransactions,
+        loadAccounts,
+        loadTypes,
+        loadRecurring,
+        loadContacts,
+        loadDebts,
+        loadStatements,
+    ]);
 
     if (!user) return null;
 
@@ -133,6 +145,7 @@ export default function TransactionEditor(): JSX.Element | null {
         recurringStatus,
         contactsStatus,
         debtsStatus,
+        statementsStatus,
     ].every((s) => s === "ready");
     const transaction = transactions.find((candidate) => candidate.id === id);
     const hasAccounts = accounts.some((account) => !account.deletedAt);
@@ -355,6 +368,8 @@ function TransactionForm({
     const update = useTransactions((s) => s.update);
     const pay = useRecurring((s) => s.pay);
     const payDebt = useDebts((s) => s.pay);
+    const statements = useStatements((s) => s.statements);
+    const loadStatements = useStatements((s) => s.load);
     const [failure, setFailure] = useState<string | null>(null);
 
     const initial = toFormValues(
@@ -379,10 +394,16 @@ function TransactionForm({
         defaultValues: initial,
     });
     const { fields, append, remove } = useFieldArray({ control, name: "items" });
-    const [split, currency, accountCurrency, direction, items] = useWatch({
+    const [split, currency, accountCurrency, direction, items, accountId] = useWatch({
         control,
-        name: ["split", "currency", "accountCurrency", "direction", "items"],
+        name: ["split", "currency", "accountCurrency", "direction", "items", "accountId"],
     });
+
+    // On a card, the statement it goes in: by its date unless moved by hand
+    // (RF2), the newest first.
+    const cardStatements = statements
+        .filter((statement) => statement.accountId === accountId)
+        .reverse();
 
     // In another currency than the account's, what reached it is asked; the
     // rate to the base currency only when that does not already say it.
@@ -423,6 +444,7 @@ function TransactionForm({
         const account = accounts.find((candidate) => candidate.id === accountId);
         if (!account) return;
         setValue("accountCurrency", account.currency);
+        setValue("statementId", "");
         setValue("charged", formatAmountInput(getValues("charged"), account.currency, false));
         if (!debt) changeCurrency(account.currency);
     }
@@ -475,6 +497,7 @@ function TransactionForm({
             }
             if (transaction) await update(transaction.id, input);
             else await create(input);
+            await loadStatements();
             // Back to the list as the user left it, on the month it landed in,
             // which may not be the current one.
             const search = rememberedSearch("/movimientos");
@@ -541,6 +564,23 @@ function TransactionForm({
                         </Select>
                     </Field>
                 </div>
+
+                {cardStatements.length > 0 && (
+                    <Field
+                        label="Facturación"
+                        hint="Si el banco la cargó en otro período, muévela aquí."
+                    >
+                        <Select {...register("statementId")}>
+                            <option value="">Según la fecha</option>
+                            {cardStatements.map((statement) => (
+                                <option key={statement.id} value={statement.id}>
+                                    {dayToText(statement.startDate)} al{" "}
+                                    {dayToText(statement.endDate)}
+                                </option>
+                            ))}
+                        </Select>
+                    </Field>
+                )}
 
                 <div className="grid gap-4 sm:grid-cols-2">
                     <Field
@@ -1056,6 +1096,7 @@ function toFormValues(
             day: dayToText(timestampToDay(new Date().toISOString(), user.timezone)),
             accountId: account?.id ?? "",
             accountCurrency: account?.currency ?? "",
+            statementId: "",
             currency: debt.currency,
             baseCurrency: user.baseCurrency,
             exchangeRate:
@@ -1089,6 +1130,7 @@ function toFormValues(
             day: dayToText(occurrence.date),
             accountId: account?.id ?? "",
             accountCurrency: currency,
+            statementId: "",
             currency,
             baseCurrency: user.baseCurrency,
             exchangeRate: currency === user.baseCurrency ? "" : formatRate(occurrence.exchangeRate),
@@ -1141,6 +1183,7 @@ function toFormValues(
             day: dayToText(timestampToDay(new Date().toISOString(), user.timezone)),
             accountId: account?.id ?? "",
             accountCurrency: currency,
+            statementId: "",
             currency,
             baseCurrency: user.baseCurrency,
             exchangeRate: rate === null ? "" : formatRate(rate),
@@ -1160,6 +1203,7 @@ function toFormValues(
         day: dayToText(timestampToDay(transaction.timestamp, user.timezone)),
         accountId: transaction.accountId ?? "",
         accountCurrency: account?.currency ?? "",
+        statementId: transaction.statementId ?? "",
         currency: first.currency,
         baseCurrency: user.baseCurrency,
         exchangeRate: first.currency === user.baseCurrency ? "" : formatRate(first.exchangeRate),

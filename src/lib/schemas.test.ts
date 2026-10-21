@@ -414,6 +414,7 @@ describe("transactionSchema", () => {
         day: "29/09/2026",
         accountId: "rut",
         accountCurrency: "CLP",
+        statementId: "",
         currency: "CLP",
         baseCurrency: "CLP",
         exchangeRate: "",
@@ -429,6 +430,7 @@ describe("transactionSchema", () => {
             day: "2026-09-29",
             accountId: "rut",
             accountRate: null,
+            statementId: null,
             items: [
                 {
                     id: undefined,

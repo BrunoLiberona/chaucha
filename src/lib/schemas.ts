@@ -254,6 +254,7 @@ export const transactionSchema = z
         day: z.string(),
         accountId: z.string(),
         accountCurrency: z.string(),
+        statementId: z.string(),
         currency: z.string(),
         baseCurrency: z.string(),
         exchangeRate: z.string(),
@@ -398,6 +399,7 @@ export const transactionSchema = z
             day: "value" in parsedDay ? parsedDay.value : "",
             accountId: values.accountId === "" ? null : values.accountId,
             accountRate,
+            statementId: values.statementId === "" ? null : values.statementId,
             items: derived
                 ? items.map((item) => ({ ...item, exchangeRate: accountRate ?? 1 }))
                 : items,

@@ -87,6 +87,7 @@ function writeTables(): Dexie.Table[] {
         db.accounts,
         db.transactionItems,
         db.users,
+        db.creditStatements,
     ];
 }
 

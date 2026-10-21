@@ -8,6 +8,7 @@ import {
     type TransactionWithItems,
 } from "./transactions";
 import type { Transaction, Transfer } from "../types";
+import { checkStatement } from "./statements";
 
 /**
  * Everything about a transfer the user decides (RF5). `amount` is what leaves
@@ -15,6 +16,9 @@ import type { Transaction, Transfer } from "../types";
  * each in its account's currency, so they differ only across currencies.
  * `baseRate` is how many units of the base currency one unit of the origin's
  * is worth, and is read only when neither account is in the base currency.
+ *
+ * `statementId` is the card statement it pays (RF2), one of the destination.
+ * Left out, an edit keeps the one it had while the destination stays.
  */
 export interface TransferInput {
     fromAccountId: string | null;
@@ -25,6 +29,7 @@ export interface TransferInput {
     amount: number;
     received: number;
     baseRate: number;
+    statementId?: string | null;
 }
 
 /**
@@ -46,9 +51,11 @@ export async function createTransfer(
             db.accounts,
             db.transactionTypes,
             db.users,
+            db.creditStatements,
         ],
         async () => {
             const plan = await planLegs(userId, input, null);
+            await checkStatement(input.statementId ?? null, input.toAccountId, null);
 
             const timestamp = now();
             const transfer: Transfer = {
@@ -59,6 +66,7 @@ export async function createTransfer(
                 timestamp: input.timestamp,
                 exchangeRate: plan.exchangeRate,
                 scheduledOccurrenceId,
+                statementId: input.statementId ?? null,
                 createdAt: timestamp,
                 updatedAt: timestamp,
                 deletedAt: null,
@@ -230,10 +238,23 @@ export async function updateTransfer(id: string, input: TransferInput): Promise<
             db.transactionTypes,
             db.users,
             db.scheduledOccurrences,
+            db.creditStatements,
         ],
         async () => {
             const { transfer: current, from, to } = await requireTransfer(id);
             const plan = await planLegs(current.userId, input, { from, to });
+            const sameCard = input.toAccountId === current.toAccountId;
+            const statementId =
+                input.statementId !== undefined
+                    ? input.statementId
+                    : sameCard
+                      ? current.statementId
+                      : null;
+            await checkStatement(
+                statementId,
+                input.toAccountId,
+                sameCard ? current.statementId : null,
+            );
 
             const timestamp = now();
             const updated: Transfer = {
@@ -242,6 +263,7 @@ export async function updateTransfer(id: string, input: TransferInput): Promise<
                 toAccountId: input.toAccountId,
                 timestamp: input.timestamp,
                 exchangeRate: plan.exchangeRate,
+                statementId,
                 updatedAt: timestamp,
             };
 
@@ -362,6 +384,11 @@ export async function detachAccountFromTransfers(
     const entering = await db.transfers.where("toAccountId").equals(accountId).toArray();
     await db.transfers.bulkPut([
         ...leaving.map((transfer) => ({ ...transfer, fromAccountId: null, updatedAt: timestamp })),
-        ...entering.map((transfer) => ({ ...transfer, toAccountId: null, updatedAt: timestamp })),
+        ...entering.map((transfer) => ({
+            ...transfer,
+            toAccountId: null,
+            statementId: null,
+            updatedAt: timestamp,
+        })),
     ]);
 }

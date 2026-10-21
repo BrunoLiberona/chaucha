@@ -18,6 +18,7 @@ import { backTo, rememberedSearch } from "../lib/listSearch";
 import { monthFigures } from "../lib/budget";
 import { amountToText, formatAmountInput, formatMoney } from "../lib/money";
 import { SAVING_MODE_LABELS, occurrenceAmount, savingsOfMonth } from "../lib/savings";
+import { statementFigures } from "../lib/statements";
 import { transferSchema, type TransferFormValues, type TransferValues } from "../lib/schemas";
 import { BACK } from "../lib/scroll";
 import { dayToTimestamp, latestRate, timestampToDay } from "../lib/transactions";
@@ -29,9 +30,17 @@ import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
+import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
-import type { Account, SavingSchedule, ScheduledOccurrence, TransactionType, User } from "../types";
+import type {
+    Account,
+    CreditStatement,
+    SavingSchedule,
+    ScheduledOccurrence,
+    TransactionType,
+    User,
+} from "../types";
 
 /** The two legs of a stored transfer, as the form reads them. */
 interface Legs {
@@ -51,6 +60,16 @@ interface Executable {
 }
 
 /**
+ * A card statement about to be paid (RF2), with its card and what is left to
+ * pay of it, in the card's currency.
+ */
+interface Payable {
+    statement: CreditStatement;
+    card: Account;
+    remaining: number;
+}
+
+/**
  * RF5: registering a transfer between two accounts
  * (`/movimientos/traspasos/nuevo`), or editing and deleting one
  * (`/movimientos/traspasos/:id`).
@@ -59,11 +78,16 @@ interface Executable {
  * (`/movimientos/traspasos/nuevo?ahorro=`) starts from its accounts and from
  * what it comes to now, resolved against its month, and the user can change
  * anything before saving.
+ *
+ * RF2: paying a card statement (`/movimientos/traspasos/nuevo?facturacion=`)
+ * starts from the card's paying account, towards the card, for what is left
+ * to pay of it.
  */
 export default function TransferEditor(): JSX.Element | null {
     const { id } = useParams();
     const [searchParams] = useSearchParams();
     const occurrenceId = id ? null : searchParams.get("ahorro");
+    const statementId = id ? null : searchParams.get("facturacion");
     const user = useSession((s) => s.user);
     const transactionsStatus = useTransactions((s) => s.status);
     const transactions = useTransactions((s) => s.transactions);
@@ -88,9 +112,14 @@ export default function TransferEditor(): JSX.Element | null {
     const debtsStatus = useDebts((s) => s.status);
     const debts = useDebts((s) => s.debts);
     const loadDebts = useDebts((s) => s.load);
+    const statementsStatus = useStatements((s) => s.status);
+    const statements = useStatements((s) => s.statements);
+    const payments = useStatements((s) => s.payments);
+    const loadStatements = useStatements((s) => s.load);
 
     // The savings, recurrences and debts are read to resolve what an
-    // occurrence being executed comes to, from its month's figures.
+    // occurrence being executed comes to, from its month's figures, and the
+    // statements for what is left to pay of one.
     useEffect(() => {
         void loadTransactions();
         void loadAccounts();
@@ -98,7 +127,16 @@ export default function TransferEditor(): JSX.Element | null {
         void loadSavings();
         void loadRecurring();
         void loadDebts();
-    }, [loadTransactions, loadAccounts, loadTypes, loadSavings, loadRecurring, loadDebts]);
+        void loadStatements();
+    }, [
+        loadTransactions,
+        loadAccounts,
+        loadTypes,
+        loadSavings,
+        loadRecurring,
+        loadDebts,
+        loadStatements,
+    ]);
 
     if (!user) return null;
 
@@ -109,6 +147,7 @@ export default function TransferEditor(): JSX.Element | null {
         savingsStatus,
         recurringStatus,
         debtsStatus,
+        statementsStatus,
     ].every((s) => s === "ready");
     const pair = id
         ? transferLegs(transactions.filter((transaction) => transaction.transferId === id))
@@ -139,15 +178,49 @@ export default function TransferEditor(): JSX.Element | null {
         executable = { occurrence, saving, amount: occurrenceAmount(occurrence, saving, resolved) };
     }
 
+    // The statement being paid, while its card is active, and the one a
+    // stored transfer pays.
+    const statement = statements.find((candidate) => candidate.id === statementId);
+    const card = accounts.find(
+        (account) => account.id === statement?.accountId && !account.deletedAt,
+    );
+    let payable: Payable | undefined;
+    if (ready && statement && card) {
+        const today = timestampToDay(new Date().toISOString(), user.timezone);
+        const figures = statementFigures(
+            statement,
+            statements,
+            transactions,
+            payments,
+            user.timezone,
+            today,
+        );
+        payable = { statement, card, remaining: Math.max(figures.billed - figures.paid, 0) };
+    }
+    const paidId = payments.find((payment) => payment.id === id)?.statementId;
+    const paid = statements.find((candidate) => candidate.id === paidId);
+
     return (
         <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <header className="flex items-center justify-between">
                     <h1 className="text-xl font-semibold text-slate-900">
-                        {id ? "Editar traspaso" : occurrenceId ? "Ahorrar" : "Nuevo traspaso"}
+                        {id
+                            ? "Editar traspaso"
+                            : occurrenceId
+                              ? "Ahorrar"
+                              : statementId
+                                ? "Pagar facturación"
+                                : "Nuevo traspaso"}
                     </h1>
                     <Link
-                        to={saving ? `/ahorros/${saving.id}` : backTo("/movimientos")}
+                        to={
+                            saving
+                                ? `/ahorros/${saving.id}`
+                                : statementId
+                                  ? `/facturaciones/${statementId}`
+                                  : backTo("/movimientos")
+                        }
                         state={BACK}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >
@@ -192,26 +265,63 @@ export default function TransferEditor(): JSX.Element | null {
 
                 {executable && <ExecutableNotice executable={executable} />}
 
-                {ready && (legs ?? (!id && hasAccounts && (!occurrenceId || executable))) && (
-                    <>
-                        {/* Keyed so that moving between transfers starts a fresh form. */}
-                        <TransferForm
-                            key={legs?.id ?? occurrenceId ?? "new"}
-                            legs={legs}
-                            executable={executable}
-                            accounts={accounts}
-                            types={types}
-                            user={user}
-                            lastRate={(currency) =>
-                                latestRate(
-                                    transactions.flatMap((transaction) => transaction.items),
-                                    currency,
-                                )
-                            }
-                        />
-                        {legs && <DeleteTransfer legs={legs} />}
-                    </>
+                {ready && statementId && !payable && (
+                    <Alert tone="info">
+                        Esa facturación no existe o su tarjeta fue eliminada.{" "}
+                        <Link to="/cuentas" className="font-medium underline underline-offset-2">
+                            Ver tus cuentas
+                        </Link>
+                    </Alert>
                 )}
+
+                {payable && (
+                    <Alert tone="info">
+                        Pago de la facturación del {dayToText(payable.statement.startDate)} al{" "}
+                        {dayToText(payable.statement.endDate)} de{" "}
+                        <strong>{payable.card.name}</strong>: faltan{" "}
+                        {formatMoney(payable.remaining, payable.card.currency)}.
+                    </Alert>
+                )}
+
+                {legs && paid && (
+                    <Alert tone="info">
+                        Paga la{" "}
+                        <Link
+                            to={`/facturaciones/${paid.id}`}
+                            className="font-medium underline underline-offset-2"
+                        >
+                            facturación del {dayToText(paid.startDate)} al {dayToText(paid.endDate)}
+                        </Link>
+                        . Si cambias la cuenta de destino, deja de pagarla.
+                    </Alert>
+                )}
+
+                {ready &&
+                    (legs ??
+                        (!id &&
+                            hasAccounts &&
+                            (!occurrenceId || executable) &&
+                            (!statementId || payable))) && (
+                        <>
+                            {/* Keyed so that moving between transfers starts a fresh form. */}
+                            <TransferForm
+                                key={legs?.id ?? occurrenceId ?? statementId ?? "new"}
+                                legs={legs}
+                                executable={executable}
+                                payable={payable}
+                                accounts={accounts}
+                                types={types}
+                                user={user}
+                                lastRate={(currency) =>
+                                    latestRate(
+                                        transactions.flatMap((transaction) => transaction.items),
+                                        currency,
+                                    )
+                                }
+                            />
+                            {legs && <DeleteTransfer legs={legs} />}
+                        </>
+                    )}
             </div>
         </div>
     );
@@ -276,6 +386,7 @@ function ExecutableNotice({ executable }: { executable: Executable }): JSX.Eleme
 function TransferForm({
     legs,
     executable,
+    payable,
     accounts,
     types,
     user,
@@ -283,6 +394,7 @@ function TransferForm({
 }: {
     legs: Legs | undefined;
     executable: Executable | undefined;
+    payable: Payable | undefined;
     accounts: Account[];
     types: TransactionType[];
     user: User;
@@ -292,6 +404,7 @@ function TransferForm({
     const create = useTransactions((s) => s.createTransfer);
     const update = useTransactions((s) => s.updateTransfer);
     const execute = useSavings((s) => s.execute);
+    const loadStatements = useStatements((s) => s.load);
     const [failure, setFailure] = useState<string | null>(null);
 
     const {
@@ -303,7 +416,7 @@ function TransferForm({
         formState: { errors, isSubmitting },
     } = useForm<TransferFormValues, unknown, TransferValues>({
         resolver: zodResolver(transferSchema),
-        defaultValues: toFormValues(legs, executable, accounts, types, user, lastRate),
+        defaultValues: toFormValues(legs, executable, payable, accounts, types, user, lastRate),
     });
     const [fromCurrency, toCurrency] = useWatch({
         control,
@@ -356,8 +469,16 @@ function TransferForm({
                 await navigate(`/ahorros/${executable.saving.id}`);
                 return;
             }
+            if (payable) {
+                // Back to the statement, which shows what is left of it.
+                await create({ ...input, statementId: payable.statement.id });
+                await loadStatements();
+                await navigate(`/facturaciones/${payable.statement.id}`);
+                return;
+            }
             if (legs) await update(legs.id, input);
             else await create(input);
+            await loadStatements();
             // Back to the list as the user left it, on the month it landed in,
             // which may not be the current one.
             const search = rememberedSearch("/movimientos");
@@ -468,7 +589,9 @@ function TransferForm({
                           ? "Guardar cambios"
                           : executable
                             ? "Ahorrar"
-                            : "Registrar traspaso"}
+                            : payable
+                              ? "Pagar"
+                              : "Registrar traspaso"}
                 </Button>
             </form>
         </Card>
@@ -509,13 +632,16 @@ function AccountSelect({
 /**
  * The form's starting text: the transfer as its legs store it; what a saving
  * being executed plans, between its accounts while they are active, on the
- * occurrence's day, in the Ahorro category; or a blank one for today from the
- * first active account to the second, in the Traspaso category. A new rate
- * starts from the last one used for the origin's currency.
+ * occurrence's day, in the Ahorro category; a statement's payment, for today
+ * from the card's paying account, or another active debit one, for what is
+ * left of it; or a blank one for today from the first active account to the
+ * second, in the Traspaso category. A new rate starts from the last one used
+ * for the origin's currency.
  */
 function toFormValues(
     legs: Legs | undefined,
     executable: Executable | undefined,
+    payable: Payable | undefined,
     accounts: Account[],
     types: TransactionType[],
     user: User,
@@ -560,9 +686,34 @@ function toFormValues(
         };
     }
 
+    const wildcard = types.find((type) => type.isSystem && type.kind === "TRANSFER");
+    if (payable) {
+        const { card, remaining } = payable;
+        const active = accounts.filter((account) => !account.deletedAt && account.id !== card.id);
+        const from =
+            active.find((account) => account.id === card.paymentAccountId) ??
+            active.find((account) => account.creditLimit === null) ??
+            active[0];
+        // What reaches the card is what is left; across currencies, what
+        // leaves is for the user to say.
+        const owed = remaining > 0 ? amountToText(remaining, card.currency) : "";
+        return {
+            name: `Pago ${card.name}`,
+            day: dayToText(timestampToDay(new Date().toISOString(), user.timezone)),
+            fromAccountId: from.id,
+            toAccountId: card.id,
+            fromCurrency: from.currency,
+            toCurrency: card.currency,
+            baseCurrency: user.baseCurrency,
+            typeId: wildcard?.id ?? "",
+            amount: from.currency === card.currency ? owed : "",
+            received: owed,
+            baseRate: suggestedRate(from, card),
+        };
+    }
+
     if (!legs) {
         const [from, to] = accounts.filter((account) => !account.deletedAt);
-        const wildcard = types.find((type) => type.isSystem && type.kind === "TRANSFER");
         return {
             name: "Traspaso",
             day: dayToText(timestampToDay(new Date().toISOString(), user.timezone)),
