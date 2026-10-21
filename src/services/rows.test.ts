@@ -118,6 +118,7 @@ const rows: { [T in SyncedTable]: Required<Rows[T]> } = {
         totalRepetitions: 12,
         referenceRate: null,
         status: "ACTIVE",
+        isInstallment: true,
     },
     recurringSplits: {
         ...stamps,
@@ -243,6 +244,7 @@ const columns: Record<string, string[]> = {
         "amount",
         "currency",
         "end_date",
+        "is_installment",
         "name",
         "recurrence",
         "reference_rate",

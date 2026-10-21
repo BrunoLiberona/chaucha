@@ -20,6 +20,7 @@ export type SplitInput = Pick<RecurringSplit, "contactId" | "mode" | "value">;
 /**
  * Everything about a recurrence the user decides, its splits included. The
  * currency is not here: it is the account's, as in a transaction (RF4).
+ * `isInstallment` left out is false on a new one, and what it was on an edit.
  */
 export type RecurringInput = Pick<
     RecurringTransaction,
@@ -32,7 +33,7 @@ export type RecurringInput = Pick<
     | "endDate"
     | "totalRepetitions"
     | "referenceRate"
-> & { splits: SplitInput[] };
+> & { splits: SplitInput[]; isInstallment?: boolean };
 
 /**
  * What the user can change on a single occurrence without touching its
@@ -141,6 +142,7 @@ export async function createRecurring(
             currency,
             referenceRate,
             status: "ACTIVE",
+            isInstallment: input.isInstallment ?? false,
             createdAt: timestamp,
             updatedAt: timestamp,
             deletedAt: null,
@@ -215,6 +217,18 @@ async function checkInput(
     }
     if (currency === undefined) throw new Error("Elige una cuenta");
 
+    // A purchase in installments: an expense that ends, on a credit card
+    // unless it already had a card that was purged since (decision 92).
+    if (input.isInstallment ?? previous?.isInstallment) {
+        if (input.endDate === null && input.totalRepetitions === null) {
+            throw new Error("Una compra en cuotas termina: indica cuántas cuotas son");
+        }
+        const card = input.accountId === null ? null : await db.accounts.get(input.accountId);
+        if (card ? card.type !== "CREDIT_CARD" : previous?.isInstallment !== true) {
+            throw new Error("Solo una compra con tarjeta de crédito va en cuotas");
+        }
+    }
+
     // The type: an expense or income leaf of the user (decision 43), or the
     // one it already had.
     const type = await db.transactionTypes.get(input.typeId);
@@ -234,6 +248,9 @@ async function checkInput(
     // more than the whole in percentages (MODEL.md § RecurringSplit).
     if (input.splits.length > 0 && type.kind !== "EXPENSE") {
         throw new Error("Solo un gasto se reparte con otras personas");
+    }
+    if ((input.isInstallment ?? previous?.isInstallment) && type.kind !== "EXPENSE") {
+        throw new Error("Solo un gasto va en cuotas");
     }
     if (new Set(input.splits.map((split) => split.contactId)).size < input.splits.length) {
         throw new Error("Cada persona aparece una sola vez en el reparto");
@@ -463,6 +480,7 @@ export async function updateRecurring(
             name: input.name.trim(),
             currency,
             referenceRate,
+            isInstallment: input.isInstallment ?? current.isInstallment,
             updatedAt: timestamp,
         };
         await db.recurringTransactions.put(updated);

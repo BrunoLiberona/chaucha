@@ -5,9 +5,10 @@ import { Alert, Button, Card, DateInput, Field, Select } from "../components/for
 import { dayToText, parseDay } from "../lib/dates";
 import { formatMoney } from "../lib/money";
 import { BACK } from "../lib/scroll";
-import { STATEMENT_STATE_LABELS, statementFigures } from "../lib/statements";
+import { STATEMENT_STATE_LABELS, pendingCuotas, statementFigures } from "../lib/statements";
 import { timestampToDay, transactionTotal } from "../lib/transactions";
 import { useAccounts } from "../stores/accounts";
+import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
@@ -15,9 +16,9 @@ import type { CreditStatement } from "../types";
 
 /**
  * RF2 and RF6: one statement of a card. What it billed and what was paid of
- * it, paying the rest, its dates, its movements, and how much reached another
- * account in the same period, to check that what was set aside for the card
- * matches what it spent.
+ * it, paying the rest, the cuotas due in it not registered yet, its dates, its
+ * movements, and how much reached another account in the same period, to
+ * check that what was set aside for the card matches what it spent.
  */
 export default function StatementDetail(): JSX.Element | null {
     const { id } = useParams();
@@ -32,16 +33,21 @@ export default function StatementDetail(): JSX.Element | null {
     const statements = useStatements((s) => s.statements);
     const payments = useStatements((s) => s.payments);
     const load = useStatements((s) => s.load);
+    const recurringStatus = useRecurring((s) => s.status);
+    const recurring = useRecurring((s) => s.recurring);
+    const occurrences = useRecurring((s) => s.occurrences);
+    const loadRecurring = useRecurring((s) => s.load);
     const [compareId, setCompareId] = useState("");
 
     useEffect(() => {
         void loadAccounts();
         void loadTransactions();
         void load();
-    }, [loadAccounts, loadTransactions, load]);
+        void loadRecurring();
+    }, [loadAccounts, loadTransactions, load, loadRecurring]);
 
     if (!user) return null;
-    if ([accountsStatus, transactionsStatus, status].some((s) => s !== "ready")) {
+    if ([accountsStatus, transactionsStatus, status, recurringStatus].some((s) => s !== "ready")) {
         return <p className="p-8 text-sm text-slate-500">Cargando…</p>;
     }
 
@@ -60,6 +66,7 @@ export default function StatementDetail(): JSX.Element | null {
     );
     const remaining = figures.billed - figures.paid;
     const own = payments.filter((payment) => payment.statementId === statement.id);
+    const cuotas = pendingCuotas(statement, recurring, occurrences);
     const money = (amount: number): string => formatMoney(amount, card.currency);
 
     // What reached the account compared against, over the same days.
@@ -147,6 +154,46 @@ export default function StatementDetail(): JSX.Element | null {
                         </ul>
                     )}
                 </Card>
+
+                {cuotas.length > 0 && (
+                    <Card
+                        title="Cuotas por confirmar"
+                        description="Vencen en este período y todavía no las registras. El banco las factura igual."
+                    >
+                        <ul className="divide-y divide-slate-100">
+                            {cuotas.map((occurrence) => (
+                                <li
+                                    key={occurrence.id}
+                                    className="flex items-center justify-between gap-4 py-2 text-sm"
+                                >
+                                    <span className="min-w-0 truncate text-slate-900">
+                                        {
+                                            recurring.find(
+                                                (purchase) =>
+                                                    purchase.id ===
+                                                    occurrence.recurringTransactionId,
+                                            )?.name
+                                        }
+                                        <span className="ml-2 text-slate-500">
+                                            {dayToText(occurrence.date)}
+                                        </span>
+                                    </span>
+                                    <span className="flex shrink-0 items-center gap-3">
+                                        <span className="text-slate-900 tabular-nums">
+                                            {money(occurrence.amount)}
+                                        </span>
+                                        <Link
+                                            to={`/movimientos/nueva?instancia=${occurrence.id}`}
+                                            className="font-medium text-slate-600 underline hover:text-slate-900"
+                                        >
+                                            Confirmar
+                                        </Link>
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
+                    </Card>
+                )}
 
                 <StatementDates key={statement.id} statement={statement} />
 

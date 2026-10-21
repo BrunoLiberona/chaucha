@@ -245,9 +245,9 @@ function RecurringForm({
         resolver: zodResolver(recurringSchema),
         defaultValues: toFormValues(recurring, accounts, types, items, splits, user),
     });
-    const [currency, ending, askRate, shared] = useWatch({
+    const [currency, ending, askRate, shared, card] = useWatch({
         control,
-        name: ["currency", "ending", "askRate", "shared"],
+        name: ["currency", "ending", "askRate", "shared", "card"],
     });
 
     // Active accounts, plus the recurrence's own if it was deleted since.
@@ -268,6 +268,7 @@ function RecurringForm({
         const account = accounts.find((candidate) => candidate.id === accountId);
         if (!account) return;
         setValue("currency", account.currency);
+        setValue("card", account.type === "CREDIT_CARD");
         setValue("amount", formatAmountInput(getValues("amount"), account.currency, false));
         setValue("askRate", latestRate(items, account.currency) === null);
     }
@@ -375,6 +376,42 @@ function RecurringForm({
                         }}
                     />
                 </Field>
+
+                {card && shared && (
+                    <div>
+                        <label className="flex items-start gap-3">
+                            <input
+                                {...register("installment", {
+                                    onChange: (event: { target: { checked: boolean } }) => {
+                                        // A purchase in installments ends after its cuotas.
+                                        if (
+                                            event.target.checked &&
+                                            getValues("ending") === "NEVER"
+                                        ) {
+                                            setValue("ending", "COUNT");
+                                        }
+                                    },
+                                })}
+                                type="checkbox"
+                                className="mt-0.5 size-4 accent-slate-900"
+                            />
+                            <span>
+                                <span className="block text-sm font-medium text-slate-700">
+                                    Compra en cuotas
+                                </span>
+                                <span className="block text-xs text-slate-500">
+                                    El cupo de la tarjeta reserva desde ya todas las cuotas que
+                                    faltan, como lo hace el banco.
+                                </span>
+                            </span>
+                        </label>
+                        {errors.installment?.message && (
+                            <span role="alert" className="mt-1.5 block text-xs text-red-600">
+                                {errors.installment.message}
+                            </span>
+                        )}
+                    </div>
+                )}
 
                 <fieldset>
                     <legend className="mb-1.5 text-sm font-medium text-slate-700">Termina</legend>
@@ -670,9 +707,14 @@ function toFormValues(
             endDate: "",
             totalRepetitions: "",
             shared: false,
+            card: account?.type === "CREDIT_CARD",
+            installment: false,
             splits: [],
         };
     }
+
+    // A card purged since keeps it a purchase in installments.
+    const account = accounts.find((candidate) => candidate.id === recurring.accountId);
 
     return {
         name: recurring.name,
@@ -695,6 +737,8 @@ function toFormValues(
         totalRepetitions:
             recurring.totalRepetitions === null ? "" : String(recurring.totalRepetitions),
         shared: types.find((type) => type.id === recurring.typeId)?.kind === "EXPENSE",
+        card: account ? account.type === "CREDIT_CARD" : recurring.isInstallment,
+        installment: recurring.isInstallment,
         splits: splits.map((split) => ({
             contactId: split.contactId,
             mode: split.mode,

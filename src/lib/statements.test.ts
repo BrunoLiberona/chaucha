@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { closingDate, dueAfter, nextMonth, statementFigures, statementOf } from "./statements";
-import type { CreditStatement, Transaction, TransactionItem } from "../types";
+import {
+    closingDate,
+    dueAfter,
+    nextMonth,
+    pendingCuotas,
+    statementFigures,
+    statementOf,
+} from "./statements";
+import type {
+    CreditStatement,
+    RecurringTransaction,
+    ScheduledOccurrence,
+    Transaction,
+    TransactionItem,
+} from "../types";
 
 /**
  * RF2. A card's periods and what each one owes are derived, never stored, so
@@ -229,5 +242,67 @@ describe("statementFigures", () => {
         expect(unpaid.state).toBe("UNPAID");
         expect(covered.paid).toBe(40000);
         expect(covered.state).toBe("PAID");
+    });
+});
+
+describe("pendingCuotas", () => {
+    const purchase: RecurringTransaction = {
+        ...stamps,
+        id: "tele",
+        userId: "user-1",
+        accountId: "visa",
+        typeId: "tecnologia",
+        name: "Televisor",
+        currency: "CLP",
+        amount: 50000,
+        recurrence: "MONTHLY",
+        startDate: "2026-08-15",
+        endDate: null,
+        totalRepetitions: 12,
+        referenceRate: null,
+        status: "ACTIVE",
+        isInstallment: true,
+    };
+
+    /**
+     * An occurrence of a recurrence, due on a day.
+     */
+    function due(
+        id: string,
+        date: string,
+        status: ScheduledOccurrence["status"],
+        recurringTransactionId = "tele",
+    ): ScheduledOccurrence {
+        return {
+            ...stamps,
+            id,
+            userId: "user-1",
+            recurringTransactionId,
+            savingScheduleId: null,
+            scheduledDate: date,
+            date,
+            amount: 50000,
+            exchangeRate: 1,
+            baseAmount: 50000,
+            status,
+            edited: false,
+        };
+    }
+
+    it("lists the cuotas due in the period nobody registered, of purchases on its card only", () => {
+        const netflix = { ...purchase, id: "netflix", isInstallment: false };
+        const occurrences = [
+            due("septiembre", "2026-09-15", "PENDING"),
+            due("pagada", "2026-09-16", "PAID"),
+            due("octubre", "2026-10-15", "PENDING"),
+            due("serie", "2026-09-10", "PENDING", "netflix"),
+        ];
+
+        expect(
+            pendingCuotas(october, [purchase, netflix], occurrences).map((cuota) => cuota.id),
+        ).toEqual(["octubre"]);
+        expect(
+            pendingCuotas(september, [purchase, netflix], occurrences).map((cuota) => cuota.id),
+        ).toEqual(["septiembre"]);
     });
 });

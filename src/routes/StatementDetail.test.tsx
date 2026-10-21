@@ -6,6 +6,7 @@ import StatementDetail from "./StatementDetail";
 import Statements from "./Statements";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
+import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
@@ -20,6 +21,7 @@ import type { Account, CreditStatement, Transfer, User } from "../types";
 const initialAccounts = useAccounts.getState();
 const initialTransactions = useTransactions.getState();
 const initialStatements = useStatements.getState();
+const initialRecurring = useRecurring.getState();
 const initialSession = useSession.getState();
 
 const stamps = {
@@ -146,6 +148,14 @@ const payment: Transfer = {
 let update: Mock;
 
 beforeEach(() => {
+    useRecurring.setState(initialRecurring, true);
+    useRecurring.setState({
+        status: "ready",
+        recurring: [],
+        occurrences: [],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-10-10T15:00:00.000Z"));
     update = vi.fn().mockResolvedValue(undefined);
@@ -246,6 +256,56 @@ describe("one statement", () => {
         expect(screen.getByRole("link", { name: "Pago del 30/09/2026" })).toHaveAttribute(
             "href",
             "/movimientos/traspasos/abono",
+        );
+    });
+
+    it("lists the cuotas due in it nobody registered yet, leading to confirm each", () => {
+        useRecurring.setState({
+            recurring: [
+                {
+                    ...stamps,
+                    id: "tele",
+                    userId: "user-1",
+                    accountId: "visa",
+                    typeId: "otros",
+                    name: "Televisor",
+                    currency: "CLP",
+                    amount: 50000,
+                    recurrence: "MONTHLY",
+                    startDate: "2026-08-15",
+                    endDate: null,
+                    totalRepetitions: 12,
+                    referenceRate: null,
+                    status: "ACTIVE",
+                    isInstallment: true,
+                },
+            ],
+            occurrences: [
+                {
+                    ...stamps,
+                    id: "cuota-2",
+                    userId: "user-1",
+                    recurringTransactionId: "tele",
+                    savingScheduleId: null,
+                    scheduledDate: "2026-09-15",
+                    date: "2026-09-15",
+                    amount: 50000,
+                    exchangeRate: 1,
+                    baseAmount: 50000,
+                    status: "PENDING",
+                    edited: false,
+                },
+            ],
+        });
+
+        renderAt("/facturaciones/sep");
+
+        const cuotas = screen.getByRole("heading", { name: "Cuotas por confirmar" }).parentElement;
+        if (!cuotas) throw new Error("No cuotas card");
+        expect(cuotas).toHaveTextContent("Televisor15/09/2026$50.000");
+        expect(within(cuotas).getByRole("link", { name: "Confirmar" })).toHaveAttribute(
+            "href",
+            "/movimientos/nueva?instancia=cuota-2",
         );
     });
 

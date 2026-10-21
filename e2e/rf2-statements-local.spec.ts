@@ -5,8 +5,9 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
  * browser: a card's periods appear from its closing day, a purchase on the
  * closing day belongs to the period it closes and can be moved to the next,
  * paying is a transfer from the card's paying account, the bank's shifted
- * closing is fixed by hand, and purging the card takes its statements while
- * its purchases stay. The clock is fixed on Saturday 10 October 2026.
+ * closing is fixed by hand, purging the card takes its statements while its
+ * purchases stay, and a purchase in installments holds the card's credit from
+ * day one. The clock is fixed on Saturday 10 October 2026.
  */
 
 test.beforeEach(async ({ page }) => {
@@ -186,4 +187,49 @@ test("purging the card takes its statements, and its purchases stay without it",
 
     await page.goto("/movimientos?mes=2026-09");
     await expect(page.getByRole("link", { name: /Zapatos/ })).toContainText("Sin cuenta");
+});
+
+test("a purchase in installments holds the card's credit, and its cuota waits in its statement", async ({
+    page,
+}) => {
+    await startWithCard(page);
+
+    // Twelve cuotas of $50.000 from 15 September: the first is already due.
+    await page.goto("/recurrentes/nueva");
+    await page.getByLabel("Nombre").fill("Televisor");
+    await choose(page.getByLabel("Categoría"), "Compra a Cuotas");
+    await page.getByLabel("Cuenta predeterminada").selectOption({ label: "Visa" });
+    await page.getByLabel(/Monto predeterminado/).fill("50000");
+    await page.getByLabel("Fecha de inicio").fill("15/09/2026");
+    await page.getByLabel(/Compra en cuotas/).check();
+    await page.getByLabel(/Número de repeticiones/).fill("12");
+    await page.getByRole("button", { name: "Registrar recurrencia" }).click();
+    await expect(page).toHaveURL(/\/recurrentes\/todas$/);
+
+    // The whole purchase is held, though nothing was charged yet.
+    await page.goto("/cuentas");
+    const visa = page.getByRole("link", { name: /^Visa/ });
+    await expect(visa).toContainText("$400.000");
+    await expect(visa).toContainText("deuda total $600.000");
+
+    // September's statement shows the cuota the bank billed, to confirm.
+    await page.goto("/cuentas");
+    await page.getByRole("link", { name: /Facturación abierta|Facturaciones/ }).click();
+    await page.getByRole("link", { name: /23\/08\/2026 al 22\/09\/2026/ }).click();
+    const cuotas = page.locator("section").filter({ hasText: "Cuotas por confirmar" });
+    await expect(cuotas).toContainText("Televisor");
+    await expect(cuotas).toContainText("15/09/2026");
+    await cuotas.getByRole("link", { name: "Confirmar" }).click();
+    await page.getByRole("button", { name: "Registrar pago" }).click();
+    await expect(page).toHaveURL(/\/recurrentes/);
+
+    // Confirmed, it moves from held to owed: the credit stays the same.
+    await page.goto("/cuentas");
+    await expect(visa).toContainText("$400.000");
+    await expect(visa).toContainText("deuda total $600.000");
+    await page.getByRole("link", { name: /Por pagar \$50\.000/ }).click();
+    await page.getByRole("link", { name: /23\/08\/2026 al 22\/09\/2026/ }).click();
+    await expect(page.locator("section").filter({ hasText: "Cuotas por confirmar" })).toHaveCount(
+        0,
+    );
 });

@@ -45,12 +45,12 @@ function anAccount(overrides: Partial<Account> = {}): Account {
 }
 
 describe("schema", () => {
-    it("declares version 14 with the indexes the queries need", () => {
+    it("declares version 15 with the indexes the queries need", () => {
         // A failure here means someone edited an existing `.version()` instead
         // of adding a new one. Doing that leaves devices that already ran the
         // old version with a schema nobody upgrades. Every new table or index
         // goes in as an additional version, with its own migration test below.
-        expect(db.verno).toBe(14);
+        expect(db.verno).toBe(15);
         expect(db.users.schema.primKey.keyPath).toBe("id");
         expect(db.users.schema.indexes.map((index) => index.name).sort()).toEqual([
             "uid",
@@ -368,7 +368,11 @@ describe("upgrade from version 7", () => {
             contactId: "ana",
         } as never);
 
-        expect(await db.recurringTransactions.get("r-1")).toEqual({ id: "r-1", userId: "user-1" });
+        expect(await db.recurringTransactions.get("r-1")).toEqual({
+            id: "r-1",
+            userId: "user-1",
+            isInstallment: false,
+        });
         const splits = await db.recurringSplits.where("contactId").equals("ana").toArray();
         expect(splits.map((split) => split.id)).toEqual(["s-1"]);
         expect(await db.contacts.count()).toBe(0);
@@ -672,6 +676,28 @@ describe("upgrade from version 13", () => {
         });
         expect(await db.creditStatements.count()).toBe(0);
         expect(await db.transfers.where("statementId").equals("s-1").count()).toBe(0);
+    });
+});
+
+describe("upgrade from version 14", () => {
+    it("marks the recurrences of a device that ran the statements as no purchase in installments", async () => {
+        db.close();
+        await Dexie.delete("payments-app");
+        const old = new Dexie("payments-app");
+        old.version(14).stores({
+            users: "id, uid, updatedAt",
+            recurringTransactions: "id, userId, accountId, typeId, updatedAt",
+        });
+        await old.table("recurringTransactions").add({ id: "r-1", userId: "user-1" });
+        old.close();
+
+        await db.open();
+
+        expect(await db.recurringTransactions.get("r-1")).toEqual({
+            id: "r-1",
+            userId: "user-1",
+            isInstallment: false,
+        });
     });
 });
 

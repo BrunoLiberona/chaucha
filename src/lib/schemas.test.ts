@@ -838,6 +838,8 @@ describe("recurringSchema", () => {
         endDate: "",
         totalRepetitions: "",
         shared: false,
+        card: false,
+        installment: false,
         splits: [],
     };
 
@@ -863,6 +865,7 @@ describe("recurringSchema", () => {
             endDate: null,
             totalRepetitions: null,
             referenceRate: null,
+            isInstallment: false,
             splits: [],
         });
     });

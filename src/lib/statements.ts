@@ -1,6 +1,13 @@
 import { addDays } from "./recurrence";
 import { timestampToDay, transactionTotal } from "./transactions";
-import type { CreditStatement, Transaction, TransactionItem, Transfer } from "../types";
+import type {
+    CreditStatement,
+    RecurringTransaction,
+    ScheduledOccurrence,
+    Transaction,
+    TransactionItem,
+    Transfer,
+} from "../types";
 
 /**
  * The day a card closes in a month, `YYYY-MM-DD`: its closing day, or the
@@ -125,6 +132,40 @@ export function statementFigures(
                 ? "PARTIALLY_PAID"
                 : "UNPAID";
     return { movements, billed, paid, state };
+}
+
+/**
+ * The cuotas of purchases in installments on the statement's card that fall
+ * due in its period and nobody marked paid yet (decision 92), by date. The
+ * bank bills them whether or not they were registered here, so the statement
+ * shows them apart from what it billed.
+ */
+export function pendingCuotas(
+    statement: CreditStatement,
+    recurring: RecurringTransaction[],
+    occurrences: ScheduledOccurrence[],
+): ScheduledOccurrence[] {
+    const purchases = new Set(
+        recurring
+            .filter(
+                (purchase) =>
+                    purchase.isInstallment &&
+                    !purchase.deletedAt &&
+                    purchase.accountId === statement.accountId,
+            )
+            .map((purchase) => purchase.id),
+    );
+    return occurrences
+        .filter(
+            (occurrence) =>
+                occurrence.recurringTransactionId !== null &&
+                purchases.has(occurrence.recurringTransactionId) &&
+                !occurrence.deletedAt &&
+                occurrence.status === "PENDING" &&
+                statement.startDate <= occurrence.date &&
+                occurrence.date <= statement.endDate,
+        )
+        .sort((a, b) => a.date.localeCompare(b.date));
 }
 
 /** How each state of a statement is named in the interface. */

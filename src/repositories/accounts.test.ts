@@ -229,6 +229,7 @@ describe("updateAccount", () => {
             totalRepetitions: null,
             referenceRate: null,
             status: "ACTIVE" as const,
+            isInstallment: false,
         };
         await db.recurringTransactions.put({
             ...stamps,

@@ -533,6 +533,8 @@ export const recurringSchema = z
         endDate: z.string(),
         totalRepetitions: z.string(),
         shared: z.boolean(),
+        card: z.boolean(),
+        installment: z.boolean(),
         splits: z.array(
             z.object({
                 contactId: z.string(),
@@ -574,6 +576,13 @@ export const recurringSchema = z
             } else totalRepetitions = count;
         }
 
+        // A purchase in installments, only an expense on a card, ends
+        // (decision 92).
+        const isInstallment = values.installment && values.card && values.shared;
+        if (isInstallment && values.ending === "NEVER") {
+            issue("installment", "Una compra en cuotas termina: indica cuántas cuotas son");
+        }
+
         // The rate, only when there is none to project with.
         let referenceRate: number | null = null;
         if (values.askRate && values.currency !== values.baseCurrency) {
@@ -607,6 +616,7 @@ export const recurringSchema = z
             endDate,
             totalRepetitions,
             referenceRate,
+            isInstallment,
             splits,
         };
     });

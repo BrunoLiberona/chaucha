@@ -209,6 +209,19 @@ class AppDatabase extends Dexie {
                     });
             });
 
+        // RF2. A recurrence may be a purchase in installments on a card
+        // (decision 92). None was until now, which the upgrade writes down.
+        this.version(15)
+            .stores({})
+            .upgrade(async (transaction) => {
+                await transaction
+                    .table<RecurringTransaction>("recurringTransactions")
+                    .toCollection()
+                    .modify((recurring) => {
+                        recurring.isInstallment = false;
+                    });
+            });
+
         this.use(
             outboxMiddleware(
                 () => {
