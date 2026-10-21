@@ -254,6 +254,25 @@ describe("the monthly summary", () => {
         expect(figure("Queda del ingreso")).toBe("$690.000");
     });
 
+    it("spells out how what is available and what is left of the income come out", () => {
+        renderAt();
+
+        const summary = screen.getByRole("region", { name: "Presupuesto del mes" });
+        expect(summary).toHaveTextContent("Presupuestado − gastado − comprometido");
+        expect(summary).toHaveTextContent("Ingreso esperado − gastado − comprometido");
+    });
+
+    it("explains what each figure is on asking, and hides it again", async () => {
+        const events = userEvent.setup();
+        renderAt();
+
+        await events.click(screen.getByRole("button", { name: "Qué es Comprometido" }));
+        expect(screen.getByRole("tooltip")).toHaveTextContent(/Lo que debes y vence este mes/);
+
+        await events.keyboard("{Escape}");
+        expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    });
+
     it("lists each category with its subcategories, marking the ones over budget", () => {
         renderAt();
 
@@ -419,7 +438,7 @@ describe("the month with debts", () => {
         renderAt();
 
         expect(figure("Gastado")).toBe("$200.000");
-        expect(screen.getByText("Sin $10.000 adjudicado a otros")).toBeInTheDocument();
+        expect(screen.getByText("Además pagaste $10.000 por otros")).toBeInTheDocument();
         expect(screen.getByRole("link", { name: "$10.000 adjudicado a otros" })).toHaveAttribute(
             "href",
             "/deudas?tipo=a-favor&estado=todas&origen=2026-10&categoria=salud",
@@ -472,6 +491,50 @@ describe("the month with debts", () => {
         ).toBeInTheDocument();
         expect(screen.queryByRole("link", { name: /por cobrar/ })).not.toBeInTheDocument();
     });
+
+    it("adds up what people still owe, from any month, apart from the budget", () => {
+        useDebts.setState({
+            debts: [
+                aDebt("farmacia-ana", {
+                    direction: "RECEIVABLE",
+                    originId: "farmacia-0",
+                    amount: 10000,
+                    baseAmount: 10000,
+                    paidAmount: 4000,
+                    paidBaseAmount: 4000,
+                    status: "PARTIALLY_PAID",
+                }),
+                aDebt("prestamo-junio", {
+                    direction: "RECEIVABLE",
+                    amount: 50000,
+                    baseAmount: 50000,
+                    dueDate: "2026-06-30",
+                }),
+                aDebt("cobrada", {
+                    direction: "RECEIVABLE",
+                    paidAmount: 25000,
+                    paidBaseAmount: 25000,
+                    status: "PAID",
+                }),
+                aDebt("por-aprobar", { direction: "RECEIVABLE", approvalStatus: "PENDING" }),
+                aDebt("le-debo"),
+            ],
+        });
+        renderAt();
+
+        expect(figure("Por cobrar")).toBe("$56.000");
+        expect(figure("Gastado")).toBe("$200.000");
+        expect(screen.getByRole("link", { name: "Ver lo que te deben" })).toHaveAttribute(
+            "href",
+            "/deudas?tipo=a-favor",
+        );
+    });
+
+    it("leaves out what is owed when nobody owes anything", () => {
+        renderAt();
+
+        expect(screen.queryByText("Por cobrar")).not.toBeInTheDocument();
+    });
 });
 
 describe("the month's savings", () => {
@@ -498,7 +561,7 @@ describe("the month's savings", () => {
         };
     }
 
-    it("shows what is set aside apart, against what is available, without touching it", () => {
+    it("shows what is set aside apart, against what the income leaves, without touching it", () => {
         useSavings.setState({
             savings: [
                 {
@@ -534,8 +597,9 @@ describe("the month's savings", () => {
             "$20.000",
         );
         expect(savings).toHaveTextContent("$10.000 ahorrado, $10.000 por ahorrar");
-        expect(within(savings).getByText("Del disponible").nextElementSibling).toHaveTextContent(
-            "50 %",
+        // 20.000 of the 690.000 the income leaves.
+        expect(within(savings).getByText("Del ingreso").nextElementSibling).toHaveTextContent(
+            "3 %",
         );
         expect(figure("Disponible")).toBe("$40.000");
     });

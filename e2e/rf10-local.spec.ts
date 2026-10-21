@@ -123,7 +123,8 @@ test("resolves the month's savings in order, executes one as a transfer, and und
     await expect(budget).toContainText(/Disponible\s*\$180\.000/);
     const savings = page.getByRole("region", { name: "Ahorros del mes" });
     await expect(savings).toContainText(/Ahorro del mes\s*\$150\.000/);
-    await expect(savings).toContainText(/Del disponible\s*83 %/);
+    // No income registered, so nothing is left of it to save from.
+    await expect(savings).toContainText(/Del ingreso\s*—/);
 
     // Executing the computed one moves what the month leaves for it, 50.000.
     // Opened by its address: arriving through the link can reset the form

@@ -1,5 +1,5 @@
 import type { JSX } from "react";
-import { useEffect } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { MonthPicker } from "../components/monthPicker";
 import { monthFigures, type CategoryFigures } from "../lib/budget";
@@ -23,8 +23,10 @@ import type { YearMonth } from "../types";
  * figures, the ones over budget marked. A category opens its movements of
  * that month, what it has committed opens its pending occurrences (RF7) and
  * debts (RF9), and what it adjudicated to other people the debts born from
- * it. The month's savings show apart, against what is available, since they
- * belong to no category (RF10, decision 12).
+ * it. What people still owe shows apart, from any month, since collecting it
+ * moves no budget. The month's savings show apart too, against what the
+ * income leaves, since they belong to no category (RF10, decisions 12 and 93).
+ * Each figure says what it is on asking.
  */
 export default function Dashboard(): JSX.Element | null {
     const user = useSession((s) => s.user);
@@ -84,6 +86,17 @@ export default function Dashboard(): JSX.Element | null {
         user.timezone,
     );
     const saved = savingsOfMonth(figures, month, savings, savingOccurrences);
+    // What people owe the user today, whatever month it was born in.
+    const receivable = debts
+        .filter(
+            (debt) =>
+                !debt.deletedAt &&
+                debt.direction === "RECEIVABLE" &&
+                (debt.status === "OPEN" || debt.status === "PARTIALLY_PAID") &&
+                debt.approvalStatus !== "PENDING" &&
+                debt.approvalStatus !== "REJECTED",
+        )
+        .reduce((sum, debt) => sum + Math.max(0, debt.baseAmount - debt.paidBaseAmount), 0);
     // The month's pending occurrences, by their due dates.
     const pendingOfMonth = `/recurrentes?desde=${month}-01&hasta=${addDays(addMonths(`${month}-01`, 1), -1)}`;
     // A shortfall reads "-$27.000": the Chilean format would put the minus
@@ -155,24 +168,32 @@ export default function Dashboard(): JSX.Element | null {
                                 Presupuesto del mes
                             </h2>
                             <dl className="grid grid-cols-2 gap-4">
-                                <Figure label="Presupuestado" value={money(figures.planned)} />
+                                <Figure
+                                    label="Presupuestado"
+                                    value={money(figures.planned)}
+                                    info="La suma de los presupuestos de tus categorías este mes."
+                                />
                                 <Figure
                                     label="Gastado"
                                     value={money(figures.spent)}
                                     hint={
                                         figures.adjudicated > 0
-                                            ? `Sin ${money(figures.adjudicated)} adjudicado a otros`
+                                            ? `Además pagaste ${money(figures.adjudicated)} por otros`
                                             : undefined
                                     }
+                                    info="Lo que gastaste para ti este mes. Lo que pagaste por otras personas no cuenta: queda en las deudas que te deben."
                                 />
                                 <Figure
                                     label="Comprometido"
                                     value={money(figures.committed)}
                                     hint="Deudas y recurrencias pendientes"
+                                    info="Lo que debes y vence este mes, más las recurrencias de gasto que faltan. Pesa en el presupuesto desde ya."
                                 />
                                 <Figure
                                     label="Disponible"
                                     value={money(figures.available)}
+                                    hint="Presupuestado − gastado − comprometido"
+                                    info="Lo que te queda del presupuesto para gastar este mes."
                                     alert={figures.available < 0}
                                 />
                             </dl>
@@ -190,22 +211,42 @@ export default function Dashboard(): JSX.Element | null {
                                             ? `${money(figures.income)} recibido, ${money(figures.pendingIncome)} por recibir`
                                             : undefined
                                     }
+                                    info="Lo que ya recibiste este mes más lo que esperan tus recurrencias de ingreso pendientes."
                                 />
                                 <Figure
                                     label="Queda del ingreso"
                                     value={money(figures.incomeLeft)}
-                                    hint="Tras lo gastado y comprometido"
+                                    hint="Ingreso esperado − gastado − comprometido"
+                                    info="Lo que te sobra del ingreso del mes, contando con que te devuelvan lo que pagaste por otros."
                                     alert={figures.incomeLeft < 0}
                                 />
+                                {receivable > 0 && (
+                                    <Figure
+                                        label="Por cobrar"
+                                        value={money(receivable)}
+                                        hint="De este mes y los anteriores"
+                                        info="Lo que te deben hoy, de cualquier mes. Cobrarlo no cambia el presupuesto: entra al saldo de tus cuentas."
+                                    />
+                                )}
                             </dl>
-                            {(figures.committed > 0 || figures.pendingIncome > 0) && (
-                                <Link
-                                    to={pendingOfMonth}
-                                    className="inline-block text-sm font-medium text-slate-600 underline underline-offset-2 hover:text-slate-900"
-                                >
-                                    Ver lo pendiente del mes
-                                </Link>
-                            )}
+                            <div className="flex flex-wrap gap-x-4 gap-y-1">
+                                {(figures.committed > 0 || figures.pendingIncome > 0) && (
+                                    <Link
+                                        to={pendingOfMonth}
+                                        className="inline-block text-sm font-medium text-slate-600 underline underline-offset-2 hover:text-slate-900"
+                                    >
+                                        Ver lo pendiente del mes
+                                    </Link>
+                                )}
+                                {receivable > 0 && (
+                                    <Link
+                                        to="/deudas?tipo=a-favor"
+                                        className="inline-block text-sm font-medium text-slate-600 underline underline-offset-2 hover:text-slate-900"
+                                    >
+                                        Ver lo que te deben
+                                    </Link>
+                                )}
+                            </div>
                         </section>
 
                         {saved.total > 0 && (
@@ -225,15 +266,17 @@ export default function Dashboard(): JSX.Element | null {
                                                 ? `${money(saved.executed)} ahorrado, ${money(saved.pending)} por ahorrar`
                                                 : undefined
                                         }
+                                        info="Lo que tus ahorros apartan este mes, ya ahorrado o por ahorrar. No pesa en ninguna categoría."
                                     />
                                     <Figure
-                                        label="Del disponible"
+                                        label="Del ingreso"
                                         value={
-                                            figures.available > 0
-                                                ? `${String(Math.round((saved.total / figures.available) * 100))} %`
+                                            figures.incomeLeft > 0
+                                                ? `${String(Math.round((saved.total / figures.incomeLeft) * 100))} %`
                                                 : "—"
                                         }
-                                        hint="Lo que el ahorro toma de lo que queda del presupuesto"
+                                        hint="Lo que el ahorro toma de lo que queda del ingreso"
+                                        info="El ahorro sale de lo que te sobra del ingreso, no del presupuesto de gastos. Sobre 100 % estás ahorrando más de lo que te sobra."
                                     />
                                 </dl>
                                 <Link
@@ -288,22 +331,75 @@ export default function Dashboard(): JSX.Element | null {
 }
 
 /**
- * One figure of the month with its label, red when it went negative.
+ * One figure of the month with its label, red when it went negative. What it
+ * is opens beside the label on hovering, focusing or tapping it, since a
+ * phone has no hover.
  */
 function Figure({
     label,
     value,
     hint,
+    info,
     alert = false,
 }: {
     label: string;
     value: string;
     hint?: string;
+    info: string;
     alert?: boolean;
 }): JSX.Element {
+    const [open, setOpen] = useState(false);
+    const tooltipId = useId();
+
     return (
         <div>
-            <dt className="text-sm text-slate-500">{label}</dt>
+            <dt className="relative flex items-center gap-1 text-sm text-slate-500">
+                {label}
+                <button
+                    type="button"
+                    aria-label={`Qué es ${label}`}
+                    aria-expanded={open}
+                    aria-describedby={open ? tooltipId : undefined}
+                    className="rounded-full text-slate-400 hover:text-slate-600 focus-visible:text-slate-600"
+                    onClick={() => {
+                        setOpen(true);
+                    }}
+                    onMouseEnter={() => {
+                        setOpen(true);
+                    }}
+                    onMouseLeave={() => {
+                        setOpen(false);
+                    }}
+                    onBlur={() => {
+                        setOpen(false);
+                    }}
+                    onKeyDown={(event) => {
+                        if (event.key === "Escape") setOpen(false);
+                    }}
+                >
+                    <svg
+                        viewBox="0 0 20 20"
+                        fill="currentColor"
+                        className="size-4"
+                        aria-hidden="true"
+                    >
+                        <path
+                            fillRule="evenodd"
+                            d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.25v2.25a.75.75 0 0 0 1.5 0V10a1 1 0 0 0-1-1H9Z"
+                            clipRule="evenodd"
+                        />
+                    </svg>
+                </button>
+                {open && (
+                    <span
+                        id={tooltipId}
+                        role="tooltip"
+                        className="absolute top-full left-0 z-10 mt-1 w-64 rounded-lg bg-slate-900 px-3 py-2 text-xs text-white shadow-lg"
+                    >
+                        {info}
+                    </span>
+                )}
+            </dt>
             <dd
                 className={`text-lg font-semibold tabular-nums ${
                     alert ? "text-red-700" : "text-slate-900"
