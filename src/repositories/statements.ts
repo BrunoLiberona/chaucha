@@ -36,16 +36,23 @@ export async function listStatementPayments(userId: string): Promise<Transfer[]>
 
 /**
  * Materializes the statements of every active card with a closing day, from
- * the period of its oldest movement, or of its creation, up to the one open
- * today. It is lazy, like the occurrences (decision 9): it runs whenever the
- * statements are loaded, so a new period appears once the previous closes.
+ * the period of its oldest movement, or of its creation, or of the start of a
+ * purchase in installments on it, up to the one open today. It is lazy, like
+ * the occurrences (decision 9): it runs whenever the statements are loaded, so
+ * a new period appears once the previous closes.
  *
  * Closed periods are never touched. The open one follows the card's closing
  * and payment days unless the user edited its dates, so changing them on the
  * card moves it too.
  */
 export async function ensureStatements(userId: string): Promise<void> {
-    const tables = [db.creditStatements, db.accounts, db.transactions, db.users];
+    const tables = [
+        db.creditStatements,
+        db.accounts,
+        db.transactions,
+        db.recurringTransactions,
+        db.users,
+    ];
     await db.transaction("rw", tables, async () => {
         const user = await db.users.get(userId);
         if (!user) return;
@@ -166,18 +173,22 @@ async function statementsOf(accountId: string): Promise<CreditStatement[]> {
 }
 
 /**
- * The first day a card has anything on it: its oldest movement, or the day it
- * was registered if that is earlier or it has none.
+ * The first day a card has anything on it: its oldest movement, the start of
+ * a purchase in installments on it, whose first cuotas the bank billed before
+ * they were registered here (decision 92), or the day it was registered if
+ * that is earlier than both.
  */
 async function firstDay(card: Account, timezone: string): Promise<string> {
     const transactions = await db.transactions.where("accountId").equals(card.id).toArray();
-    return transactions
-        .filter((transaction) => !transaction.deletedAt)
-        .map((transaction) => timestampToDay(transaction.timestamp, timezone))
-        .reduce(
-            (first, day) => (day < first ? day : first),
-            timestampToDay(card.createdAt, timezone),
-        );
+    const purchases = await db.recurringTransactions.where("accountId").equals(card.id).toArray();
+    return [
+        ...transactions
+            .filter((transaction) => !transaction.deletedAt)
+            .map((transaction) => timestampToDay(transaction.timestamp, timezone)),
+        ...purchases
+            .filter((purchase) => purchase.isInstallment && !purchase.deletedAt)
+            .map((purchase) => purchase.startDate),
+    ].reduce((first, day) => (day < first ? day : first), timestampToDay(card.createdAt, timezone));
 }
 
 /**

@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import Accounts from "./Accounts";
 import { useAccounts } from "../stores/accounts";
+import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
@@ -18,6 +19,7 @@ import type { Account } from "../types";
 const initialAccounts = useAccounts.getState();
 const initialTransactions = useTransactions.getState();
 const initialStatements = useStatements.getState();
+const initialRecurring = useRecurring.getState();
 const initialSession = useSession.getState();
 
 /**
@@ -67,6 +69,14 @@ let restore: Mock;
 let purge: Mock;
 
 beforeEach(() => {
+    useRecurring.setState(initialRecurring, true);
+    useRecurring.setState({
+        status: "ready",
+        recurring: [],
+        occurrences: [],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+
     useSession.setState(initialSession, true);
     useStatements.setState(initialStatements, true);
     useStatements.setState({
@@ -185,6 +195,38 @@ describe("active accounts", () => {
         const row = within(activeList()).getByRole("link", { name: /Visa/ });
         expect(row).toHaveTextContent(/\$1\.200\.000/);
         expect(row).toHaveTextContent(/disponible de \$1\.500\.000/);
+    });
+
+    it("holds every cuota still to come of a purchase in installments, and says the whole debt", () => {
+        useRecurring.setState({
+            recurring: [
+                {
+                    id: "tele",
+                    createdAt: "2026-09-27T12:00:00.000Z",
+                    updatedAt: "2026-09-27T12:00:00.000Z",
+                    deletedAt: null,
+                    userId: "user-1",
+                    accountId: "visa",
+                    typeId: "tecnologia",
+                    name: "Televisor",
+                    currency: "CLP",
+                    amount: 100000,
+                    recurrence: "MONTHLY",
+                    startDate: "2026-10-15",
+                    endDate: null,
+                    totalRepetitions: 3,
+                    referenceRate: null,
+                    status: "ACTIVE",
+                    isInstallment: true,
+                },
+            ],
+        });
+
+        renderAccounts();
+
+        const row = within(activeList()).getByRole("link", { name: /Visa/ });
+        expect(row).toHaveTextContent(/\$900\.000/);
+        expect(row).toHaveTextContent("deuda total $600.000");
     });
 
     it("tells when a card pays from a deleted account", () => {

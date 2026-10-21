@@ -270,6 +270,11 @@ export interface Transfer extends Entity {
  *
  * `accountId` is null only after the account was purged, which also pauses
  * the recurrence until it gets another one.
+ *
+ * `isInstallment` marks a purchase in installments on a credit card: each
+ * occurrence is a cuota, and the card's available credit holds every cuota
+ * still to come from day one, as the bank does (decision 92). Only an expense
+ * that ends does.
  */
 export interface RecurringTransaction extends Entity {
     userId: string;
@@ -284,6 +289,7 @@ export interface RecurringTransaction extends Entity {
     totalRepetitions: number | null;
     referenceRate: number | null;
     status: ScheduleStatus;
+    isInstallment: boolean;
 }
 
 /**

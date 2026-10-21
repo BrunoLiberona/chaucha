@@ -136,6 +136,7 @@ function aRecurrence(id: string, typeId: string, amount: number): RecurringTrans
         totalRepetitions: null,
         referenceRate: null,
         status: "ACTIVE",
+        isInstallment: false,
     };
 }
 

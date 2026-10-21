@@ -172,6 +172,7 @@ describe("projectedShares", () => {
         totalRepetitions: null,
         referenceRate: null,
         status: "ACTIVE",
+        isInstallment: false,
     } satisfies RecurringTransaction;
 
     /**

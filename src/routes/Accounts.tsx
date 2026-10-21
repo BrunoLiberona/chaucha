@@ -2,13 +2,19 @@ import type { JSX } from "react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Alert, Button, Card } from "../components/form";
-import { ACCOUNT_TYPE_LABELS, availableCredit, currentBalance } from "../lib/accounts";
+import {
+    ACCOUNT_TYPE_LABELS,
+    availableCredit,
+    currentBalance,
+    reservedInstallments,
+} from "../lib/accounts";
 import { dayToText } from "../lib/dates";
 import { formatMoney } from "../lib/money";
 import { BACK } from "../lib/scroll";
 import { statementFigures } from "../lib/statements";
 import { timestampToDay } from "../lib/transactions";
 import { useAccounts } from "../stores/accounts";
+import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
@@ -27,14 +33,20 @@ export default function Accounts(): JSX.Element {
     const loadTransactions = useTransactions((s) => s.load);
     const statementsStatus = useStatements((s) => s.status);
     const loadStatements = useStatements((s) => s.load);
+    const recurringStatus = useRecurring((s) => s.status);
+    const recurring = useRecurring((s) => s.recurring);
+    const occurrences = useRecurring((s) => s.occurrences);
+    const loadRecurring = useRecurring((s) => s.load);
 
-    // Balances need the transactions, and a card's line its statements, so
-    // all are read before showing any.
+    // Balances need the transactions, a card's line its statements, and its
+    // available credit the purchases in installments, so all are read before
+    // showing any.
     useEffect(() => {
         void load();
         void loadTransactions();
         void loadStatements();
-    }, [load, loadTransactions, loadStatements]);
+        void loadRecurring();
+    }, [load, loadTransactions, loadStatements, loadRecurring]);
 
     const active = accounts.filter((account) => !account.deletedAt);
     const deleted = accounts.filter((account) => account.deletedAt);
@@ -53,7 +65,9 @@ export default function Accounts(): JSX.Element {
                     </Link>
                 </header>
 
-                {[status, transactionsStatus, statementsStatus].some((s) => s !== "ready") ? (
+                {[status, transactionsStatus, statementsStatus, recurringStatus].some(
+                    (s) => s !== "ready",
+                ) ? (
                     <p className="text-sm text-slate-500">Cargando…</p>
                 ) : (
                     <>
@@ -70,6 +84,11 @@ export default function Accounts(): JSX.Element {
                                             account={account}
                                             accounts={accounts}
                                             balance={currentBalance(account, transactions)}
+                                            reserved={reservedInstallments(
+                                                account.id,
+                                                recurring,
+                                                occurrences,
+                                            )}
                                         />
                                     ))}
                                 </ul>
@@ -93,18 +112,22 @@ export default function Accounts(): JSX.Element {
 }
 
 /**
- * One active account: what it is, and its balance or available credit.
+ * One active account: what it is, and its balance or available credit. A card
+ * with purchases in installments also says its whole debt, the cuotas still
+ * to come included (decision 92).
  */
 function AccountRow({
     account,
     accounts,
     balance,
+    reserved,
 }: {
     account: Account;
     accounts: Account[];
     balance: number;
+    reserved: number;
 }): JSX.Element {
-    const available = availableCredit(account, balance);
+    const available = availableCredit(account, balance, reserved);
     const payer = accounts.find((other) => other.id === account.paymentAccountId);
 
     // The statement line only says what the user actually filled in.
@@ -140,6 +163,11 @@ function AccountRow({
                             <p className="text-xs text-slate-500">
                                 disponible de {formatMoney(account.creditLimit, account.currency)}
                             </p>
+                            {reserved > 0 && (
+                                <p className="text-xs text-slate-500">
+                                    deuda total {formatMoney(reserved - balance, account.currency)}
+                                </p>
+                            )}
                         </>
                     ) : (
                         <>

@@ -174,6 +174,7 @@ const rent: RecurringTransaction = {
     totalRepetitions: null,
     referenceRate: null,
     status: "ACTIVE",
+    isInstallment: false,
 };
 
 /**

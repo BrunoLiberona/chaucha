@@ -106,6 +106,7 @@ const rent: RecurringTransaction = {
     totalRepetitions: 12,
     referenceRate: null,
     status: "ACTIVE",
+    isInstallment: false,
 };
 
 /**
@@ -276,6 +277,7 @@ describe("a new recurrence", () => {
             endDate: null,
             totalRepetitions: null,
             referenceRate: null,
+            isInstallment: false,
             splits: [],
         });
         expect(await screen.findByText("Lista de recurrencias")).toBeInTheDocument();
@@ -331,6 +333,67 @@ describe("a new recurrence", () => {
         await events.click(screen.getByRole("button", { name: "Registrar recurrencia" }));
 
         expect(await screen.findByText("La cuenta está eliminada")).toBeInTheDocument();
+    });
+});
+
+describe("a purchase in installments (decision 92)", () => {
+    beforeEach(() => {
+        useAccounts.setState({
+            accounts: [
+                anAccount("rut", "Cuenta RUT"),
+                anAccount("visa", "Visa", { type: "CREDIT_CARD", creditLimit: 1000000 }),
+            ],
+        });
+    });
+
+    it("is offered only for an expense on a credit card", async () => {
+        const events = userEvent.setup();
+        renderAt("/recurrentes/nueva");
+
+        await events.selectOptions(screen.getByLabelText("Categoría"), "arriendo-type");
+        expect(screen.queryByLabelText(/Compra en cuotas/)).not.toBeInTheDocument();
+        await events.selectOptions(screen.getByLabelText("Cuenta predeterminada"), "visa");
+        expect(screen.getByLabelText(/Compra en cuotas/)).toBeInTheDocument();
+        await events.selectOptions(screen.getByLabelText("Categoría"), "sueldo");
+        expect(screen.queryByLabelText(/Compra en cuotas/)).not.toBeInTheDocument();
+    });
+
+    it("ends after its cuotas, and reaches the store as such", async () => {
+        const events = userEvent.setup();
+        renderAt("/recurrentes/nueva");
+
+        await events.type(screen.getByLabelText("Nombre"), "Televisor");
+        await events.selectOptions(screen.getByLabelText("Categoría"), "arriendo-type");
+        await events.selectOptions(screen.getByLabelText("Cuenta predeterminada"), "visa");
+        await events.type(screen.getByLabelText("Monto predeterminado (CLP)"), "50000");
+        await events.click(screen.getByLabelText(/Compra en cuotas/));
+        expect(screen.getByRole("radio", { name: "Tras N veces" })).toBeChecked();
+        await events.type(screen.getByLabelText(/Número de repeticiones/), "12");
+        await events.click(screen.getByRole("button", { name: "Registrar recurrencia" }));
+
+        expect(actions.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                accountId: "visa",
+                totalRepetitions: 12,
+                isInstallment: true,
+            }),
+        );
+    });
+
+    it("refuses one that never ends", async () => {
+        const events = userEvent.setup();
+        renderAt("/recurrentes/nueva");
+
+        await events.type(screen.getByLabelText("Nombre"), "Televisor");
+        await events.selectOptions(screen.getByLabelText("Categoría"), "arriendo-type");
+        await events.selectOptions(screen.getByLabelText("Cuenta predeterminada"), "visa");
+        await events.type(screen.getByLabelText("Monto predeterminado (CLP)"), "50000");
+        await events.click(screen.getByLabelText(/Compra en cuotas/));
+        await events.click(screen.getByRole("radio", { name: "Nunca" }));
+        await events.click(screen.getByRole("button", { name: "Registrar recurrencia" }));
+
+        expect(await screen.findByText(/Una compra en cuotas termina/)).toBeInTheDocument();
+        expect(actions.create).not.toHaveBeenCalled();
     });
 });
 

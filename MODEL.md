@@ -111,6 +111,7 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 89 | Eliminar una tarjeta oculta sus facturaciones; purgarla las borra | El criterio de RF2 hablaba de eliminar, pero eliminar es lógico y se puede deshacer: restaurar la tarjeta devuelve sus facturaciones con las fechas que tenían. Purgarla las borra, y sus transacciones y los traspasos que las pagaban quedan sin facturación. Como con las cuentas, `push_changes` lo hace con `clock_timestamp()` y no con el `SET NULL` de la clave foránea, que no movería `updated_at` (decisión 69); lo que llega tarde para una tarjeta purgada se descarta o llega sin facturación |
 | 90 | Perder una facturación que nadie editó no se avisa | Si la versión local solo se materializó de los días de la tarjeta, que otra versión le gane no descarta nada que el usuario haya hecho. Una con `edited` sí se avisa, como cualquier edición (decisión 74) |
 | 91 | Los atajos de RF6 para tarjetas parten de la facturación | La facturación lista sus movimientos y lleva a la lista de movimientos filtrada por ella (`?facturacion=`), que reemplaza el mes y el rango de días, porque una facturación no es exactamente sus días. Comparar con una cuenta muestra lo que entró a esa cuenta en los mismos días frente a lo facturado, para ver si lo que se fue apartando alcanza |
+| 92 | Una compra en cuotas reserva el cupo completo desde el primer día, sin contar dos veces en el presupuesto | Sigue siendo una recurrencia con una instancia por cuota, cada una contando en su mes, y `RecurringTransaction.isInstallment` la marca: solo un gasto que termina, en una tarjeta de crédito. El cupo disponible descuenta además todas las cuotas por cobrar, leídas del calendario completo y no solo de los 12 meses materializados: una pendiente por su monto, una pagada u omitida por nada, una todavía no materializada por el monto de la compra. Una pausada sigue reservando, porque el banco la sigue cobrando; una eliminada no. La tarjeta muestra la deuda total, saldo más cuotas por cobrar. Se descartó registrar la compra completa como una transacción repartida en el presupuesto, que cambiaba la fórmula de `gastado`, y dos registros paralelos, fáciles de desincronizar. Las cuotas que vencen en un período y nadie confirmó se listan en su facturación para confirmarlas, porque el banco las factura igual; pagar la facturación no las marca. Los períodos de la tarjeta llegan hasta el inicio de sus compras en cuotas. Un dispositivo con la versión anterior sube la recurrencia sin el campo, y Postgres conserva lo que tenía |
 
 ---
 
@@ -484,6 +485,7 @@ RecurringTransaction
   totalRepetitions: Integer?
   referenceRate: Number?   // tasa para proyectar una moneda sin tasa conocida (decisión 44)
   status: ScheduleStatus
+  isInstallment: Boolean   // compra en cuotas con tarjeta de crédito (decisión 92)
 ```
 
 El próximo vencimiento y el conteo de repeticiones se derivan de `startDate` + `recurrence` + las ocurrencias; no se guardan como punteros móviles, que perdían la fecha de inicio original y hacían imposible reconstruir el calendario.
@@ -497,6 +499,8 @@ Cada fecha se cuenta desde `startDate`, nunca desde la anterior: una mensual del
 Eliminar una recurrencia no es un borrado lógico como el de la decisión 6: no se restaura. Se lleva sus ocurrencias pendientes; las pagadas y las omitidas se quedan, y las transacciones que las pagaron siguen contando.
 
 Las recurrencias de `kind = INCOME` también proyectan ocurrencias, y alimentan el ingreso esperado del mes en vez de consumir presupuesto.
+
+**Compras en cuotas** (decisión 92). `isInstallment` marca un gasto en una tarjeta de crédito que termina tras sus cuotas. Cada instancia es una cuota y pesa en su mes como cualquier otra, pero el cupo disponible de la tarjeta descuenta desde el primer día todas las que faltan, como lo hace el banco, y la tarjeta muestra su deuda total. Que termine lo exige también Postgres; que sea un gasto en una tarjeta, el cliente.
 
 ### RecurringSplit
 

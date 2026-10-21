@@ -1,9 +1,11 @@
+import { calendar } from "./recurrence";
 import { transactionTotal } from "./transactions";
 import type {
     Account,
     AccountType,
     RecurringTransaction,
     SavingSchedule,
+    ScheduledOccurrence,
     Transaction,
     TransactionItem,
 } from "../types";
@@ -47,12 +49,48 @@ export function currentBalance(
 }
 
 /**
- * What is still available on a credit account: the limit minus the debt. Null
- * on a debit account, which has no limit.
+ * What is still available on a credit account: the limit minus the debt, and
+ * minus what purchases in installments still hold of it (`reserved`). Null on
+ * a debit account, which has no limit.
  */
-export function availableCredit(account: Account, balance: number): number | null {
+export function availableCredit(account: Account, balance: number, reserved = 0): number | null {
     if (account.creditLimit === null) return null;
-    return account.creditLimit + balance;
+    return account.creditLimit + balance - reserved;
+}
+
+/**
+ * What a card holds for its purchases in installments (decision 92): every
+ * cuota still to come, as the bank reserves the whole purchase on day one
+ * while the balance only takes each cuota as it is paid. Read from each
+ * purchase's calendar, past the 12 months of materialized occurrences: a
+ * pending occurrence counts for its own amount, a paid or skipped one for
+ * nothing, and a date not materialized yet for the purchase's amount. A
+ * deleted purchase holds nothing; a paused one still does, since the bank
+ * keeps charging it.
+ */
+export function reservedInstallments(
+    cardId: string,
+    recurring: RecurringTransaction[],
+    occurrences: ScheduledOccurrence[],
+): number {
+    let reserved = 0;
+    for (const purchase of recurring) {
+        if (!purchase.isInstallment || purchase.deletedAt || purchase.accountId !== cardId) {
+            continue;
+        }
+
+        // Each cuota of its calendar, as far as it goes: it always ends.
+        const own = occurrences.filter(
+            (occurrence) =>
+                occurrence.recurringTransactionId === purchase.id && !occurrence.deletedAt,
+        );
+        for (const slot of calendar(purchase, "9999-12-31").slots) {
+            const occurrence = own.find((candidate) => candidate.scheduledDate === slot);
+            if (!occurrence) reserved += purchase.amount;
+            else if (occurrence.status === "PENDING") reserved += occurrence.amount;
+        }
+    }
+    return reserved;
 }
 
 /**

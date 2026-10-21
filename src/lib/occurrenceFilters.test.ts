@@ -44,6 +44,7 @@ function aRecurrence(
         totalRepetitions: null,
         referenceRate: null,
         status: "ACTIVE",
+        isInstallment: false,
     };
 }
 

@@ -13,6 +13,7 @@ import {
     updateAccount,
     type AccountInput,
 } from "./accounts";
+import { createRecurring } from "./recurring";
 import { createTransaction, updateTransaction, type TransactionInput } from "./transactions";
 import { createTransfer, updateTransfer, type TransferInput } from "./transfers";
 import { ensureDefaultTypes, listTypes } from "./transactionTypes";
@@ -174,6 +175,27 @@ describe("ensureStatements", () => {
         expect((await statementHolding("2026-08-01")).id).toBe(
             await derivedId(visa.id, "statement", "2026-08"),
         );
+    });
+
+    it("reaches back to the start of a purchase in installments, whose first cuotas were billed already", async () => {
+        await ensureStatements(user.id);
+        await createRecurring(user.id, {
+            accountId: visa.id,
+            typeId: otros.id,
+            name: "Televisor",
+            amount: 50000,
+            recurrence: "MONTHLY",
+            startDate: "2026-08-15",
+            endDate: null,
+            totalRepetitions: 12,
+            referenceRate: null,
+            isInstallment: true,
+            splits: [],
+        });
+
+        await ensureStatements(user.id);
+
+        expect((await periods())[0]).toBe("2026-07-23..2026-08-22");
     });
 
     it("derives each id from the card and the month it closes in, so two devices create the same row", async () => {

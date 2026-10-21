@@ -849,3 +849,68 @@ describe("listPaidTwice", () => {
         expect(await listPaidTwice(user.id)).toEqual([]);
     });
 });
+
+describe("purchases in installments (decision 92)", () => {
+    let visa: Account;
+
+    beforeEach(async () => {
+        visa = await createAccount(user.id, {
+            ...debit("Visa"),
+            type: "CREDIT_CARD",
+            creditLimit: 1000000,
+            statementClosingDay: 22,
+            paymentDueDay: 5,
+        });
+    });
+
+    it("are an expense on a credit card, ending after their cuotas", async () => {
+        const purchase = await createRecurring(
+            user.id,
+            rent({ accountId: visa.id, totalRepetitions: 12, isInstallment: true }),
+        );
+
+        expect(purchase.isInstallment).toBe(true);
+        expect((await createRecurring(user.id, rent())).isInstallment).toBe(false);
+    });
+
+    it("refuse a debit account, no end, or an income", async () => {
+        await expect(
+            createRecurring(user.id, rent({ totalRepetitions: 12, isInstallment: true })),
+        ).rejects.toThrow("Solo una compra con tarjeta de crédito va en cuotas");
+        await expect(
+            createRecurring(user.id, rent({ accountId: visa.id, isInstallment: true })),
+        ).rejects.toThrow("Una compra en cuotas termina");
+        await expect(
+            createRecurring(
+                user.id,
+                rent({
+                    accountId: visa.id,
+                    typeId: sueldo.id,
+                    totalRepetitions: 12,
+                    isInstallment: true,
+                }),
+            ),
+        ).rejects.toThrow("Solo un gasto va en cuotas");
+    });
+
+    it("stay so through an edit that leaves it out, and after their card is purged", async () => {
+        const purchase = await createRecurring(
+            user.id,
+            rent({ accountId: visa.id, totalRepetitions: 12, isInstallment: true }),
+        );
+
+        const renamed = await updateRecurring(
+            purchase.id,
+            rent({ accountId: visa.id, totalRepetitions: 12, name: "Televisor" }),
+        );
+        await deleteAccount(visa.id);
+        await purgeAccount(visa.id);
+        const orphan = await updateRecurring(
+            purchase.id,
+            rent({ accountId: null, totalRepetitions: 12, name: "Tele" }),
+        );
+
+        expect(renamed.isInstallment).toBe(true);
+        expect(orphan.isInstallment).toBe(true);
+    });
+});
