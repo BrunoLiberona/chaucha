@@ -77,6 +77,7 @@ Tres notas sobre el orden:
     - [x] Al eliminar una cuenta, las transacciones recurrentes y los ahorros que la tuvieran como cuenta predeterminada quedan pausados, requiriendo que el usuario asigne una nueva cuenta antes de reanudarlos.
     - [x] Purgar definitivamente una cuenta eliminada, dejando sus transacciones sin cuenta asociada pero sin eliminarlas.
     - [x] Visualizar el saldo actual de cada cuenta activa, calculado a partir del saldo inicial y sus transacciones.
+    - [ ] Al registrar o editar una cuenta, ingresar cuánto tiene hoy (el disponible, en una tarjeta de crédito) en vez del saldo o la deuda inicial, que es difícil de saber, y calcular desde ahí el saldo inicial descontando las transacciones ya registradas hasta hoy y, en una tarjeta, las cuotas reservadas. Falta decidir qué hacer con las compras que el banco aún no procesa, con las transacciones de fecha futura, y con que la deuda inicial no pertenezca a ninguna facturación.
     - [x] Para cuentas de tipo crédito, poder asociar fechas de facturación y de pago, para así poder revisar montos a pagar por mes, considerando las transacciones asociadas a cada cuenta en dichos períodos.
     - [x] Para cuentas de tipo crédito, poder marcar como pagadas las facturaciones, marcando de la misma manera los movimientos entre cuentas automáticamente.
     - [x] Al marcar una facturación como pagada, se genera el traspaso correspondiente desde la cuenta de pago asociada, según lo descrito en RF5.
