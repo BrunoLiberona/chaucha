@@ -16,6 +16,7 @@ Los requisitos están ordenados por **orden de desarrollo**, no por importancia:
 | RF10 | Gestionar Ahorros | RF5, RF6, RF7 |
 | RF11 | Gestionar Múltiples Monedas | RF4 |
 | RF12 | Sincronizar Datos entre Dispositivos | todos |
+| RF13 | Registrar Compras en Cuotas | RF2, RF7, RF8, RF9 |
 
 Tres notas sobre el orden:
 
@@ -440,3 +441,27 @@ Tres notas sobre el orden:
     - [x] **Proyecto real** (2026-10-14): `0013_sync.sql` aplicada en el proyecto hospedado; `supabase test db --linked` pasa las 10 suites, 224 de 224.
     - [x] **Proyecto real, etapa 2** (2026-10-15): `0014_purges.sql` aplicada en el proyecto hospedado; `supabase test db --linked` pasa las 11 suites, 234 de 234.
     - [x] **Proyecto real, etapa 3** (2026-10-16): `0015_conflicts.sql` aplicada en el proyecto hospedado; `supabase test db --linked` pasa las 12 suites, 268 de 268.
+
+## RF13: Registrar Compras en Cuotas
+
+- Descripción: Un usuario puede registrar una compra con tarjeta de crédito en cuotas desde una sección propia, sin tener que pasar por las recurrencias, indicando cuánto descuenta del cupo de la tarjeta y cuánto vale cada cuota. Reemplaza la casilla "Compra en cuotas" de las recurrencias (decisión 92).
+
+- Criterios de Aceptación:
+
+    - [ ] Registrar una compra en cuotas desde su propia sección, con propiedades Nombre, Tarjeta, Categoría, Monto de la compra (lo que descuenta del cupo), Número de cuotas, Primera cuota y Valor de la cuota.
+    - [ ] La primera cuota se elige entre las facturaciones de la tarjeta escogida, y cada cuota siguiente cae en la facturación que sigue.
+    - [ ] Registrar la compra sin el valor de la cuota cuando todavía no se conoce, y completarlo después. Mientras no se conoce, cada cuota cuenta como comprometido por el monto de la compra dividido por el número de cuotas, mostrado como estimado.
+    - [ ] Ingresar a mano el valor de cada cuota cuando no son de igual valor.
+    - [ ] El monto de la compra descuenta del cupo disponible de la tarjeta desde que se registra, sin sumarse al monto por pagar de ninguna facturación.
+    - [ ] Cada cuota se suma solo a la facturación en que vence, por su valor con interés, y cuenta en el presupuesto de su categoría en el mes de esa facturación.
+    - [ ] Elegir por tarjeta cómo libera el cupo una compra en cuotas: de a poco con cada cuota pagada, todo al pagar la última, o sin reservar más que las cuotas ya facturadas.
+    - [ ] Cuando el cupo se libera de a poco, cada cuota pagada libera su amortización real, es decir, la parte del monto de la compra que paga, no su valor con interés. Se calcula con los valores de las cuotas ingresados al crear la compra.
+    - [ ] Antes de pagar la primera facturación con una cuota de la compra, mostrar el valor de todas sus cuotas y pedir los que falten, para que la amortización salga correcta.
+    - [ ] Editar después el valor de cualquier cuota, recalculando la amortización de las que quedan, por si se ingresó mal.
+    - [ ] Definir un reparto por defecto de la compra hacia personas del círculo, como en RF7, y adjudicar cada cuota a personas al confirmarla, como cualquier movimiento (RF9).
+    - [ ] Pagar la facturación que contiene una cuota la descuenta de la cuenta desde la que se paga y libera el cupo que le corresponde, por el mismo traspaso de RF2, sin que la cuota se registre dos veces.
+    - [ ] La sección explica ese proceso en pantalla: la cuota se cobra en la facturación de la tarjeta, y lo que se paga desde otra cuenta es la facturación, no la cuota.
+    - [ ] Ver cada compra en cuotas con lo pagado, lo que falta y el cupo que todavía toma.
+    - [ ] Editar una compra en cuotas, afectando solo las cuotas que aún no se confirman.
+    - [ ] Eliminar una compra en cuotas, conservando las cuotas ya confirmadas y devolviendo el cupo que reservaba.
+    - [ ] Quitar "Compra a Cuotas" de las categorías predeterminadas, para que no se confunda con la sección. A quien ya la tenga se le conserva, y puede eliminarla como cualquier otra.
