@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { availableCredit, reservedInstallments, shortfallBefore } from "./accounts";
+import {
+    availableCredit,
+    currentBalance,
+    initialBalanceFor,
+    reservedInstallments,
+    shortfallBefore,
+    shownOn,
+} from "./accounts";
 import type {
     Account,
     RecurringTransaction,
@@ -68,6 +75,67 @@ function anOccurrence(
     };
 }
 
+/**
+ * A CLP account of the given type, with no movements of its own yet.
+ */
+function anAccount(id: string, type: Account["type"], overrides: Partial<Account> = {}): Account {
+    return {
+        ...stamps,
+        id,
+        userId: "user-1",
+        name: id,
+        institution: "Banco",
+        type,
+        currency: "CLP",
+        initialBalance: 0,
+        creditLimit: null,
+        statementClosingDay: null,
+        paymentDueDay: null,
+        paymentAccountId: null,
+        ...overrides,
+    };
+}
+
+/**
+ * A one-line movement on an account, signed from its side.
+ */
+function aMovement(
+    id: string,
+    accountId: string,
+    timestamp: string,
+    amount: number,
+): Transaction & { items: TransactionItem[] } {
+    return {
+        ...stamps,
+        id,
+        userId: "user-1",
+        accountId,
+        accountRate: null,
+        name: id,
+        timestamp,
+        statementId: null,
+        paidDebtId: null,
+        scheduledOccurrenceId: null,
+        transferId: null,
+        items: [
+            {
+                ...stamps,
+                id: `${id}-0`,
+                userId: "user-1",
+                transactionId: id,
+                typeId: "super",
+                name: id,
+                currency: "CLP",
+                quantity: 1,
+                amount,
+                exchangeRate: 1,
+                baseAmount: amount,
+                position: 0,
+            },
+        ],
+    };
+}
+
 describe("reservedInstallments", () => {
     it("holds every cuota to come, at what each pending one says, and none of those settled", () => {
         // August paid, September skipped, October pending at another amount,
@@ -95,6 +163,14 @@ describe("reservedInstallments", () => {
         ];
 
         expect(reservedInstallments("visa", recurring, [])).toBe(0);
+    });
+
+    it("holds only the purchases started by a day, as the bank shows them then", () => {
+        const later = aPurchase({ id: "notebook", startDate: "2026-10-21" });
+
+        expect(reservedInstallments("visa", [aPurchase(), later], [], "2026-10-20")).toBe(
+            12 * 50000,
+        );
     });
 
     it("keeps holding a paused purchase, which the bank keeps charging", () => {
@@ -127,71 +203,6 @@ describe("availableCredit", () => {
 });
 
 describe("shortfallBefore", () => {
-    /**
-     * A CLP account of the given type, with no movements of its own yet.
-     */
-    function anAccount(
-        id: string,
-        type: Account["type"],
-        overrides: Partial<Account> = {},
-    ): Account {
-        return {
-            ...stamps,
-            id,
-            userId: "user-1",
-            name: id,
-            institution: "Banco",
-            type,
-            currency: "CLP",
-            initialBalance: 0,
-            creditLimit: null,
-            statementClosingDay: null,
-            paymentDueDay: null,
-            paymentAccountId: null,
-            ...overrides,
-        };
-    }
-
-    /**
-     * A one-line movement on an account, signed from its side.
-     */
-    function aMovement(
-        id: string,
-        accountId: string,
-        timestamp: string,
-        amount: number,
-    ): Transaction & { items: TransactionItem[] } {
-        return {
-            ...stamps,
-            id,
-            userId: "user-1",
-            accountId,
-            accountRate: null,
-            name: id,
-            timestamp,
-            statementId: null,
-            paidDebtId: null,
-            scheduledOccurrenceId: null,
-            transferId: null,
-            items: [
-                {
-                    ...stamps,
-                    id: `${id}-0`,
-                    userId: "user-1",
-                    transactionId: id,
-                    typeId: "super",
-                    name: id,
-                    currency: "CLP",
-                    quantity: 1,
-                    amount,
-                    exchangeRate: 1,
-                    baseAmount: amount,
-                    position: 0,
-                },
-            ],
-        };
-    }
-
     it("carries what the checking and sight accounts closed the month before owing", () => {
         const accounts = [
             anAccount("falabella", "CHECKING", { initialBalance: 200000 }),
@@ -248,5 +259,92 @@ describe("shortfallBefore", () => {
         expect(before("2026-11")).toBe(100000);
         expect(before("2026-12")).toBe(100000);
         expect(before("2027-01")).toBe(50000);
+    });
+});
+
+describe("initialBalanceFor", () => {
+    const tz = "America/Santiago";
+    const rut = anAccount("rut", "SIGHT");
+    const visa = anAccount("visa", "CREDIT_CARD", { creditLimit: 1000000 });
+
+    // What the user registered: purchases up to the 20th, which the bank
+    // already shows, one on the 21st it does not show yet, and one dated next
+    // week.
+    const movements = [
+        aMovement("super", "rut", "2026-10-10T15:00:00.000Z", -40000),
+        aMovement("sueldo", "rut", "2026-10-01T15:00:00.000Z", 900000),
+        aMovement("bencina", "visa", "2026-10-15T15:00:00.000Z", -30000),
+        aMovement("cena", "visa", "2026-10-20T23:00:00.000Z", -20000),
+        aMovement("farmacia", "visa", "2026-10-21T15:00:00.000Z", -10000),
+        aMovement("viaje", "visa", "2026-10-29T15:00:00.000Z", -200000),
+    ];
+
+    it("takes what a debit account had from what the bank shows", () => {
+        const initial = initialBalanceFor(rut, 1200000, "2026-10-20", movements, [], [], tz);
+
+        expect(initial).toBe(1200000 - 900000 + 40000);
+        expect(currentBalance({ ...rut, initialBalance: initial }, movements)).toBe(1200000);
+    });
+
+    it("takes a card's movements and cuotas to come from its available credit", () => {
+        // 1.000.000 of limit, 600.000 held by the TV, 50.000 in purchases the
+        // bank already shows, and 150.000 available: 200.000 owed from before.
+        const tele = aPurchase();
+        const initial = initialBalanceFor(visa, 150000, "2026-10-20", movements, [tele], [], tz);
+
+        expect(initial).toBe(-(1000000 - 150000 - 50000 - 12 * 50000));
+        expect(
+            shownOn({ ...visa, initialBalance: initial }, "2026-10-20", movements, [tele], [], tz),
+        ).toBe(150000);
+    });
+
+    it("leaves for the balance what the bank does not show yet and what is still to come", () => {
+        // The bank lags a day: the purchase of the 21st and next week's trip
+        // are not in what it shows, so the app keeps counting them.
+        const initial = initialBalanceFor(visa, 950000, "2026-10-20", movements, [], [], tz);
+        const balance = currentBalance({ ...visa, initialBalance: initial }, movements);
+
+        expect(initial).toBe(0);
+        expect(availableCredit(visa, balance)).toBe(950000 - 10000 - 200000);
+    });
+
+    it("does not take what a purchase in installments started after the day holds", () => {
+        const later = aPurchase({ startDate: "2026-10-21" });
+
+        expect(initialBalanceFor(visa, 950000, "2026-10-20", movements, [later], [], tz)).toBe(0);
+    });
+
+    it("counts a movement in another currency for what reached the account", () => {
+        const dollars = {
+            ...aMovement("libro", "visa", "2026-10-05T15:00:00.000Z", -20),
+            accountRate: 950,
+        };
+
+        expect(initialBalanceFor(visa, 981000, "2026-10-20", [dollars], [], [], tz)).toBe(0);
+    });
+
+    it("ignores deleted movements and those of other accounts", () => {
+        const deleted = {
+            ...aMovement("devuelta", "rut", "2026-10-05T15:00:00.000Z", -5000),
+            deletedAt: "2026-10-06T12:00:00.000Z",
+        };
+        const other = aMovement("otra", "estado", "2026-10-05T15:00:00.000Z", -7000);
+
+        expect(initialBalanceFor(rut, 100000, "2026-10-20", [deleted, other], [], [], tz)).toBe(
+            100000,
+        );
+    });
+
+    it("reads each movement's day where the user lives", () => {
+        // The 20th at 23:00 in Santiago is already the 21st in UTC.
+        const late = [aMovement("cena", "rut", "2026-10-21T02:00:00.000Z", -20000)];
+
+        expect(initialBalanceFor(rut, 0, "2026-10-20", late, [], [], tz)).toBe(20000);
+        expect(initialBalanceFor(rut, 0, "2026-10-20", late, [], [], "UTC")).toBe(0);
+    });
+
+    it("starts an account with nothing registered from what the bank shows", () => {
+        expect(initialBalanceFor(rut, 250000, "2026-10-20", [], [], [], tz)).toBe(250000);
+        expect(initialBalanceFor(visa, 700000, "2026-10-20", [], [], [], tz)).toBe(-300000);
     });
 });

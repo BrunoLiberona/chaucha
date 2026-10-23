@@ -81,6 +81,7 @@ export default function Statements(): JSX.Element | null {
                             {own.map((statement) => {
                                 const figures = statementFigures(
                                     statement,
+                                    card,
                                     statements,
                                     transactions,
                                     payments,

@@ -5,6 +5,7 @@ import {
     nextMonth,
     pendingCuotas,
     statementFigures,
+    type StatementFigures,
     statementOf,
 } from "./statements";
 import type {
@@ -41,6 +42,9 @@ function aStatement(id: string, startDate: string, endDate: string): CreditState
         edited: false,
     };
 }
+
+// The Visa, registered with nothing owed.
+const visa = { initialBalance: 0, createdAt: "2026-08-01T12:00:00.000Z" };
 
 const september = aStatement("sep", "2026-08-23", "2026-09-22");
 const october = aStatement("oct", "2026-09-23", "2026-10-22");
@@ -173,6 +177,7 @@ describe("statementFigures", () => {
     it("bills the period's purchases less its refunds, at what reached the card", () => {
         const figures = statementFigures(
             october,
+            visa,
             statements,
             transactions,
             payments,
@@ -191,6 +196,7 @@ describe("statementFigures", () => {
     it("leaves a payment out of the period it falls in, and counts it for the statement it pays", () => {
         const figures = statementFigures(
             september,
+            visa,
             statements,
             transactions,
             payments,
@@ -207,6 +213,7 @@ describe("statementFigures", () => {
         expect(
             statementFigures(
                 october,
+                visa,
                 statements,
                 transactions,
                 [],
@@ -219,6 +226,7 @@ describe("statementFigures", () => {
     it("is to be paid once closed with nothing paid, and paid once the payments cover it", () => {
         const unpaid = statementFigures(
             september,
+            visa,
             statements,
             transactions,
             [],
@@ -227,6 +235,7 @@ describe("statementFigures", () => {
         );
         const covered = statementFigures(
             september,
+            visa,
             statements,
             [
                 ...transactions,
@@ -242,6 +251,40 @@ describe("statementFigures", () => {
         expect(unpaid.state).toBe("UNPAID");
         expect(covered.paid).toBe(40000);
         expect(covered.state).toBe("PAID");
+    });
+
+    it("bills what the card owed when registered in the period holding that day, and only there", () => {
+        // Registered on 10 September owing 200.000, paid in part.
+        const owing = { initialBalance: -200000, createdAt: "2026-09-10T12:00:00.000Z" };
+        const figures = (statement: CreditStatement): StatementFigures =>
+            statementFigures(
+                statement,
+                owing,
+                statements,
+                transactions,
+                payments,
+                "America/Santiago",
+                "2026-10-20",
+            );
+
+        expect(figures(september)).toMatchObject({
+            opening: 200000,
+            billed: 200000 + 40000,
+            paid: 30000,
+            state: "PARTIALLY_PAID",
+        });
+        expect(figures(october).opening).toBe(0);
+        expect(figures(october).billed).toBe(50000 - 5000 + 9500);
+    });
+
+    it("reads the day the card was registered where the user lives", () => {
+        // 22 September at 23:00 in Santiago is already the 23rd in UTC.
+        const late = { initialBalance: -200000, createdAt: "2026-09-23T02:00:00.000Z" };
+        const opening = (timezone: string): number =>
+            statementFigures(september, late, statements, [], [], timezone, "2026-10-20").opening;
+
+        expect(opening("America/Santiago")).toBe(200000);
+        expect(opening("UTC")).toBe(0);
     });
 });
 

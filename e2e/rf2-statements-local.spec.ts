@@ -32,7 +32,7 @@ async function startWithCard(page: Page): Promise<void> {
     await page.getByLabel("Nombre").fill("Cuenta RUT");
     await page.getByLabel("Banco o institución").fill("BancoEstado");
     await page.getByLabel("Tipo").selectOption("SIGHT");
-    await page.getByLabel(/Saldo inicial/).fill("500.000");
+    await page.getByLabel(/Saldo hoy/).fill("500.000");
     await page.getByRole("button", { name: "Crear cuenta" }).click();
     await expect(page).toHaveURL(/\/cuentas$/);
 
@@ -41,7 +41,7 @@ async function startWithCard(page: Page): Promise<void> {
     await page.getByLabel("Banco o institución").fill("Banco de Chile");
     await page.getByLabel("Tipo").selectOption("CREDIT_CARD");
     await page.getByLabel("Cupo", { exact: true }).fill("1.000.000");
-    await page.getByLabel(/Deuda inicial/).fill("0");
+    await page.getByLabel(/Disponible hoy/).fill("1.000.000");
     await page.getByLabel("Día de facturación").fill("22");
     await page.getByLabel("Día de pago").fill("5");
     await page.getByLabel(/Cuenta de pago/).selectOption({ label: "Cuenta RUT" });
@@ -232,4 +232,61 @@ test("a purchase in installments holds the card's credit, and its cuota waits in
     await expect(page.locator("section").filter({ hasText: "Cuotas por confirmar" })).toHaveCount(
         0,
     );
+});
+
+test("a card registered by what the bank shows works out its debt, billed in its first statement", async ({
+    page,
+}) => {
+    await startWithCard(page);
+
+    // What the user registered: a purchase the bank already shows, one from
+    // yesterday it does not show yet, a trip dated next week, and a TV in six
+    // cuotas of $50.000.
+    await purchase(page, "Zapatos", "01/10/2026", "80.000");
+    await purchase(page, "Polera", "09/10/2026", "20.000");
+    await purchase(page, "Viaje", "20/10/2026", "100.000");
+    await page.goto("/recurrentes/nueva");
+    await page.getByLabel("Nombre").fill("Televisor");
+    await choose(page.getByLabel("Categoría"), "Compra a Cuotas");
+    await page.getByLabel("Cuenta predeterminada").selectOption({ label: "Visa" });
+    await page.getByLabel(/Monto predeterminado/).fill("50000");
+    await page.getByLabel("Fecha de inicio").fill("01/10/2026");
+    await page.getByLabel(/Compra en cuotas/).check();
+    await page.getByLabel(/Número de repeticiones/).fill("6");
+    await page.getByRole("button", { name: "Registrar recurrencia" }).click();
+    await expect(page).toHaveURL(/\/recurrentes\/todas$/);
+
+    // The form starts from what the card has available today, the trip apart.
+    await page.goto("/cuentas");
+    await page.getByRole("link", { name: /^Visa/ }).click();
+    await expect(page.getByLabel(/Disponible hoy/)).toHaveValue("600.000");
+
+    // The bank shows $400.000 as of the 8th: the debt from before comes out.
+    await page.getByLabel(/Disponible hoy/).fill("400.000");
+    await page.getByLabel(/Según el banco al/).fill("08/10/2026");
+    await expect(page.getByText(/Deuda inicial calculada/)).toHaveText(
+        "Deuda inicial calculada: $220.000. Descuenta 1 movimiento hasta el 08/10/2026 y $300.000 en cuotas por cobrar. La lista mostrará $280.000, con 2 movimientos posteriores.",
+    );
+    await page.getByRole("button", { name: "Guardar cambios" }).click();
+    await expect(page).toHaveURL(/\/cuentas$/);
+    const visa = page.getByRole("link", { name: /^Visa/ });
+    await expect(visa).toContainText("$280.000");
+
+    // The debt is billed in the period the card was registered in, and paid
+    // as any statement.
+    await page.getByRole("link", { name: /Facturación abierta/ }).click();
+    await page.getByRole("link", { name: /23\/09\/2026 al 22\/10\/2026/ }).click();
+    await expect(figure(page, "Incluye la deuda inicial")).toContainText("$220.000");
+    await expect(figure(page, "Facturado")).toContainText("$420.000");
+    await page.getByRole("link", { name: "Pagar" }).click();
+    await expect(page.getByLabel("Monto (CLP)")).toHaveValue("420.000");
+    await page.getByRole("button", { name: "Pagar" }).click();
+    await expect(page).toHaveURL(/\/facturaciones\/.+$/);
+    await expect(figure(page, "Pagado")).toContainText("$420.000");
+    await expect(figure(page, "Falta pagar")).toHaveCount(0);
+
+    // What was typed survives a reload.
+    await page.reload();
+    await page.goto("/cuentas");
+    await expect(visa).toContainText("$700.000");
 });

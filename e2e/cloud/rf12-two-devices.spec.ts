@@ -94,7 +94,7 @@ async function createRut(page: Page): Promise<void> {
     await page.goto("/cuentas/nueva");
     await page.getByLabel("Nombre").fill("Cuenta RUT");
     await page.getByLabel("Banco o institución").fill("BancoEstado");
-    await page.getByLabel(/Saldo inicial/).fill("100000");
+    await page.getByLabel(/Saldo hoy/).fill("100000");
     await page.getByRole("button", { name: "Crear cuenta" }).click();
     await expect(page).toHaveURL(/\/cuentas$/);
 }
@@ -259,7 +259,7 @@ test("a card statement edited and paid on one device reaches the other, with not
     await first.page.getByLabel("Banco o institución").fill("Banco de Chile");
     await first.page.getByLabel("Tipo").selectOption("CREDIT_CARD");
     await first.page.getByLabel("Cupo", { exact: true }).fill("1000000");
-    await first.page.getByLabel(/Deuda inicial/).fill("0");
+    await first.page.getByLabel(/Disponible hoy/).fill("1000000");
     await first.page.getByLabel("Día de facturación").fill("28");
     await first.page.getByLabel("Día de pago").fill("5");
     await first.page.getByLabel(/Cuenta de pago/).selectOption({ label: "Cuenta RUT" });

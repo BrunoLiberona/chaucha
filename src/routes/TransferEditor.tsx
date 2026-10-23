@@ -191,6 +191,7 @@ export default function TransferEditor(): JSX.Element | null {
         const today = timestampToDay(new Date().toISOString(), user.timezone);
         const figures = statementFigures(
             statement,
+            card,
             statements,
             transactions,
             payments,

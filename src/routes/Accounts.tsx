@@ -202,6 +202,7 @@ function StatementLine({ card }: { card: Account }): JSX.Element | null {
             statement,
             figures: statementFigures(
                 statement,
+                card,
                 statements,
                 transactions,
                 payments,

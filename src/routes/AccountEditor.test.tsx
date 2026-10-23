@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -9,11 +9,12 @@ import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
-import type { Account, User } from "../types";
+import type { Account, RecurringTransaction, User } from "../types";
 
 /**
  * RF2 in the form: which fields each type asks for, what reaches the store once
- * the text is read, and the confirmation in front of deleting.
+ * the text is read, the initial balance worked out from what the bank shows
+ * today (decision 95), and the confirmation in front of deleting.
  */
 
 const initialAccounts = useAccounts.getState();
@@ -91,7 +92,45 @@ const lider: TransactionWithItems = {
     paidDebtId: null,
     scheduledOccurrenceId: null,
     transferId: null,
-    items: [],
+    items: [
+        {
+            id: "lider-0",
+            createdAt: "2026-09-27T12:00:00.000Z",
+            updatedAt: "2026-09-27T12:00:00.000Z",
+            deletedAt: null,
+            userId: "user-1",
+            transactionId: "lider",
+            typeId: "super",
+            name: "Líder",
+            currency: "CLP",
+            quantity: 1,
+            amount: -40000,
+            exchangeRate: 1,
+            baseAmount: -40000,
+            position: 0,
+        },
+    ],
+};
+
+// A TV in 6 cuotas of $50.000 on the Visa, none of them materialized yet.
+const tele: RecurringTransaction = {
+    id: "tele",
+    createdAt: "2026-10-01T12:00:00.000Z",
+    updatedAt: "2026-10-01T12:00:00.000Z",
+    deletedAt: null,
+    userId: "user-1",
+    accountId: "visa",
+    typeId: "tecnologia",
+    name: "Televisor",
+    currency: "CLP",
+    amount: 50000,
+    recurrence: "MONTHLY",
+    startDate: "2026-10-01",
+    endDate: null,
+    totalRepetitions: 6,
+    referenceRate: null,
+    status: "ACTIVE",
+    isInstallment: true,
 };
 
 let create: Mock;
@@ -99,6 +138,10 @@ let update: Mock;
 let remove: Mock;
 
 beforeEach(() => {
+    // 22 October at noon in Santiago.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-22T15:00:00.000Z"));
+
     create = vi.fn().mockResolvedValue(undefined);
     update = vi.fn().mockResolvedValue(undefined);
     remove = vi.fn().mockResolvedValue(undefined);
@@ -127,6 +170,10 @@ beforeEach(() => {
     useSavings.setState({ status: "ready", load: vi.fn().mockResolvedValue(undefined) });
 });
 
+afterEach(() => {
+    vi.useRealTimers();
+});
+
 /**
  * Renders the editor at a path, with the list route present to land on.
  */
@@ -148,18 +195,18 @@ describe("a new account", () => {
 
         expect(screen.getByLabelText("Tipo")).toHaveValue("CHECKING");
         expect(screen.getByLabelText("Moneda")).toHaveValue("CLP");
-        expect(screen.getByLabelText(/Saldo inicial/)).toBeInTheDocument();
+        expect(screen.getByLabelText(/Saldo hoy/)).toBeInTheDocument();
         expect(screen.queryByLabelText("Cupo")).not.toBeInTheDocument();
     });
 
-    it("asks a card for a limit, its debt and its statement", async () => {
+    it("asks a card for a limit, what it has available and its statement", async () => {
         const events = userEvent.setup();
         renderAt("/cuentas/nueva");
 
         await events.selectOptions(screen.getByLabelText("Tipo"), "CREDIT_CARD");
 
         expect(screen.getByLabelText("Cupo")).toBeInTheDocument();
-        expect(screen.getByLabelText(/Deuda inicial/)).toBeInTheDocument();
+        expect(screen.getByLabelText(/Disponible hoy/)).toBeInTheDocument();
         expect(screen.getByLabelText("Día de facturación")).toBeInTheDocument();
         expect(screen.getByLabelText("Día de pago")).toBeInTheDocument();
         expect(screen.getByLabelText(/Cuenta de pago/)).toBeInTheDocument();
@@ -176,7 +223,7 @@ describe("a new account", () => {
         expect(screen.queryByLabelText(/Cuenta de pago/)).not.toBeInTheDocument();
     });
 
-    it("hands the store the account read from the text, then goes back to the list", async () => {
+    it("hands the store the account, its debt taken from what is available", async () => {
         const events = userEvent.setup();
         renderAt("/cuentas/nueva");
 
@@ -184,8 +231,7 @@ describe("a new account", () => {
         await events.type(screen.getByLabelText("Banco o institución"), "Santander");
         await events.selectOptions(screen.getByLabelText("Tipo"), "CREDIT_CARD");
         await events.type(screen.getByLabelText("Cupo"), "2.000.000");
-        await events.clear(screen.getByLabelText(/Deuda inicial/));
-        await events.type(screen.getByLabelText(/Deuda inicial/), "150.000");
+        await events.type(screen.getByLabelText(/Disponible hoy/), "1.850.000");
         await events.type(screen.getByLabelText("Día de facturación"), "20");
         await events.type(screen.getByLabelText("Día de pago"), "5");
         await events.selectOptions(screen.getByLabelText(/Cuenta de pago/), "rut");
@@ -236,25 +282,25 @@ describe("a new account", () => {
         const events = userEvent.setup();
         renderAt("/cuentas/nueva");
 
-        await events.type(screen.getByLabelText(/Saldo inicial/), "1a5b00000");
+        await events.type(screen.getByLabelText(/Saldo hoy/), "1a5b00000");
 
-        expect(screen.getByLabelText(/Saldo inicial/)).toHaveValue("1.500.000");
+        expect(screen.getByLabelText(/Saldo hoy/)).toHaveValue("1.500.000");
     });
 
     it("starts the balance blank, so typing needs no zero erased first", async () => {
         const events = userEvent.setup();
         renderAt("/cuentas/nueva");
 
-        expect(screen.getByLabelText(/Saldo inicial/)).toHaveValue("");
-        await events.type(screen.getByLabelText(/Saldo inicial/), "5000");
+        expect(screen.getByLabelText(/Saldo hoy/)).toHaveValue("");
+        await events.type(screen.getByLabelText(/Saldo hoy/), "5000");
 
-        expect(screen.getByLabelText(/Saldo inicial/)).toHaveValue("5.000");
+        expect(screen.getByLabelText(/Saldo hoy/)).toHaveValue("5.000");
     });
 
     it("keeps the caret where the user is typing, not at the end", async () => {
         const events = userEvent.setup();
         renderAt("/cuentas/nueva");
-        const balance = screen.getByLabelText(/Saldo inicial/);
+        const balance = screen.getByLabelText(/Saldo hoy/);
         await events.type(balance, "1500");
 
         // Insert a 2 right after the leading 1: "1.500" becomes "12.500".
@@ -267,7 +313,7 @@ describe("a new account", () => {
     it("allows decimals only in a currency that has them", async () => {
         const events = userEvent.setup();
         renderAt("/cuentas/nueva");
-        const balance = screen.getByLabelText(/Saldo inicial/);
+        const balance = screen.getByLabelText(/Saldo hoy/);
 
         await events.type(balance, "10,5");
         expect(balance).toHaveValue("105");
@@ -282,11 +328,11 @@ describe("a new account", () => {
         const events = userEvent.setup();
         renderAt("/cuentas/nueva");
         await events.selectOptions(screen.getByLabelText("Moneda"), "USD");
-        await events.type(screen.getByLabelText(/Saldo inicial/), "1234,56");
+        await events.type(screen.getByLabelText(/Saldo hoy/), "1234,56");
 
         await events.selectOptions(screen.getByLabelText("Moneda"), "CLP");
 
-        expect(screen.getByLabelText(/Saldo inicial/)).toHaveValue("1.234");
+        expect(screen.getByLabelText(/Saldo hoy/)).toHaveValue("1.234");
     });
 
     it("caps the name and the institution at what the schema accepts", async () => {
@@ -317,13 +363,82 @@ describe("a new account", () => {
 });
 
 describe("an existing account", () => {
-    it("starts from what is stored, with a card's debt shown as positive", () => {
+    it("starts from what is stored, with what a card has available today", () => {
         renderAt("/cuentas/visa");
 
         expect(screen.getByLabelText("Nombre")).toHaveValue("Visa");
         expect(screen.getByLabelText("Cupo")).toHaveValue("1.500.000");
-        expect(screen.getByLabelText(/Deuda inicial/)).toHaveValue("300.000");
+        expect(screen.getByLabelText(/Disponible hoy/)).toHaveValue("1.200.000");
+        expect(screen.getByLabelText(/Según el banco al/)).toHaveValue("22/10/2026");
         expect(screen.getByLabelText("Día de facturación")).toHaveValue("25");
+    });
+
+    it("starts a debit account from its balance today, its movements counted", () => {
+        renderAt("/cuentas/rut");
+
+        expect(screen.getByLabelText(/Saldo hoy/)).toHaveValue("210.000");
+        expect(screen.getByText(/Descuenta 1 movimiento hasta el 22\/10\/2026/)).toHaveTextContent(
+            "Saldo inicial calculado: $250.000",
+        );
+    });
+
+    it("works the initial balance out of a new balance, discounting what is registered", async () => {
+        const events = userEvent.setup();
+        renderAt("/cuentas/rut");
+
+        await events.clear(screen.getByLabelText(/Saldo hoy/));
+        await events.type(screen.getByLabelText(/Saldo hoy/), "300.000");
+        await events.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+        expect(update).toHaveBeenCalledWith(
+            "rut",
+            expect.objectContaining({ initialBalance: 340000 }),
+        );
+    });
+
+    it("leaves for the balance what the bank does not show yet", async () => {
+        // The bank still shows 250.000 on the 26th, before the purchase at Líder.
+        const events = userEvent.setup();
+        renderAt("/cuentas/rut");
+
+        await events.clear(screen.getByLabelText(/Saldo hoy/));
+        await events.type(screen.getByLabelText(/Saldo hoy/), "250.000");
+        await events.clear(screen.getByLabelText(/Según el banco al/));
+        await events.type(screen.getByLabelText(/Según el banco al/), "26092026");
+
+        expect(screen.getByText(/Descuenta 0 movimientos hasta el 26\/09\/2026/)).toHaveTextContent(
+            "La lista mostrará $210.000, con 1 movimiento posterior.",
+        );
+        await events.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+        expect(update).toHaveBeenCalledWith(
+            "rut",
+            expect.objectContaining({ initialBalance: 250000 }),
+        );
+    });
+
+    it("holds the cuotas to come in a card's available credit, and says so", () => {
+        useRecurring.setState({ recurring: [tele] });
+        renderAt("/cuentas/visa");
+
+        expect(screen.getByLabelText(/Disponible hoy/)).toHaveValue("900.000");
+        expect(screen.getByText(/en cuotas por cobrar/)).toHaveTextContent(
+            "Deuda inicial calculada: $300.000. Descuenta 0 movimientos hasta el 22/10/2026 y $300.000 en cuotas por cobrar.",
+        );
+    });
+
+    it("keeps the initial balance when only the limit changes, so the bank's new limit shows", async () => {
+        const events = userEvent.setup();
+        renderAt("/cuentas/visa");
+
+        await events.clear(screen.getByLabelText("Cupo"));
+        await events.type(screen.getByLabelText("Cupo"), "2.000.000");
+        await events.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+        expect(update).toHaveBeenCalledWith(
+            "visa",
+            expect.objectContaining({ creditLimit: 2000000, initialBalance: -300000 }),
+        );
     });
 
     it("keeps offering a deleted paying account the card already had", () => {
