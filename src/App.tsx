@@ -14,6 +14,8 @@ import Dashboard from "./routes/Dashboard";
 import DebtEditor from "./routes/DebtEditor";
 import Debts from "./routes/Debts";
 import ForgotPassword from "./routes/ForgotPassword";
+import InstallmentEditor from "./routes/InstallmentEditor";
+import Installments from "./routes/Installments";
 import Occurrences from "./routes/Occurrences";
 import Onboarding from "./routes/Onboarding";
 import Recurring from "./routes/Recurring";
@@ -34,6 +36,7 @@ import TransferEditor from "./routes/TransferEditor";
 import { useAccounts } from "./stores/accounts";
 import { useContacts } from "./stores/contacts";
 import { useDebts } from "./stores/debts";
+import { useInstallments } from "./stores/installments";
 import { useRecurring } from "./stores/recurring";
 import { useSavings } from "./stores/savings";
 import { useSession } from "./stores/session";
@@ -380,6 +383,30 @@ function App(): JSX.Element {
                     }
                 />
                 <Route
+                    path="/cuotas"
+                    element={
+                        <RequireUser>
+                            <Installments />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/cuotas/nueva"
+                    element={
+                        <RequireUser>
+                            <InstallmentEditor />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/cuotas/:id"
+                    element={
+                        <RequireUser>
+                            <InstallmentEditor />
+                        </RequireUser>
+                    }
+                />
+                <Route
                     path="/personas"
                     element={
                         <RequireUser>
@@ -437,6 +464,7 @@ function reloadAfterPull(): void {
         useDebts,
         useSavings,
         useStatements,
+        useInstallments,
     ];
     for (const store of stores) {
         const { status, load } = store.getState();

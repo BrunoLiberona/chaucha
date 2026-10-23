@@ -6,9 +6,11 @@ import {
     reservedInstallments,
     shortfallBefore,
     shownOn,
+    type Holdings,
 } from "./accounts";
 import type {
     Account,
+    InstallmentPurchase,
     RecurringTransaction,
     ScheduledOccurrence,
     Transaction,
@@ -26,6 +28,17 @@ const stamps = {
     updatedAt: "2026-08-01T12:00:00.000Z",
     deletedAt: null,
 };
+
+/** The card the purchases are on, which frees its credit bit by bit. */
+const card = { id: "visa", installmentRelease: null };
+
+/**
+ * What only recurrences marked as purchases in installments hold, as they
+ * were before RF13 (decision 104).
+ */
+function legacy(recurring: RecurringTransaction[], occurrences: ScheduledOccurrence[]): Holdings {
+    return { purchases: [], recurring, occurrences, settled: new Set() };
+}
 
 /**
  * A purchase of 12 monthly cuotas of $50.000 on the Visa, from 15 August.
@@ -65,6 +78,7 @@ function anOccurrence(
         userId: "user-1",
         recurringTransactionId: "tele",
         savingScheduleId: null,
+        installmentPurchaseId: null,
         scheduledDate,
         date: scheduledDate,
         amount,
@@ -92,6 +106,7 @@ function anAccount(id: string, type: Account["type"], overrides: Partial<Account
         statementClosingDay: null,
         paymentDueDay: null,
         paymentAccountId: null,
+        installmentRelease: null,
         ...overrides,
     };
 }
@@ -146,13 +161,15 @@ describe("reservedInstallments", () => {
             anOccurrence("2026-10-15", "PENDING", 55000),
         ];
 
-        expect(reservedInstallments("visa", [aPurchase()], occurrences)).toBe(55000 + 9 * 50000);
+        expect(reservedInstallments(card, legacy([aPurchase()], occurrences))).toBe(
+            55000 + 9 * 50000,
+        );
     });
 
     it("reaches past the 12 months already materialized", () => {
         const long = aPurchase({ totalRepetitions: 36 });
 
-        expect(reservedInstallments("visa", [long], [])).toBe(36 * 50000);
+        expect(reservedInstallments(card, legacy([long], []))).toBe(36 * 50000);
     });
 
     it("holds nothing for a deleted purchase, another card's or a plain recurrence", () => {
@@ -162,21 +179,57 @@ describe("reservedInstallments", () => {
             aPurchase({ id: "netflix", isInstallment: false }),
         ];
 
-        expect(reservedInstallments("visa", recurring, [])).toBe(0);
+        expect(reservedInstallments(card, legacy(recurring, []))).toBe(0);
     });
 
     it("holds only the purchases started by a day, as the bank shows them then", () => {
         const later = aPurchase({ id: "notebook", startDate: "2026-10-21" });
 
-        expect(reservedInstallments("visa", [aPurchase(), later], [], "2026-10-20")).toBe(
+        expect(reservedInstallments(card, legacy([aPurchase(), later], []), "2026-10-20")).toBe(
             12 * 50000,
         );
     });
 
     it("keeps holding a paused purchase, which the bank keeps charging", () => {
-        expect(reservedInstallments("visa", [aPurchase({ status: "PAUSED" })], [])).toBe(
+        expect(reservedInstallments(card, legacy([aPurchase({ status: "PAUSED" })], []))).toBe(
             12 * 50000,
         );
+    });
+
+    it("adds what each purchase of RF13 still owes, as the card frees it, made by the day asked", () => {
+        const notebook: InstallmentPurchase = {
+            ...stamps,
+            id: "notebook",
+            userId: "user-1",
+            accountId: "visa",
+            typeId: "tecnologia",
+            name: "Notebook",
+            currency: "CLP",
+            amount: 900000,
+            installments: 3,
+            priorInstallments: 0,
+            firstMonth: "2026-11",
+            purchaseDate: "2026-10-21",
+            cuotaAmount: null,
+        };
+        const cuotas = ["2026-11", "2026-12", "2027-01"].map((month) => ({
+            ...anOccurrence(`${month}-01`, "PENDING", 300000),
+            id: `notebook-${month}`,
+            recurringTransactionId: null,
+            installmentPurchaseId: "notebook",
+        }));
+        const both: Holdings = {
+            purchases: [notebook],
+            recurring: [aPurchase()],
+            occurrences: cuotas,
+            settled: new Set(),
+        };
+
+        expect(reservedInstallments(card, both)).toBe(900000 + 12 * 50000);
+        expect(reservedInstallments({ id: "visa", installmentRelease: "NONE" }, both)).toBe(
+            12 * 50000,
+        );
+        expect(reservedInstallments(card, both, "2026-10-20")).toBe(12 * 50000);
     });
 });
 
@@ -194,6 +247,7 @@ describe("availableCredit", () => {
         statementClosingDay: 22,
         paymentDueDay: 5,
         paymentAccountId: null,
+        installmentRelease: null,
     };
 
     it("takes the debt and what installments hold off the limit", () => {
@@ -280,7 +334,14 @@ describe("initialBalanceFor", () => {
     ];
 
     it("takes what a debit account had from what the bank shows", () => {
-        const initial = initialBalanceFor(rut, 1200000, "2026-10-20", movements, [], [], tz);
+        const initial = initialBalanceFor(
+            rut,
+            1200000,
+            "2026-10-20",
+            movements,
+            legacy([], []),
+            tz,
+        );
 
         expect(initial).toBe(1200000 - 900000 + 40000);
         expect(currentBalance({ ...rut, initialBalance: initial }, movements)).toBe(1200000);
@@ -290,18 +351,38 @@ describe("initialBalanceFor", () => {
         // 1.000.000 of limit, 600.000 held by the TV, 50.000 in purchases the
         // bank already shows, and 150.000 available: 200.000 owed from before.
         const tele = aPurchase();
-        const initial = initialBalanceFor(visa, 150000, "2026-10-20", movements, [tele], [], tz);
+        const initial = initialBalanceFor(
+            visa,
+            150000,
+            "2026-10-20",
+            movements,
+            legacy([tele], []),
+            tz,
+        );
 
         expect(initial).toBe(-(1000000 - 150000 - 50000 - 12 * 50000));
         expect(
-            shownOn({ ...visa, initialBalance: initial }, "2026-10-20", movements, [tele], [], tz),
+            shownOn(
+                { ...visa, initialBalance: initial },
+                "2026-10-20",
+                movements,
+                legacy([tele], []),
+                tz,
+            ),
         ).toBe(150000);
     });
 
     it("leaves for the balance what the bank does not show yet and what is still to come", () => {
         // The bank lags a day: the purchase of the 21st and next week's trip
         // are not in what it shows, so the app keeps counting them.
-        const initial = initialBalanceFor(visa, 950000, "2026-10-20", movements, [], [], tz);
+        const initial = initialBalanceFor(
+            visa,
+            950000,
+            "2026-10-20",
+            movements,
+            legacy([], []),
+            tz,
+        );
         const balance = currentBalance({ ...visa, initialBalance: initial }, movements);
 
         expect(initial).toBe(0);
@@ -311,7 +392,9 @@ describe("initialBalanceFor", () => {
     it("does not take what a purchase in installments started after the day holds", () => {
         const later = aPurchase({ startDate: "2026-10-21" });
 
-        expect(initialBalanceFor(visa, 950000, "2026-10-20", movements, [later], [], tz)).toBe(0);
+        expect(
+            initialBalanceFor(visa, 950000, "2026-10-20", movements, legacy([later], []), tz),
+        ).toBe(0);
     });
 
     it("counts a movement in another currency for what reached the account", () => {
@@ -320,7 +403,9 @@ describe("initialBalanceFor", () => {
             accountRate: 950,
         };
 
-        expect(initialBalanceFor(visa, 981000, "2026-10-20", [dollars], [], [], tz)).toBe(0);
+        expect(initialBalanceFor(visa, 981000, "2026-10-20", [dollars], legacy([], []), tz)).toBe(
+            0,
+        );
     });
 
     it("ignores deleted movements and those of other accounts", () => {
@@ -330,21 +415,21 @@ describe("initialBalanceFor", () => {
         };
         const other = aMovement("otra", "estado", "2026-10-05T15:00:00.000Z", -7000);
 
-        expect(initialBalanceFor(rut, 100000, "2026-10-20", [deleted, other], [], [], tz)).toBe(
-            100000,
-        );
+        expect(
+            initialBalanceFor(rut, 100000, "2026-10-20", [deleted, other], legacy([], []), tz),
+        ).toBe(100000);
     });
 
     it("reads each movement's day where the user lives", () => {
         // The 20th at 23:00 in Santiago is already the 21st in UTC.
         const late = [aMovement("cena", "rut", "2026-10-21T02:00:00.000Z", -20000)];
 
-        expect(initialBalanceFor(rut, 0, "2026-10-20", late, [], [], tz)).toBe(20000);
-        expect(initialBalanceFor(rut, 0, "2026-10-20", late, [], [], "UTC")).toBe(0);
+        expect(initialBalanceFor(rut, 0, "2026-10-20", late, legacy([], []), tz)).toBe(20000);
+        expect(initialBalanceFor(rut, 0, "2026-10-20", late, legacy([], []), "UTC")).toBe(0);
     });
 
     it("starts an account with nothing registered from what the bank shows", () => {
-        expect(initialBalanceFor(rut, 250000, "2026-10-20", [], [], [], tz)).toBe(250000);
-        expect(initialBalanceFor(visa, 700000, "2026-10-20", [], [], [], tz)).toBe(-300000);
+        expect(initialBalanceFor(rut, 250000, "2026-10-20", [], legacy([], []), tz)).toBe(250000);
+        expect(initialBalanceFor(visa, 700000, "2026-10-20", [], legacy([], []), tz)).toBe(-300000);
     });
 });

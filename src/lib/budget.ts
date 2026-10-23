@@ -8,6 +8,7 @@ import type {
     BudgetRule,
     Currency,
     Debt,
+    InstallmentPurchase,
     RecurringSplit,
     RecurringTransaction,
     ScheduledOccurrence,
@@ -75,7 +76,9 @@ export interface MonthFigures {
  *
  * Pending occurrences of recurrences weigh in their month by their due date
  * (RF7): an expense's as committed to its category, an income's as expected
- * income. Paid ones count through their transaction instead, and skipped ones
+ * income. So do the pending cuotas of purchases in installments, in the month
+ * of their statement (RF13), estimated while their value is not known (decision
+ * 99). Paid ones count through their transaction instead, and skipped ones
  * not at all. An expense commits only the user's own part: what its splits
  * give other people is left out (decision 15), so the figure does not change
  * once it is paid and their debts are born (RF9).
@@ -102,6 +105,7 @@ export function monthFigures(
     transactions: (Transaction & { items: TransactionItem[] })[],
     scheduled: {
         recurring: RecurringTransaction[];
+        purchases?: InstallmentPurchase[];
         occurrences: ScheduledOccurrence[];
         splits: RecurringSplit[];
     },
@@ -189,18 +193,24 @@ export function monthFigures(
     // expected, from the pending occurrences due in it.
     const committedOf = new Map<string, number>();
     let pendingIncome = 0;
-    const recurringById = new Map(
-        scheduled.recurring.map((recurring) => [recurring.id, recurring]),
+    const parentById = new Map<string, { id: string; typeId: string }>(
+        [...scheduled.recurring, ...(scheduled.purchases ?? [])].map((parent) => [
+            parent.id,
+            parent,
+        ]),
     );
     for (const occurrence of scheduled.occurrences) {
         if (occurrence.deletedAt || occurrence.status !== "PENDING") continue;
         if (!occurrence.date.startsWith(yearMonth)) continue;
-        const recurring = recurringById.get(occurrence.recurringTransactionId ?? "");
+        const recurring = parentById.get(
+            occurrence.recurringTransactionId ?? occurrence.installmentPurchaseId ?? "",
+        );
         if (!recurring) continue;
         const kind = kindOf.get(recurring.typeId);
         if (kind === "EXPENSE") {
             const splits = scheduled.splits.filter(
-                (split) => split.recurringTransactionId === recurring.id,
+                (split) =>
+                    (split.recurringTransactionId ?? split.installmentPurchaseId) === recurring.id,
             );
             const shared = occurrenceShares(occurrence, splits).reduce(
                 (sum, share) => sum + share.baseAmount,

@@ -10,6 +10,7 @@ import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useContacts } from "../stores/contacts";
 import { useDebts } from "../stores/debts";
+import { useInstallments } from "../stores/installments";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
@@ -38,6 +39,7 @@ const initialAccounts = useAccounts.getState();
 const initialTypes = useTransactionTypes.getState();
 const initialSession = useSession.getState();
 const initialRecurring = useRecurring.getState();
+const initialInstallments = useInstallments.getState();
 const initialDebts = useDebts.getState();
 const initialContacts = useContacts.getState();
 
@@ -74,6 +76,7 @@ function anAccount(id: string, name: string, overrides: Partial<Account> = {}): 
         statementClosingDay: null,
         paymentDueDay: null,
         paymentAccountId: null,
+        installmentRelease: null,
         ...overrides,
     };
 }
@@ -191,6 +194,7 @@ function anOccurrence(
         userId: "user-1",
         recurringTransactionId: "arriendo",
         savingScheduleId: null,
+        installmentPurchaseId: null,
         scheduledDate: slot,
         date,
         amount: 450000,
@@ -250,6 +254,11 @@ beforeEach(() => {
     useContacts.setState({
         status: "ready",
         contacts: [],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+    useInstallments.setState(initialInstallments, true);
+    useInstallments.setState({
+        status: "ready",
         load: vi.fn().mockResolvedValue(undefined),
     });
     useRecurring.setState(initialRecurring, true);
@@ -823,6 +832,103 @@ describe("paying an occurrence", () => {
     });
 });
 
+describe("confirming a cuota of a purchase in installments (RF13)", () => {
+    const visa = anAccount("visa", "Visa", {
+        type: "CREDIT_CARD",
+        creditLimit: 1000000,
+        statementClosingDay: 22,
+    });
+    const cuota = (month: string): ScheduledOccurrence => ({
+        ...stamps,
+        id: `tele-${month}`,
+        userId: "user-1",
+        recurringTransactionId: null,
+        savingScheduleId: null,
+        installmentPurchaseId: "tele",
+        scheduledDate: `${month}-01`,
+        date: `${month}-22`,
+        amount: 100000,
+        exchangeRate: 1,
+        baseAmount: 100000,
+        status: "PENDING",
+        edited: false,
+    });
+    let confirm: Mock;
+
+    beforeEach(() => {
+        confirm = vi.fn().mockResolvedValue({ id: "cuota-1" });
+        useAccounts.setState({ accounts: [rut, visa] });
+        useStatements.setState({
+            statements: [
+                {
+                    ...stamps,
+                    id: "oct",
+                    userId: "user-1",
+                    accountId: "visa",
+                    startDate: "2026-09-23",
+                    endDate: "2026-10-22",
+                    dueDate: null,
+                    edited: false,
+                },
+            ],
+        });
+        useInstallments.setState({
+            purchases: [
+                {
+                    ...stamps,
+                    id: "tele",
+                    userId: "user-1",
+                    accountId: "visa",
+                    typeId: "casa-otros",
+                    name: "Televisor",
+                    currency: "CLP",
+                    amount: 300000,
+                    installments: 3,
+                    priorInstallments: 0,
+                    firstMonth: "2026-10",
+                    purchaseDate: "2026-09-28",
+                    cuotaAmount: null,
+                },
+            ],
+            cuotas: [cuota("2026-10"), cuota("2026-11")],
+            confirm,
+        });
+    });
+
+    it("bills it on the card in its statement, saying what is paid from the other account", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva?instancia=tele-2026-10");
+
+        expect(screen.getByRole("heading", { name: "Confirmar cuota" })).toBeInTheDocument();
+        expect(screen.getByText(/Cuota 1 de 3 de/)).toHaveTextContent(
+            "lo que pagas desde otra cuenta es la facturación, no la cuota",
+        );
+        expect(screen.getByLabelText("Nombre")).toHaveValue("Televisor, cuota 1 de 3");
+        expect(screen.getByLabelText("Cuenta")).toHaveValue("visa");
+        expect(screen.getByLabelText("Fecha")).toHaveValue("22/10/2026");
+        await events.click(screen.getByRole("button", { name: "Registrar pago" }));
+
+        expect(confirm).toHaveBeenCalledWith(
+            "tele-2026-10",
+            expect.objectContaining({
+                accountId: "visa",
+                statementId: "oct",
+                items: [expect.objectContaining({ typeId: "casa-otros", amount: -100000 })],
+            }),
+        );
+        expect(actions.pay).not.toHaveBeenCalled();
+    });
+
+    it("waits for the statement that bills it to begin", () => {
+        renderAt("/movimientos/nueva?instancia=tele-2026-11");
+
+        expect(
+            screen.getByText(/La facturación de esa cuota todavía no empieza/),
+        ).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Registrar pago" })).not.toBeInTheDocument();
+    });
+});
+
 const ana: Contact = {
     ...stamps,
     id: "ana",
@@ -943,6 +1049,7 @@ describe("paying a shared occurrence", () => {
                     id: "arriendo-ana",
                     userId: "user-1",
                     recurringTransactionId: "arriendo",
+                    installmentPurchaseId: null,
                     contactId: "ana",
                     mode: "PERCENT",
                     value: 50,

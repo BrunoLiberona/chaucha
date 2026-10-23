@@ -52,6 +52,13 @@ export type AccountType = "CHECKING" | "SIGHT" | "SAVINGS" | "CREDIT_CARD" | "CR
 
 export type Recurrence = "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY";
 
+/**
+ * How a card frees the credit a purchase in installments holds (RF13): bit by
+ * bit as each cuota is billed, all of it once the last one is paid, or never
+ * holding more than the cuotas already billed.
+ */
+export type InstallmentRelease = "GRADUAL" | "AT_END" | "NONE";
+
 /** ISO 4217. Open catalogue: the code is stored, not a closed enum. */
 export type Currency = string;
 
@@ -87,6 +94,8 @@ export interface User extends Entity {
  * - `creditLimit` applies to both credit types.
  * - The statement fields apply only to credit cards (decision 22): a credit line
  *   has no statement to pay, it simply replenishes as it is paid down.
+ * - `installmentRelease` applies only to credit cards, and says how the card
+ *   frees what its purchases in installments hold (RF13).
  *
  * The current balance is derived from `initialBalance` plus the account's
  * transactions; it is never stored.
@@ -102,6 +111,7 @@ export interface Account extends Entity {
     statementClosingDay: number | null;
     paymentDueDay: number | null;
     paymentAccountId: string | null;
+    installmentRelease: InstallmentRelease | null;
 }
 
 /**
@@ -295,6 +305,37 @@ export interface RecurringTransaction extends Entity {
 }
 
 /**
+ * RF13. A purchase on a credit card paid in `installments` cuotas, each billed
+ * in one of the card's statements: the first in the statement that closes in
+ * `firstMonth`, and each next one in the statement after (decision 98).
+ * `amount` is what it takes from the card's credit, positive and in the
+ * card's `currency`; the cuotas are what the bank bills, interest included.
+ *
+ * `cuotaAmount` is the value of every cuota when they are all alike, or null
+ * when it is not known yet or they differ; a cuota whose value the user typed
+ * is `edited` (decision 99). `priorInstallments` are the first cuotas, billed
+ * before the purchase was registered here: they paid off part of it, but no
+ * statement or budget of the App holds them (decision 102).
+ *
+ * The cuotas are occurrences (`ScheduledOccurrence.installmentPurchaseId`),
+ * all of them materialized at once (decision 97). Like a recurrence, it is
+ * not restored once deleted.
+ */
+export interface InstallmentPurchase extends Entity {
+    userId: string;
+    accountId: string;
+    typeId: string;
+    name: string;
+    currency: Currency;
+    amount: number;
+    installments: number;
+    priorInstallments: number;
+    firstMonth: YearMonth;
+    purchaseDate: string;
+    cuotaAmount: number | null;
+}
+
+/**
  * RF10. Money set aside on a calendar: each occurrence moves it from
  * `sourceAccountId` to the destination `accountId` as a transfer (RF5), when
  * the user executes it. The series ends like a recurrence's (RF7).
@@ -328,8 +369,9 @@ export interface SavingSchedule extends Entity {
 }
 
 /**
- * RF7 and RF10. One occurrence of a recurrence or of a saving, exactly one of
- * the two, materialized up to 12 months ahead (decision 9). `scheduledDate`
+ * RF7, RF10 and RF13. One occurrence of a recurrence, of a saving or a cuota
+ * of a purchase in installments, exactly one of the three, materialized up to
+ * 12 months ahead (decision 9), every cuota at once. `scheduledDate`
  * is its place in the calendar and never changes; `date` is when it is due,
  * which the user may move (decision 39). `edited` marks an occurrence whose
  * date or amount the user changed, so editing its parent leaves those alone.
@@ -340,11 +382,17 @@ export interface SavingSchedule extends Entity {
  * projection, re-resolved while the occurrence is pending (decision 16), and
  * `baseAmount` is `amount * exchangeRate`. `userId` repeats the parent's
  * (decision 40).
+ *
+ * A cuota's `scheduledDate` is the first day of the month its statement
+ * closes in, and its `date` that statement's closing day, which it follows
+ * (decision 98). Its status is `SKIPPED` for the cuotas billed before the
+ * purchase was registered, which the user never skips (decision 102).
  */
 export interface ScheduledOccurrence extends Entity {
     userId: string;
     recurringTransactionId: string | null;
     savingScheduleId: string | null;
+    installmentPurchaseId: string | null;
     scheduledDate: string;
     date: string;
     amount: number;
@@ -372,15 +420,16 @@ export interface Contact extends Entity {
 }
 
 /**
- * RF7, with RF8. The part of each occurrence of an expense recurrence that is
- * someone else's: a fixed amount in the recurrence's currency, or a
- * percentage of the occurrence. At most one per person and recurrence, with
- * an id derived from both (decision 48), and `userId` repeating the
- * recurrence's.
+ * RF7, with RF8. The part of each occurrence of an expense recurrence, or of
+ * each cuota of a purchase in installments (RF13), that is someone else's: a
+ * fixed amount in the parent's currency, or a percentage of the occurrence.
+ * Exactly one parent (decision 101), at most one per person and parent, with
+ * an id derived from both (decision 48), and `userId` repeating the parent's.
  */
 export interface RecurringSplit extends Entity {
     userId: string;
-    recurringTransactionId: string;
+    recurringTransactionId: string | null;
+    installmentPurchaseId: string | null;
     contactId: string;
     mode: SplitMode;
     value: number;

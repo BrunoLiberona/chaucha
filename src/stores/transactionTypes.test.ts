@@ -42,7 +42,7 @@ describe("load", () => {
 
         const { status, types } = useTransactionTypes.getState();
         expect(status).toBe("ready");
-        expect(types).toHaveLength(34);
+        expect(types).toHaveLength(33);
         expect(types.every((type) => type.userId === user.id)).toBe(true);
     });
 
@@ -69,7 +69,7 @@ describe("load", () => {
 
         const reloading = useTransactionTypes.getState().load();
         expect(useTransactionTypes.getState().status).toBe("ready");
-        expect(useTransactionTypes.getState().types).toHaveLength(34);
+        expect(useTransactionTypes.getState().types).toHaveLength(33);
         await reloading;
     });
 });

@@ -40,17 +40,18 @@ function anAccount(overrides: Partial<Account> = {}): Account {
         statementClosingDay: null,
         paymentDueDay: null,
         paymentAccountId: null,
+        installmentRelease: null,
         ...overrides,
     };
 }
 
 describe("schema", () => {
-    it("declares version 15 with the indexes the queries need", () => {
+    it("declares version 16 with the indexes the queries need", () => {
         // A failure here means someone edited an existing `.version()` instead
         // of adding a new one. Doing that leaves devices that already ran the
         // old version with a schema nobody upgrades. Every new table or index
         // goes in as an additional version, with its own migration test below.
-        expect(db.verno).toBe(15);
+        expect(db.verno).toBe(16);
         expect(db.users.schema.primKey.keyPath).toBe("id");
         expect(db.users.schema.indexes.map((index) => index.name).sort()).toEqual([
             "uid",
@@ -97,6 +98,7 @@ describe("schema", () => {
             "userId",
         ]);
         expect(db.scheduledOccurrences.schema.indexes.map((index) => index.name).sort()).toEqual([
+            "installmentPurchaseId",
             "recurringTransactionId",
             "savingScheduleId",
             "updatedAt",
@@ -108,6 +110,7 @@ describe("schema", () => {
         ]);
         expect(db.recurringSplits.schema.indexes.map((index) => index.name).sort()).toEqual([
             "contactId",
+            "installmentPurchaseId",
             "recurringTransactionId",
             "updatedAt",
             "userId",
@@ -123,6 +126,12 @@ describe("schema", () => {
         expect(db.savingSchedules.schema.indexes.map((index) => index.name).sort()).toEqual([
             "accountId",
             "sourceAccountId",
+            "updatedAt",
+            "userId",
+        ]);
+        expect(db.installmentPurchases.schema.indexes.map((index) => index.name).sort()).toEqual([
+            "accountId",
+            "typeId",
             "updatedAt",
             "userId",
         ]);
@@ -365,6 +374,7 @@ describe("upgrade from version 7", () => {
             id: "s-1",
             userId: "user-1",
             recurringTransactionId: "r-1",
+            installmentPurchaseId: null,
             contactId: "ana",
         } as never);
 
@@ -487,6 +497,7 @@ describe("upgrade from version 9", () => {
             userId: "user-1",
             recurringTransactionId: "r-1",
             savingScheduleId: null,
+            installmentPurchaseId: null,
         });
         expect(await db.transfers.get("t-1")).toEqual({
             id: "t-1",
@@ -698,6 +709,41 @@ describe("upgrade from version 14", () => {
             userId: "user-1",
             isInstallment: false,
         });
+    });
+});
+
+describe("upgrade from version 15", () => {
+    it("leaves every occurrence and split with its parent, and every card freeing bit by bit", async () => {
+        db.close();
+        await Dexie.delete("payments-app");
+        const old = new Dexie("payments-app");
+        old.version(15).stores({
+            users: "id, uid, updatedAt",
+            accounts: "id, userId, paymentAccountId, updatedAt",
+            scheduledOccurrences: "id, userId, recurringTransactionId, savingScheduleId, updatedAt",
+            recurringSplits: "id, userId, recurringTransactionId, contactId, updatedAt",
+        });
+        await old.table("accounts").bulkAdd([
+            { id: "visa", userId: "user-1", type: "CREDIT_CARD" },
+            { id: "linea", userId: "user-1", type: "CREDIT_LINE" },
+            { id: "rut", userId: "user-1", type: "SIGHT" },
+        ]);
+        await old
+            .table("scheduledOccurrences")
+            .add({ id: "o-1", userId: "user-1", recurringTransactionId: "r-1" });
+        await old
+            .table("recurringSplits")
+            .add({ id: "s-1", userId: "user-1", recurringTransactionId: "r-1", contactId: "ana" });
+        old.close();
+
+        await db.open();
+
+        expect((await db.accounts.get("visa"))?.installmentRelease).toBe("GRADUAL");
+        expect((await db.accounts.get("linea"))?.installmentRelease).toBeNull();
+        expect((await db.accounts.get("rut"))?.installmentRelease).toBeNull();
+        expect((await db.scheduledOccurrences.get("o-1"))?.installmentPurchaseId).toBeNull();
+        expect((await db.recurringSplits.get("s-1"))?.installmentPurchaseId).toBeNull();
+        expect(await db.installmentPurchases.count()).toBe(0);
     });
 });
 

@@ -6,6 +6,7 @@ import { startSync } from "./services/sync";
 import { useAccounts } from "./stores/accounts";
 import { useContacts } from "./stores/contacts";
 import { useDebts } from "./stores/debts";
+import { useInstallments } from "./stores/installments";
 import { useRecurring } from "./stores/recurring";
 import { useSavings } from "./stores/savings";
 import { useSession } from "./stores/session";
@@ -42,6 +43,7 @@ const initialState = useSession.getState();
 const initialTransactions = useTransactions.getState();
 const initialTypes = useTransactionTypes.getState();
 const initialRecurring = useRecurring.getState();
+const initialInstallments = useInstallments.getState();
 
 const user: User = {
     id: "user-1",
@@ -66,6 +68,7 @@ beforeEach(() => {
     useTransactions.setState(initialTransactions, true);
     useTransactionTypes.setState(initialTypes, true);
     useRecurring.setState(initialRecurring, true);
+    useInstallments.setState(initialInstallments, true);
 });
 
 afterEach(async () => {
@@ -75,6 +78,7 @@ afterEach(async () => {
         expect(useTransactions.getState().status).not.toBe("loading");
         expect(useTransactionTypes.getState().status).not.toBe("loading");
         expect(useRecurring.getState().status).not.toBe("loading");
+        expect(useInstallments.getState().status).not.toBe("loading");
     });
 });
 
@@ -261,6 +265,7 @@ describe("with an account signed in", () => {
         useRecurring.setState({ load: idle });
         useContacts.setState({ load: idle });
         useSavings.setState({ load: idle });
+        useInstallments.setState({ load: idle });
 
         const [handlers] = vi.mocked(startSync).mock.lastCall ?? [];
         handlers?.pulled();
@@ -287,6 +292,7 @@ describe("with an account signed in", () => {
         useDebts.setState({ load: idle });
         useContacts.setState({ load: idle });
         useSavings.setState({ load: idle });
+        useInstallments.setState({ load: idle });
         const loadRecurring = vi.fn().mockResolvedValue(undefined);
         useRecurring.setState({ status: "loading", load: loadRecurring });
 

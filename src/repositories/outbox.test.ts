@@ -31,6 +31,7 @@ const sight: AccountInput = {
     statementClosingDay: null,
     paymentDueDay: null,
     paymentAccountId: null,
+    installmentRelease: null,
 };
 
 /**

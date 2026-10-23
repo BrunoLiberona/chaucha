@@ -54,6 +54,7 @@ function card(overrides: Partial<AccountInput> = {}): AccountInput {
         statementClosingDay: 22,
         paymentDueDay: 5,
         paymentAccountId: rut.id,
+        installmentRelease: null,
         ...overrides,
     };
 }
@@ -72,6 +73,7 @@ function debit(name: string): AccountInput {
         statementClosingDay: null,
         paymentDueDay: null,
         paymentAccountId: null,
+        installmentRelease: null,
     };
 }
 

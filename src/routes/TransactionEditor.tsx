@@ -31,6 +31,7 @@ import {
     parseAmount,
     parsePercent,
 } from "../lib/money";
+import { cuotaNumber, statementClosingIn } from "../lib/installments";
 import { occurrenceShares } from "../lib/recurrence";
 import {
     transactionSchema,
@@ -44,6 +45,7 @@ import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useContacts } from "../stores/contacts";
 import { useDebts } from "../stores/debts";
+import { useInstallments } from "../stores/installments";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
@@ -53,6 +55,7 @@ import type {
     Account,
     Contact,
     Debt,
+    InstallmentPurchase,
     RecurringSplit,
     RecurringTransaction,
     ScheduledOccurrence,
@@ -62,12 +65,16 @@ import type {
 } from "../types";
 
 /**
- * An occurrence about to be paid, with its recurrence and splits (RF7).
+ * An occurrence about to be paid, with its recurrence and splits (RF7), or a
+ * cuota about to be confirmed, with its purchase in installments, its splits
+ * and the statement it is billed in (RF13).
  */
 interface Payable {
     occurrence: ScheduledOccurrence;
-    recurring: RecurringTransaction;
+    recurring: Pick<RecurringTransaction, "id" | "accountId" | "typeId" | "name" | "currency">;
     splits: RecurringSplit[];
+    purchase: InstallmentPurchase | null;
+    statementId: string;
 }
 
 /**
@@ -77,7 +84,8 @@ interface Payable {
  *
  * RF7: paying an occurrence of a recurrence (`/movimientos/nueva?instancia=`)
  * starts from what it projected, its splits included, and the user can change
- * anything before saving.
+ * anything before saving. RF13: so does confirming a cuota of a purchase in
+ * installments, on its card and in its statement.
  *
  * RF9: paying a debt (`/movimientos/nueva?deuda=`) starts from what is still
  * owed, in the debt's currency, from any account (RF11).
@@ -106,6 +114,11 @@ export default function TransactionEditor(): JSX.Element | null {
     const occurrences = useRecurring((s) => s.occurrences);
     const splits = useRecurring((s) => s.splits);
     const loadRecurring = useRecurring((s) => s.load);
+    const installmentsStatus = useInstallments((s) => s.status);
+    const purchases = useInstallments((s) => s.purchases);
+    const cuotas = useInstallments((s) => s.cuotas);
+    const installmentSplits = useInstallments((s) => s.splits);
+    const loadInstallments = useInstallments((s) => s.load);
     const contactsStatus = useContacts((s) => s.status);
     const contacts = useContacts((s) => s.contacts);
     const loadContacts = useContacts((s) => s.load);
@@ -113,16 +126,19 @@ export default function TransactionEditor(): JSX.Element | null {
     const debts = useDebts((s) => s.debts);
     const loadDebts = useDebts((s) => s.load);
     const statementsStatus = useStatements((s) => s.status);
+    const statements = useStatements((s) => s.statements);
     const loadStatements = useStatements((s) => s.load);
 
-    // The recurrences are read for the occurrence being paid, or the one an
-    // existing transaction paid; the people and debts for what its items
-    // share, and the debt it pays; the statements for a card's.
+    // The recurrences and purchases in installments are read for the
+    // occurrence being paid, or the one an existing transaction paid; the
+    // people and debts for what its items share, and the debt it pays; the
+    // statements for a card's.
     useEffect(() => {
         void loadTransactions();
         void loadAccounts();
         void loadTypes();
         void loadRecurring();
+        void loadInstallments();
         void loadContacts();
         void loadDebts();
         void loadStatements();
@@ -131,6 +147,7 @@ export default function TransactionEditor(): JSX.Element | null {
         loadAccounts,
         loadTypes,
         loadRecurring,
+        loadInstallments,
         loadContacts,
         loadDebts,
         loadStatements,
@@ -143,6 +160,7 @@ export default function TransactionEditor(): JSX.Element | null {
         accountsStatus,
         typesStatus,
         recurringStatus,
+        installmentsStatus,
         contactsStatus,
         debtsStatus,
         statementsStatus,
@@ -150,19 +168,41 @@ export default function TransactionEditor(): JSX.Element | null {
     const transaction = transactions.find((candidate) => candidate.id === id);
     const hasAccounts = accounts.some((account) => !account.deletedAt);
 
-    // The occurrence this transaction pays, or paid, with its recurrence.
-    const occurrence = occurrences.find(
+    // The occurrence this transaction pays, or paid, with its recurrence or
+    // its purchase in installments. A cuota is confirmed once its statement
+    // has begun.
+    const occurrence = [...occurrences, ...cuotas].find(
         (candidate) => candidate.id === (occurrenceId ?? transaction?.scheduledOccurrenceId),
     );
-    const recurring = recurringList.find(
-        (candidate) => candidate.id === occurrence?.recurringTransactionId,
+    const purchase = purchases.find(
+        (candidate) => candidate.id === occurrence?.installmentPurchaseId,
     );
+    const recurring =
+        purchase ??
+        recurringList.find((candidate) => candidate.id === occurrence?.recurringTransactionId);
+    const billedIn =
+        purchase && occurrence
+            ? statementClosingIn(
+                  purchase.accountId,
+                  occurrence.scheduledDate.slice(0, 7),
+                  statements,
+              )
+            : null;
     const payable: Payable | undefined =
-        occurrenceId !== null && occurrence?.status === "PENDING" && recurring
+        occurrenceId !== null &&
+        occurrence?.status === "PENDING" &&
+        recurring &&
+        (!purchase || billedIn)
             ? {
                   occurrence,
                   recurring,
-                  splits: splits.filter((split) => split.recurringTransactionId === recurring.id),
+                  splits: [...splits, ...installmentSplits].filter(
+                      (split) =>
+                          (split.recurringTransactionId ?? split.installmentPurchaseId) ===
+                          recurring.id,
+                  ),
+                  purchase: purchase ?? null,
+                  statementId: billedIn?.id ?? "",
               }
             : undefined;
 
@@ -196,7 +236,9 @@ export default function TransactionEditor(): JSX.Element | null {
                         {id
                             ? "Editar transacción"
                             : occurrenceId
-                              ? "Pagar instancia"
+                              ? purchase
+                                  ? "Confirmar cuota"
+                                  : "Pagar instancia"
                               : debtId
                                 ? debt?.direction === "RECEIVABLE"
                                     ? "Cobrar deuda"
@@ -207,7 +249,9 @@ export default function TransactionEditor(): JSX.Element | null {
                         to={
                             debtId
                                 ? `/deudas/${debtId}`
-                                : backTo(occurrenceId ? "/recurrentes" : "/movimientos")
+                                : purchase && occurrenceId
+                                  ? `/cuotas/${purchase.id}`
+                                  : backTo(occurrenceId ? "/recurrentes" : "/movimientos")
                         }
                         state={BACK}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
@@ -230,7 +274,21 @@ export default function TransactionEditor(): JSX.Element | null {
                     </Alert>
                 )}
 
-                {ready && occurrenceId && !payable && (
+                {ready && occurrenceId && !payable && purchase && (
+                    <Alert tone="info">
+                        {occurrence?.status === "PENDING"
+                            ? "La facturación de esa cuota todavía no empieza."
+                            : "Esa cuota ya no está pendiente."}{" "}
+                        <Link
+                            to={`/cuotas/${purchase.id}`}
+                            className="font-medium underline underline-offset-2"
+                        >
+                            Ver la compra
+                        </Link>
+                    </Alert>
+                )}
+
+                {ready && occurrenceId && !payable && !purchase && (
                     <Alert tone="info">
                         Esa instancia ya no está pendiente.{" "}
                         <Link
@@ -242,7 +300,16 @@ export default function TransactionEditor(): JSX.Element | null {
                     </Alert>
                 )}
 
-                {ready && recurring && occurrence && (payable ?? transaction) && (
+                {ready && purchase && occurrence && (payable ?? transaction) && (
+                    <Alert tone="info">
+                        {payable ? "Cuota" : "Confirmó la cuota"}{" "}
+                        {cuotaNumber(purchase, occurrence)} de {purchase.installments} de{" "}
+                        <strong>{purchase.name}</strong>. Se cobra en la facturación de la tarjeta;
+                        lo que pagas desde otra cuenta es la facturación, no la cuota.
+                    </Alert>
+                )}
+
+                {ready && !purchase && recurring && occurrence && (payable ?? transaction) && (
                     <Alert tone="info">
                         {payable ? "Pago de la instancia" : "Pagó la instancia"} del{" "}
                         {dayToText(occurrence.scheduledDate)} de <strong>{recurring.name}</strong>.
@@ -367,6 +434,7 @@ function TransactionForm({
     const create = useTransactions((s) => s.create);
     const update = useTransactions((s) => s.update);
     const pay = useRecurring((s) => s.pay);
+    const confirmCuota = useInstallments((s) => s.confirm);
     const payDebt = useDebts((s) => s.pay);
     const statements = useStatements((s) => s.statements);
     const loadStatements = useStatements((s) => s.load);
@@ -483,6 +551,13 @@ function TransactionForm({
             })),
         };
         try {
+            if (payable?.purchase) {
+                // Back to the purchase, which shows what is left.
+                await confirmCuota(payable.occurrence.id, input);
+                await loadStatements();
+                await navigate(`/cuotas/${payable.purchase.id}`);
+                return;
+            }
             if (payable) {
                 // Back to the occurrences, where the next one to pay is.
                 await pay(payable.occurrence.id, input);
@@ -1125,12 +1200,15 @@ function toFormValues(
             ) ?? accounts.find((candidate) => !candidate.deletedAt);
         const currency = account?.currency ?? recurring.currency;
         const kind = types.find((type) => type.id === recurring.typeId)?.kind;
+        const name = payable.purchase
+            ? `${recurring.name}, cuota ${String(cuotaNumber(payable.purchase, occurrence))} de ${String(payable.purchase.installments)}`
+            : recurring.name;
         return {
-            name: recurring.name,
+            name,
             day: dayToText(occurrence.date),
             accountId: account?.id ?? "",
             accountCurrency: currency,
-            statementId: "",
+            statementId: payable.statementId,
             currency,
             baseCurrency: user.baseCurrency,
             exchangeRate: currency === user.baseCurrency ? "" : formatRate(occurrence.exchangeRate),
@@ -1140,7 +1218,7 @@ function toFormValues(
             items: [
                 {
                     id: "",
-                    name: recurring.name,
+                    name,
                     typeId: recurring.typeId,
                     quantity: "1",
                     amount: amountToText(occurrence.amount, currency),

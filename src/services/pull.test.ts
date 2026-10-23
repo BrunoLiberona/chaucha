@@ -20,6 +20,7 @@ import {
     listSavingOccurrences,
     skipSavingOccurrence,
 } from "../repositories/savings";
+import { confirmCuota, createInstallment, listCuotas } from "../repositories/installments";
 import { ensureStatements, listStatements, updateStatement } from "../repositories/statements";
 import { createTransaction, type TransactionInput } from "../repositories/transactions";
 import { createUser } from "../repositories/users";
@@ -47,6 +48,7 @@ const sight: AccountInput = {
     statementClosingDay: null,
     paymentDueDay: null,
     paymentAccountId: null,
+    installmentRelease: null,
 };
 
 let tables: CloudTables;
@@ -520,6 +522,54 @@ describe("pullChanges", () => {
                 status: "PENDING",
             });
             expect(await db.outbox.count()).toBe(0);
+        });
+
+        it("marks paid a cuota another device confirmed (RF13)", async () => {
+            const visa = await createAccount(user.id, {
+                ...sight,
+                name: "Visa",
+                type: "CREDIT_CARD",
+                creditLimit: 1000000,
+                statementClosingDay: 22,
+                installmentRelease: "GRADUAL",
+            });
+            const purchase = await createInstallment(user.id, {
+                accountId: visa.id,
+                typeId: supermercado.id,
+                name: "Refrigerador",
+                amount: 300000,
+                installments: 3,
+                priorInstallments: 0,
+                firstMonth: "2026-10",
+                purchaseDate: "2026-10-01",
+                cuotaAmount: 100000,
+                values: null,
+                splits: [],
+            });
+            await ensureStatements(user.id);
+            const cuota = (await listCuotas(user.id)).find(
+                (candidate) => candidate.installmentPurchaseId === purchase.id,
+            );
+            if (!cuota) throw new Error("No cuota");
+
+            // What the other device wrote when it confirmed it.
+            const { items, ...confirmed } = await confirmCuota(cuota.id, {
+                ...payment(),
+                accountId: visa.id,
+                items: payment().items.map((item) => ({ ...item, amount: -100000 })),
+            });
+            await db.transactions.delete(confirmed.id);
+            await db.transactionItems.bulkDelete(items.map((item) => item.id));
+            await db.scheduledOccurrences.put(cuota);
+            await db.outbox.clear();
+            inCloud("transactions", confirmed, "2026-10-15T10:00:01+00:00");
+            for (const item of items) {
+                inCloud("transaction_items", item, "2026-10-15T10:00:01+00:00");
+            }
+
+            await pullChanges();
+
+            expect((await db.scheduledOccurrences.get(cuota.id))?.status).toBe("PAID");
         });
 
         it("marks paid a saving executed on another device, with what arrived", async () => {

@@ -6,6 +6,7 @@ import StatementDetail from "./StatementDetail";
 import Statements from "./Statements";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
+import { useInstallments } from "../stores/installments";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
@@ -22,6 +23,7 @@ const initialAccounts = useAccounts.getState();
 const initialTransactions = useTransactions.getState();
 const initialStatements = useStatements.getState();
 const initialRecurring = useRecurring.getState();
+const initialInstallments = useInstallments.getState();
 const initialSession = useSession.getState();
 
 const stamps = {
@@ -57,6 +59,7 @@ function anAccount(id: string, name: string, overrides: Partial<Account> = {}): 
         statementClosingDay: null,
         paymentDueDay: null,
         paymentAccountId: null,
+        installmentRelease: null,
         ...overrides,
     };
 }
@@ -130,6 +133,7 @@ const visa = anAccount("visa", "Visa", {
     statementClosingDay: 22,
     paymentDueDay: 5,
     paymentAccountId: "rut",
+    installmentRelease: null,
 });
 const september = aStatement("sep", "2026-08-23", "2026-09-22", "2026-10-05");
 const october = aStatement("oct", "2026-09-23", "2026-10-22", "2026-11-05");
@@ -148,6 +152,11 @@ const payment: Transfer = {
 let update: Mock;
 
 beforeEach(() => {
+    useInstallments.setState(initialInstallments, true);
+    useInstallments.setState({
+        status: "ready",
+        load: vi.fn().mockResolvedValue(undefined),
+    });
     useRecurring.setState(initialRecurring, true);
     useRecurring.setState({
         status: "ready",
@@ -309,6 +318,7 @@ describe("one statement", () => {
                     userId: "user-1",
                     recurringTransactionId: "tele",
                     savingScheduleId: null,
+                    installmentPurchaseId: null,
                     scheduledDate: "2026-09-15",
                     date: "2026-09-15",
                     amount: 50000,

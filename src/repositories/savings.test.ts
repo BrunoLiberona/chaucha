@@ -49,6 +49,7 @@ const checking: AccountInput = {
     statementClosingDay: null,
     paymentDueDay: null,
     paymentAccountId: null,
+    installmentRelease: null,
 };
 
 let user: User;
@@ -151,6 +152,7 @@ describe("createSaving", () => {
             id: await derivedId(saving.id, "2026-10-25"),
             recurringTransactionId: null,
             savingScheduleId: saving.id,
+            installmentPurchaseId: null,
             date: "2026-10-25",
             amount: 100000,
             baseAmount: 100000,

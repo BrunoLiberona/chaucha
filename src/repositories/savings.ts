@@ -307,6 +307,7 @@ function projected(
         userId: saving.userId,
         recurringTransactionId: null,
         savingScheduleId: saving.id,
+        installmentPurchaseId: null,
         scheduledDate: slot,
         date: slot,
         amount,

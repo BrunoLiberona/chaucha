@@ -277,9 +277,10 @@ function PurgeWarning({
             <p>
                 Purgar <strong>{type.name}</strong> la borra definitivamente.{" "}
                 {count(preview.transactions, "transacción", "transacciones")},{" "}
-                {count(preview.debts, "deuda", "deudas")} y{" "}
-                {count(preview.recurring, "transacción recurrente", "transacciones recurrentes")}{" "}
-                pasan a <strong>{wildcard}</strong>, y quedan mezcladas con las suyas sin forma de
+                {count(preview.debts, "deuda", "deudas")},{" "}
+                {count(preview.recurring, "transacción recurrente", "transacciones recurrentes")} y{" "}
+                {count(preview.installments, "compra en cuotas", "compras en cuotas")} pasan a{" "}
+                <strong>{wildcard}</strong>, y quedan mezcladas con las suyas sin forma de
                 separarlas después. Su presupuesto se elimina. No se puede deshacer.
             </p>
             <div className="mt-3 flex gap-2">

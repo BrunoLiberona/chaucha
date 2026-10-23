@@ -447,10 +447,16 @@ async function requireTransaction(
  * covered.
  *
  * The occurrence it paid is pending again, since nothing pays it any more
- * (decision 42), unless its recurrence was deleted, which takes it along.
+ * (decision 42), unless its recurrence or its purchase in installments was
+ * deleted, which takes it along.
  */
 export async function deleteTransaction(id: string): Promise<void> {
-    const tables = [...writeTables(), db.scheduledOccurrences, db.recurringTransactions];
+    const tables = [
+        ...writeTables(),
+        db.scheduledOccurrences,
+        db.recurringTransactions,
+        db.installmentPurchases,
+    ];
     await db.transaction("rw", tables, async () => {
         const { transaction: current, items } = await requireTransaction(id);
         refuseLeg(current);
@@ -461,11 +467,11 @@ export async function deleteTransaction(id: string): Promise<void> {
             ? await db.scheduledOccurrences.get(current.scheduledOccurrenceId)
             : undefined;
         if (occurrence && !occurrence.deletedAt && occurrence.status === "PAID") {
-            const recurring = await db.recurringTransactions.get(
-                occurrence.recurringTransactionId ?? "",
-            );
+            const parent = occurrence.installmentPurchaseId
+                ? await db.installmentPurchases.get(occurrence.installmentPurchaseId)
+                : await db.recurringTransactions.get(occurrence.recurringTransactionId ?? "");
             await db.scheduledOccurrences.put(
-                recurring && !recurring.deletedAt
+                parent && !parent.deletedAt
                     ? { ...occurrence, status: "PENDING", updatedAt: timestamp }
                     : { ...occurrence, deletedAt: timestamp, updatedAt: timestamp },
             );

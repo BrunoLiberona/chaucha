@@ -8,6 +8,7 @@ import TransferEditor from "./TransferEditor";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useDebts } from "../stores/debts";
+import { useInstallments } from "../stores/installments";
 import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
@@ -29,6 +30,7 @@ const initialTransactions = useTransactions.getState();
 const initialStatements = useStatements.getState();
 const initialTypes = useTransactionTypes.getState();
 const initialRecurring = useRecurring.getState();
+const initialInstallments = useInstallments.getState();
 const initialDebts = useDebts.getState();
 const initialSession = useSession.getState();
 
@@ -65,6 +67,7 @@ function anAccount(id: string, name: string, overrides: Partial<Account> = {}): 
         statementClosingDay: null,
         paymentDueDay: null,
         paymentAccountId: null,
+        installmentRelease: null,
         ...overrides,
     };
 }
@@ -122,6 +125,7 @@ function anOccurrence(savingId: string, date: string, amount: number): Scheduled
         userId: "user-1",
         recurringTransactionId: null,
         savingScheduleId: savingId,
+        installmentPurchaseId: null,
         scheduledDate: date,
         date,
         amount,
@@ -235,6 +239,11 @@ beforeEach(() => {
         types: [salud, ahorroType],
         rules: [{ ...stamps, id: "rule", typeId: "salud", validFrom: "2026-01", amount: 300000 }],
         monthBudgets: [],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+    useInstallments.setState(initialInstallments, true);
+    useInstallments.setState({
+        status: "ready",
         load: vi.fn().mockResolvedValue(undefined),
     });
     useRecurring.setState(initialRecurring, true);

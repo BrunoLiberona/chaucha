@@ -508,7 +508,7 @@ async function derivePaid(id: string): Promise<boolean> {
     // What pays it, if anything.
     let paid: boolean;
     let arriving: TransactionItem | undefined;
-    if (occurrence.recurringTransactionId) {
+    if (occurrence.recurringTransactionId || occurrence.installmentPurchaseId) {
         const payments = await db.transactions.where("scheduledOccurrenceId").equals(id).toArray();
         paid = payments.some((payment) => !payment.deletedAt);
     } else {
@@ -551,9 +551,11 @@ async function derivePaid(id: string): Promise<boolean> {
 
     // Paid by nothing: pending again, unless its parent is gone.
     let reopened: ScheduledOccurrence = { ...occurrence, status: "PENDING" };
-    if (occurrence.recurringTransactionId) {
-        const recurring = await db.recurringTransactions.get(occurrence.recurringTransactionId);
-        if (!recurring || recurring.deletedAt) reopened = { ...occurrence, deletedAt: now() };
+    if (occurrence.recurringTransactionId || occurrence.installmentPurchaseId) {
+        const parent = occurrence.installmentPurchaseId
+            ? await db.installmentPurchases.get(occurrence.installmentPurchaseId)
+            : await db.recurringTransactions.get(occurrence.recurringTransactionId ?? "");
+        if (!parent || parent.deletedAt) reopened = { ...occurrence, deletedAt: now() };
     } else {
         const saving = await db.savingSchedules.get(occurrence.savingScheduleId ?? "");
         if (!saving || saving.deletedAt) {

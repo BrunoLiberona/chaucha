@@ -62,6 +62,7 @@ const rut: Account = {
     statementClosingDay: null,
     paymentDueDay: null,
     paymentAccountId: null,
+    installmentRelease: null,
 };
 
 /**
@@ -124,6 +125,7 @@ function anOccurrence(
         userId: "user-1",
         recurringTransactionId: recurringId,
         savingScheduleId: null,
+        installmentPurchaseId: null,
         scheduledDate: date,
         date,
         amount: 450000,
@@ -171,6 +173,7 @@ beforeEach(() => {
                 id: "arriendo-ana",
                 userId: "user-1",
                 recurringTransactionId: "arriendo",
+                installmentPurchaseId: null,
                 contactId: "ana",
                 mode: "FIXED",
                 value: 150000,

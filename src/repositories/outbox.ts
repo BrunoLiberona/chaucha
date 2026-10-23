@@ -177,11 +177,18 @@ export async function listRefused(): Promise<RefusedRow[]> {
 
 /**
  * The names of what the rows of the sync screen point at, by id: accounts,
- * types, recurrences and savings, deleted ones included.
+ * types, recurrences, savings and purchases in installments, deleted ones
+ * included.
  */
 export async function referencedNames(): Promise<Map<string, string>> {
     const names = new Map<string, string>();
-    const tables = [db.accounts, db.transactionTypes, db.recurringTransactions, db.savingSchedules];
+    const tables = [
+        db.accounts,
+        db.transactionTypes,
+        db.recurringTransactions,
+        db.savingSchedules,
+        db.installmentPurchases,
+    ];
     for (const table of tables) {
         for (const row of await table.toArray()) names.set(row.id, row.name);
     }

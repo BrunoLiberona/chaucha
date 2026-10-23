@@ -10,6 +10,7 @@ import { syncHeadline } from "../lib/syncStatus";
 import { currentYearMonth, formatYearMonth } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
 import { useDebts } from "../stores/debts";
+import { useInstallments } from "../stores/installments";
 import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
@@ -48,6 +49,11 @@ export default function Dashboard(): JSX.Element | null {
     const occurrences = useRecurring((s) => s.occurrences);
     const splits = useRecurring((s) => s.splits);
     const loadRecurring = useRecurring((s) => s.load);
+    const installmentsStatus = useInstallments((s) => s.status);
+    const purchases = useInstallments((s) => s.purchases);
+    const cuotas = useInstallments((s) => s.cuotas);
+    const installmentSplits = useInstallments((s) => s.splits);
+    const loadInstallments = useInstallments((s) => s.load);
     const debtsStatus = useDebts((s) => s.status);
     const debts = useDebts((s) => s.debts);
     const loadDebts = useDebts((s) => s.load);
@@ -62,9 +68,18 @@ export default function Dashboard(): JSX.Element | null {
         void loadTransactions();
         void loadTypes();
         void loadRecurring();
+        void loadInstallments();
         void loadDebts();
         void loadSavings();
-    }, [loadAccounts, loadTransactions, loadTypes, loadRecurring, loadDebts, loadSavings]);
+    }, [
+        loadAccounts,
+        loadTransactions,
+        loadTypes,
+        loadRecurring,
+        loadInstallments,
+        loadDebts,
+        loadSavings,
+    ]);
 
     if (!user) return null;
 
@@ -73,6 +88,7 @@ export default function Dashboard(): JSX.Element | null {
         transactionsStatus,
         typesStatus,
         recurringStatus,
+        installmentsStatus,
         debtsStatus,
         savingsStatus,
     ].every((s) => s === "ready");
@@ -87,7 +103,12 @@ export default function Dashboard(): JSX.Element | null {
         rules,
         monthBudgets,
         transactions,
-        { recurring, occurrences, splits },
+        {
+            recurring,
+            purchases,
+            occurrences: [...occurrences, ...cuotas],
+            splits: [...splits, ...installmentSplits],
+        },
         debts,
         accounts,
         user.timezone,
@@ -140,6 +161,7 @@ export default function Dashboard(): JSX.Element | null {
                                 ["/movimientos", "Movimientos"],
                                 ["/recurrentes", "Recurrentes"],
                                 ["/ahorros", "Ahorros"],
+                                ["/cuotas", "Cuotas"],
                                 ["/deudas", "Deudas"],
                                 ["/personas", "Personas"],
                                 ["/cuentas", "Cuentas"],

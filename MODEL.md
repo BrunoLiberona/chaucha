@@ -111,10 +111,22 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 89 | Eliminar una tarjeta oculta sus facturaciones; purgarla las borra | El criterio de RF2 hablaba de eliminar, pero eliminar es lógico y se puede deshacer: restaurar la tarjeta devuelve sus facturaciones con las fechas que tenían. Purgarla las borra, y sus transacciones y los traspasos que las pagaban quedan sin facturación. Como con las cuentas, `push_changes` lo hace con `clock_timestamp()` y no con el `SET NULL` de la clave foránea, que no movería `updated_at` (decisión 69); lo que llega tarde para una tarjeta purgada se descarta o llega sin facturación |
 | 90 | Perder una facturación que nadie editó no se avisa | Si la versión local solo se materializó de los días de la tarjeta, que otra versión le gane no descarta nada que el usuario haya hecho. Una con `edited` sí se avisa, como cualquier edición (decisión 74) |
 | 91 | Los atajos de RF6 para tarjetas parten de la facturación | La facturación lista sus movimientos y lleva a la lista de movimientos filtrada por ella (`?facturacion=`), que reemplaza el mes y el rango de días, porque una facturación no es exactamente sus días. Comparar con una cuenta muestra lo que entró a esa cuenta en los mismos días frente a lo facturado, para ver si lo que se fue apartando alcanza |
-| 92 | Una compra en cuotas reserva el cupo completo desde el primer día, sin contar dos veces en el presupuesto | Sigue siendo una recurrencia con una instancia por cuota, cada una contando en su mes, y `RecurringTransaction.isInstallment` la marca: solo un gasto que termina, en una tarjeta de crédito. El cupo disponible descuenta además todas las cuotas por cobrar, leídas del calendario completo y no solo de los 12 meses materializados: una pendiente por su monto, una pagada u omitida por nada, una todavía no materializada por el monto de la compra. Una pausada sigue reservando, porque el banco la sigue cobrando; una eliminada no. La tarjeta muestra la deuda total, saldo más cuotas por cobrar. Se descartó registrar la compra completa como una transacción repartida en el presupuesto, que cambiaba la fórmula de `gastado`, y dos registros paralelos, fáciles de desincronizar. Las cuotas que vencen en un período y nadie confirmó se listan en su facturación para confirmarlas, porque el banco las factura igual; pagar la facturación no las marca. Los períodos de la tarjeta llegan hasta el inicio de sus compras en cuotas. Un dispositivo con la versión anterior sube la recurrencia sin el campo, y Postgres conserva lo que tenía |
+| 92 | Una compra en cuotas reserva el cupo completo desde el primer día, sin contar dos veces en el presupuesto | Revisada por las decisiones 96 y 104: la compra en cuotas pasó a tener su sección, y esto queda para las recurrencias ya marcadas. Sigue siendo una recurrencia con una instancia por cuota, cada una contando en su mes, y `RecurringTransaction.isInstallment` la marca: solo un gasto que termina, en una tarjeta de crédito. El cupo disponible descuenta además todas las cuotas por cobrar, leídas del calendario completo y no solo de los 12 meses materializados: una pendiente por su monto, una pagada u omitida por nada, una todavía no materializada por el monto de la compra. Una pausada sigue reservando, porque el banco la sigue cobrando; una eliminada no. La tarjeta muestra la deuda total, saldo más cuotas por cobrar. Se descartó registrar la compra completa como una transacción repartida en el presupuesto, que cambiaba la fórmula de `gastado`, y dos registros paralelos, fáciles de desincronizar. Las cuotas que vencen en un período y nadie confirmó se listan en su facturación para confirmarlas, porque el banco las factura igual; pagar la facturación no las marca. Los períodos de la tarjeta llegan hasta el inicio de sus compras en cuotas. Un dispositivo con la versión anterior sube la recurrencia sin el campo, y Postgres conserva lo que tenía |
 | 93 | El resumen compara el ahorro del mes con lo que queda del ingreso, no con el disponible | El ahorro no sale del presupuesto de gastos sino de lo que sobra del ingreso (decisión 12): compararlo con el disponible daba más de 100 % sin que nada anduviera mal. Lo que queda del ingreso supone que se cobra lo adjudicado; lo que falta cobrar se muestra aparte, sin entrar en ninguna fórmula. Los modos `REMAINING_BUDGET` y `REMAINING_INCOME` no cambian |
 | 94 | Lo que las cuentas corrientes y vista cerraron debiendo el mes anterior se descuenta de lo que queda del ingreso | En la interfaz es el sobregiro del mes anterior, lo que la planilla del usuario llamaba saldo negativo del mes anterior: se paga con el ingreso del mes, así que baja lo que queda de él y lo que un ahorro `REMAINING_INCOME` puede tomar, pero no el disponible ni ninguna categoría, que siguen siendo el plan de gasto del mes. Se calcula de los saldos al cierre y no se guarda: lo que llega después, como una deuda cobrada, lo corrige desde el mes siguiente sin tocar los anteriores, y nada se cuenta dos veces porque no sigue a ninguna deuda. Solo cuentan las cuentas en la moneda base, que no necesitan tasa; las de crédito viven bajo cero y las de ahorro no se gastan. Lo que sobra en positivo no se arrastra |
 | 95 | Una cuenta se registra por lo que muestra el banco, y el saldo inicial se despeja | La deuda inicial de una tarjeta es difícil de saber; lo que el banco muestra hoy, no. El formulario pide el saldo, o el disponible en una cuenta de crédito, y el día en que el banco lo muestra, hoy por defecto y nunca uno posterior. `initialBalance` sigue siendo el dato guardado, sin migración: es lo escrito menos lo que la cuenta mostraría ese día partiendo de cero, con los movimientos de fecha hasta ese día y, en una tarjeta, las cuotas por cobrar de las compras que empezaron hasta entonces (decisión 92). Lo posterior, sea una compra que el banco todavía no procesa o una de fecha futura, no se descuenta y sigue sumando al saldo, porque el banco tampoco lo muestra; para lo primero basta con poner el último día que el banco sí muestra. La lista cuenta las de fecha futura, así que puede mostrar algo distinto de lo escrito, y el formulario dice cuánto y por qué. Al editar, el campo parte de lo que la cuenta muestra hoy, y el saldo inicial solo se recalcula si cambió el monto o el día: cambiar el cupo lo deja y sube el disponible, como en el banco, y no se arrastra el redondeo del campo. La deuda inicial de una tarjeta se factura en el período que contiene el día en que se registró, como el monto anterior de un estado de cuenta, y se paga como cualquier facturación (decisión 88); se eligió ese día y no el del movimiento más antiguo porque no cambia al registrar una compra antigua. El cálculo usa lo que este dispositivo conoce: un movimiento de otro que todavía no baja queda fuera, y se corrige editando otra vez |
+| 96 | Una compra en cuotas es una entidad propia, con sus cuotas en `ScheduledOccurrence` | `InstallmentPurchase` lleva lo que la recurrencia no tenía: el monto de la compra aparte del valor de la cuota, un valor que puede faltar, las cuotas ya cobradas y un calendario que sigue a las facturaciones. De la recurrencia sobraba casi todo (frecuencia, fecha de inicio y de término, pausa, tasa de referencia), y mantenerla ahí obligaba a cada pantalla y cálculo de RF7 a preguntar si era una compra en cuotas. Las cuotas son instancias con un tercer padre, `installmentPurchaseId`, exactamente uno de los tres, como los ahorros (RF10): se confirman, se reparten y comprometen el presupuesto con lo que ya existía, y `PAID` se deriva de la transacción que la confirmó (decisión 67). Revisa la decisión 92 |
+| 97 | Una compra en cuotas materializa todas sus cuotas de una vez | Siempre termina, y lo que libera cada cuota depende de todas (decisión 103), así que no espera el horizonte de 12 meses de la decisión 9. El id de cada una se deriva de la compra y del mes de su facturación, y dos dispositivos escriben la misma fila (decisión 25) |
+| 98 | Cada cuota cae en la facturación que cierra en su mes | `firstMonth` es el mes en que cierra la de la primera, y cada cuota siguiente cae en la siguiente. `scheduledDate` es el primer día de ese mes y no cambia; `date` es el cierre de la facturación, el que el usuario le haya dado o el que propone el día de facturación para una que todavía no existe, y la sigue cuando se mueve. Por eso pesa en el presupuesto del mes de su facturación, y la tarjeta necesita día de facturación. Confirmarla crea la transacción con `statementId` de esa facturación, así queda en ella aunque se muevan las fechas, y solo se confirma desde que la facturación empezó |
+| 99 | Una cuota sin valor cuenta como el monto de la compra dividido por el número de cuotas | Es un estimado y la interfaz lo dice: el valor se conoce si la compra tiene `cuotaAmount` o si la cuota está `edited`. Las partes se redondean a la moneda y la última absorbe la diferencia, para que sumen la compra. Confirmar una cuota por otro monto le deja ese valor, porque es el que el banco cobró |
+| 100 | Cada tarjeta dice cómo libera el cupo de sus compras en cuotas | `Account.installmentRelease`, solo en tarjetas y `GRADUAL` por defecto, que es lo que hacen los bancos del usuario. `GRADUAL` toma el monto de la compra menos lo que amortizaron las cuotas cobradas: al confirmar una, la cuota entera entra al saldo y su amortización sale de la reserva, así que el disponible baja en su interés, y al pagar la facturación sube la cuota entera; queda liberada su amortización, como en el banco. `AT_END` toma la compra entera menos las cuotas cobradas que siguen en el saldo, y nada desde que la última está cobrada y su facturación pagada: el disponible no se mueve hasta el final. Una cuota cuenta como pagada cuando su facturación quedó pagada entera, porque el pago es de la facturación y no de cada cuota. `NONE` no reserva nada más que las cuotas ya cobradas, que están en el saldo. Un dispositivo con la versión anterior sube la tarjeta sin el campo, y Postgres conserva lo que tenía |
+| 101 | El reparto de una compra en cuotas vive en `RecurringSplit`, con padre exclusivo | `RecurringSplit.installmentPurchaseId` junto a `recurringTransactionId`, exactamente uno de los dos, como las instancias. Una tabla aparte repetiría las reglas de los repartos, sus purgados y su sincronización. Confirmar una cuota parte de su reparto y crea las deudas como al pagar una instancia (RF7, RF9) |
+| 102 | Las cuotas cobradas antes de registrar la compra quedan como omitidas | Una compra puede registrarse con algunas cuotas ya cobradas: `priorInstallments` dice cuántas, y el formulario pide la facturación de la próxima en vez de la primera. Esas cuotas quedan `SKIPPED`, fuera del presupuesto y de toda facturación, que no retroceden por ellas, pero cuentan como cobradas en lo que la compra todavía toma del cupo. El usuario no omite cuotas de una compra: el banco las cobra igual. Si la compra es anterior al día en que se registró la tarjeta, el disponible que se escribió entonces ya la descontaba, y el formulario ofrece mantenerlo: el saldo inicial devuelve lo que la compra toma, lo que además corrige la deuda inicial que se factura (decisión 95). Una compra del mismo día o posterior lo toma del disponible como cualquier compra |
+| 103 | Lo que libera cada cuota es su amortización, con la tasa implícita en sus valores | La tasa es la que hace que lo que valen hoy las cuotas, una por facturación, sume el monto de la compra; no se pide, y es cero cuando las cuotas suman la compra. Cada cuota paga el interés de lo que queda y amortiza el resto, y la última cierra la cuenta. Los meses de gracia no se modelan: cuentan un período por cuota. Como depende de todas las cuotas, antes de pagar la primera facturación con una cuota de la compra se muestran todas y se piden las que falten, solo en las tarjetas que liberan de a poco; después cualquier valor se corrige y lo que queda se recalcula |
+| 104 | Las recurrencias marcadas como compra en cuotas siguen tomando cupo hasta moverlas | La casilla sale del editor de recurrencias, y la recurrencia que ya la tenía la conserva con el comportamiento de la decisión 92 y un aviso para registrarla en su sección. El usuario las mueve a mano; `isInstallment` se quita en un cambio aparte cuando ya no quede ninguna |
+| 105 | "Compra a Cuotas" sale de las categorías predeterminadas | Se confundía con la sección, y una compra en cuotas va en la categoría de lo que se compró. Como los predeterminados se crean solo cuando el usuario no tiene ninguno (decisión 26), a quien ya la tiene se le conserva y la elimina como cualquier otra |
+| 106 | Purgar una tarjeta borra sus compras en cuotas | Como sus facturaciones (decisión 89): sin la tarjeta no hay dónde cobrarlas. Se van con sus cuotas y repartos, y las transacciones que confirmaron cuotas se quedan sin tarjeta, como todas las suyas. Lo que llegue tarde para una tarjeta purgada, la compra o sus cuotas, se descarta |
+| 107 | Una compra en cuotas va en una tarjeta en la moneda base | Las cuotas en Chile se pactan en pesos, y una tarjeta en otra moneda pediría una tasa para proyectarlas como la de la decisión 44, sin un caso que lo justifique. Lo valida el cliente, porque cruza la tarjeta y el usuario |
 
 ---
 
@@ -253,6 +265,7 @@ Account
   statementClosingDay: Number?
   paymentDueDay: Number?
   paymentAccountId: Account? [FK]
+  installmentRelease: InstallmentRelease?
 ```
 
 Los campos nullable aplican según `type`:
@@ -263,14 +276,17 @@ Los campos nullable aplican según `type`:
 | `creditLimit` | null | requerido, > 0 | requerido, > 0 |
 | `statementClosingDay`, `paymentDueDay` | null | null | opcionales, 1 a 31 |
 | `paymentAccountId` | null | null | opcional |
+| `installmentRelease` | null | null | requerido, `GRADUAL` por defecto |
+
+**Cómo libera el cupo una compra en cuotas** (decisión 100). `installmentRelease` dice qué toma del cupo cada compra en cuotas de la tarjeta (RF13): de a poco lo que falta amortizar, todo hasta pagar la última cuota, o nada más que las cuotas ya cobradas. Ver [InstallmentPurchase](#installmentpurchase).
 
 **`initialBalance` en todos los tipos** (decisión 21). Si la cuenta de crédito solo tuviera cupo, una tarjeta registrada a mitad de uso partiría con todo el cupo disponible aunque ya tenga $300.000 usados, y las compras anteriores no se van a registrar nunca, así que el error sería permanente. En crédito el valor va con signo negativo: el saldo de una cuenta de crédito es lo que se debe, y así la misma fórmula sirve para los cinco tipos. La interfaz no lo pide: lo despeja de lo que el banco muestra un día, el saldo o el disponible (decisión 95). En una tarjeta, la deuda inicial se factura en el período que contiene el día en que se registró.
 
 **La facturación es solo de la tarjeta** (decisión 22). Una línea de crédito cobra intereses y se repone a medida que se paga, pero no emite un estado de cuenta con fecha de pago como una tarjeta. Por eso tiene cupo y no tiene días de facturación ni cuenta de pago.
 
-El saldo actual es derivado: `initialBalance` más las transacciones de la cuenta, cada una por lo que llegó a la cuenta (decisión 55). En crédito, el cupo disponible es `creditLimit + saldo`.
+El saldo actual es derivado: `initialBalance` más las transacciones de la cuenta, cada una por lo que llegó a la cuenta (decisión 55). En crédito, el cupo disponible es `creditLimit + saldo` menos lo que toman sus compras en cuotas (decisiones 92 y 100).
 
-`currency` se puede cambiar solo mientras nada esté registrado en ella (decisión 54): ni transacciones, ni recurrencias, ni ahorros que la tengan de destino.
+`currency` se puede cambiar solo mientras nada esté registrado en ella (decisión 54): ni transacciones, ni recurrencias, ni ahorros que la tengan de destino, ni compras en cuotas.
 
 `paymentAccountId` apunta a una cuenta de débito del mismo usuario, distinta de la propia. Que sea del mismo usuario lo asegura la base de datos con una clave foránea compuesta `(paymentAccountId, userId)`: una FK no pasa por el RLS, y una simple permitiría apuntar al `id` de una cuenta ajena. Que sea de débito lo valida el cliente, porque cruza filas. Una cuenta de pago eliminada lógicamente se conserva en la tarjeta que ya la tenía, pero no se puede elegir de nuevo.
 
@@ -503,20 +519,24 @@ Eliminar una recurrencia no es un borrado lógico como el de la decisión 6: no 
 
 Las recurrencias de `kind = INCOME` también proyectan ocurrencias, y alimentan el ingreso esperado del mes en vez de consumir presupuesto.
 
-**Compras en cuotas** (decisión 92). `isInstallment` marca un gasto en una tarjeta de crédito que termina tras sus cuotas. Cada instancia es una cuota y pesa en su mes como cualquier otra, pero el cupo disponible de la tarjeta descuenta desde el primer día todas las que faltan, como lo hace el banco, y la tarjeta muestra su deuda total. Que termine lo exige también Postgres; que sea un gasto en una tarjeta, el cliente.
+**Compras en cuotas de antes de RF13** (decisiones 92 y 104). Las compras en cuotas nuevas son [InstallmentPurchase](#installmentpurchase), y la casilla ya no se ofrece; una recurrencia ya marcada conserva este comportamiento hasta que el usuario la mueva. `isInstallment` marca un gasto en una tarjeta de crédito que termina tras sus cuotas. Cada instancia es una cuota y pesa en su mes como cualquier otra, pero el cupo disponible de la tarjeta descuenta desde el primer día todas las que faltan, como lo hace el banco, y la tarjeta muestra su deuda total. Que termine lo exige también Postgres; que sea un gasto en una tarjeta, el cliente.
 
 ### RecurringSplit
 
 ```
 RecurringSplit
   userId: User [FK]       // el de su recurrencia (decisión 48)
-  recurringTransactionId: RecurringTransaction [FK]
+  recurringTransactionId: RecurringTransaction? [FK]
+  installmentPurchaseId: InstallmentPurchase? [FK]
   contactId: Contact [FK]
   mode: SplitMode         // FIXED | PERCENT
   value: Number           // monto fijo, o porcentaje del monto de la instancia
 ```
 
 `UNIQUE (recurringTransactionId, contactId)`
+`UNIQUE (installmentPurchaseId, contactId)`
+
+Exactamente uno de `recurringTransactionId` / `installmentPurchaseId` definido: el reparto de una compra en cuotas vive aquí también, con la misma semántica por cuota (decisión 101).
 
 El **reparto por defecto** de una recurrencia: qué parte de cada instancia no es del usuario sino de alguien de su círculo. Cubre el caso de la cuota de tarjeta que se paga entera desde la cuenta propia pero que corresponde en parte a otra persona (RF7, RF9).
 
@@ -533,6 +553,44 @@ Restricciones:
 - `value > 0`. Con `PERCENT`, además `value <= 100`, y la suma de los repartos de una recurrencia no puede pasar de 100.
 - Con `FIXED`, la suma de los repartos se acota al monto de la instancia al resolverla; el usuario nunca queda con una parte propia negativa. Cuando se pasan, cada parte se reduce en proporción (decisión 49).
 - Solo para recurrencias de `kind = EXPENSE`. El reparto describe un gasto pagado de la cuenta propia que en parte es de otro; para el caso inverso —lo paga la otra persona y el usuario le debe su parte— no hay recurrencia propia que repartir, y hoy se registra como deudas en contra sueltas.
+
+### InstallmentPurchase
+
+```
+InstallmentPurchase
+  userId: User [FK]
+  accountId: Account [FK]          // la tarjeta
+  typeId: TransactionType [FK]     // hoja de gasto
+  name: String
+  currency: Currency               // la de la tarjeta, que es la moneda base (decisión 107)
+  amount: Number                   // lo que toma del cupo, sin intereses
+  installments: Integer            // 1 a 99
+  priorInstallments: Integer       // cobradas antes de registrarla (decisión 102)
+  firstMonth: YearMonth            // mes en que cierra la facturación de la primera cuota
+  purchaseDate: Date
+  cuotaAmount: Number?             // valor de todas las cuotas, null si se desconoce o difieren
+```
+
+Una compra con tarjeta de crédito pagada en cuotas (RF13), en su propia sección y no como recurrencia (decisión 96). El monto de la compra toma el cupo de la tarjeta desde el primer día, sin sumarse a ninguna facturación; las cuotas, con sus intereses, son lo que el banco factura.
+
+**Sus cuotas son instancias** (`ScheduledOccurrence.installmentPurchaseId`), todas materializadas al registrarla (decisión 97), una por facturación desde la que cierra en `firstMonth` (decisión 98). Cada una vence el día de cierre de su facturación y pesa en el presupuesto de su categoría en ese mes, como cualquier instancia pendiente. Se confirma con la transacción en la tarjeta que la cobra, anclada a su facturación, y el pago de la facturación desde otra cuenta es el traspaso de RF2: la cuota no se registra dos veces. Las cobradas antes de registrar la compra quedan `SKIPPED`, fuera de todo presupuesto y facturación (decisión 102).
+
+**El valor de cada cuota** es `cuotaAmount` cuando todas valen lo mismo, el que el usuario escribió para esa cuota (`edited`), o un estimado: el monto dividido por el número de cuotas (decisión 99). Confirmar una cuota por otro monto le deja ese valor.
+
+**Lo que toma del cupo** depende de `Account.installmentRelease` (decisión 100):
+
+```
+GRADUAL → amount - Σ amortización(c) de las cuotas cobradas (confirmadas o anteriores)
+AT_END  → 0 si todas están cobradas y sus facturaciones pagadas enteras;
+          si no, MAX(0, amount - Σ valor(c) de las confirmadas cuya facturación no está pagada)
+NONE    → 0
+```
+
+`amortización(c)` es la parte de la compra que paga la cuota, sin su interés, con la tasa implícita que hace que lo que valen hoy las cuotas, una por facturación, sume `amount` (decisión 103). Antes de pagar la primera facturación con una cuota de la compra, en una tarjeta que libera de a poco, se piden los valores que falten.
+
+Un reparto por defecto hacia personas del círculo vive en `RecurringSplit` (decisión 101), y confirmar una cuota crea las deudas a favor como al pagar una instancia (RF7, RF9). Editar la compra afecta solo las cuotas no confirmadas: con una confirmada no cambian la tarjeta ni las facturaciones. Eliminarla no se deshace, como una recurrencia: se lleva sus cuotas no confirmadas y sus repartos, y devuelve el cupo; las confirmadas se quedan con sus transacciones.
+
+Restricciones: la tarjeta es una `CREDIT_CARD` con día de facturación, del mismo usuario por clave foránea compuesta; la categoría, una hoja de gasto; `priorInstallments` menor que `installments`. Que sea tarjeta lo exige también Postgres; lo demás, el cliente.
 
 ### SavingSchedule
 
@@ -570,6 +628,7 @@ ScheduledOccurrence
   userId: User [FK]           // el de su padre (decisión 40)
   recurringTransactionId: RecurringTransaction? [FK]
   savingScheduleId: SavingSchedule? [FK]
+  installmentPurchaseId: InstallmentPurchase? [FK]
   scheduledDate: Date         // lugar en el calendario, no cambia (decisión 39)
   date: Date                  // vencimiento, editable
   amount: Number              // resuelto; para ahorros calculados se fija al ejecutar
@@ -581,8 +640,9 @@ ScheduledOccurrence
 
 `UNIQUE (recurringTransactionId, scheduledDate)`
 `UNIQUE (savingScheduleId, scheduledDate)`
+`UNIQUE (installmentPurchaseId, scheduledDate)`
 
-Una instancia concreta de una recurrencia o de un ahorro. Existe por dos motivos distintos:
+Una instancia concreta de una recurrencia, de un ahorro o una cuota de una compra en cuotas (RF13). Existe por dos motivos distintos:
 
 - **RF7** pide filtrar instancias por estado y omitir o editar una instancia puntual. Con las ocurrencias puramente calculadas no hay dónde registrar que una se saltó, se pagó tarde o se editó.
 - **Presupuesto comprometido**: para que un gasto recurrente afecte el presupuesto *antes* de pagarse, tiene que existir como fila consultable.
@@ -605,7 +665,9 @@ La consecuencia a tener presente es que el comprometido y el ingreso esperado de
 
 Como la tasa se resuelve al materializar y la generación es perezosa, dos dispositivos pueden crear la misma ocurrencia con tasas distintas si uno tiene un valor más reciente. Gana el primero en llegar, por el `ON CONFLICT DO NOTHING` de arriba, y la diferencia se corrige sola en la siguiente regeneración.
 
-Restricción: exactamente uno de `recurringTransactionId` / `savingScheduleId` definido.
+Una cuota no sigue el horizonte de 12 meses: su compra las materializa todas (decisión 97). Su `scheduledDate` es el primer día del mes en que cierra su facturación, y su `date` el cierre de esa facturación, que sigue (decisión 98).
+
+Restricción: exactamente uno de `recurringTransactionId` / `savingScheduleId` / `installmentPurchaseId` definido.
 
 ---
 
@@ -626,6 +688,9 @@ erDiagram
     RecurringTransaction ||--o{ ScheduledOccurrence : genera
     RecurringTransaction ||--o{ RecurringSplit : reparte
     RecurringSplit       }o--|| Contact : "parte de"
+    Account              ||--o{ InstallmentPurchase : "en cuotas"
+    InstallmentPurchase  ||--|{ ScheduledOccurrence : "cuotas"
+    InstallmentPurchase  ||--o{ RecurringSplit : reparte
     SavingSchedule       ||--o{ ScheduledOccurrence : genera
     ScheduledOccurrence  ||--o| Transaction : "pagada por"
     Debt                 ||--o{ Transaction : "pagada por"
@@ -657,6 +722,7 @@ erDiagram
 | `SplitMode` | FIXED, PERCENT |
 | `AccountType` | CHECKING, SIGHT, SAVINGS, CREDIT_CARD, CREDIT_LINE |
 | `Recurrence` | DAILY, WEEKLY, MONTHLY, YEARLY |
+| `InstallmentRelease` | GRADUAL (de a poco), AT_END (al final), NONE (sin reserva) |
 | `Currency` | ISO 4217 (CLP, USD, EUR, …) |
 | `Institution` | catálogo abierto de bancos e instituciones |
 
@@ -679,6 +745,7 @@ El **purgado** elimina físicamente la fila, y ahí cada entidad se comporta dis
 | `RecurringTransaction` | `accountId` | `SET NULL` + `status = PAUSED` |
 | `SavingSchedule` | `accountId`, `sourceAccountId` | `SET NULL` + `status = PAUSED` |
 | `CreditStatement` | `accountId` | `CASCADE` — una facturación sin tarjeta no significa nada |
+| `InstallmentPurchase` | `accountId` | `CASCADE`, con sus cuotas y repartos — sin tarjeta no se cobra en ninguna parte (decisión 106) |
 | `Account` | `paymentAccountId` | `SET NULL` |
 
 Al eliminar en cascada las facturaciones, `Transaction.statementId` y `Transfer.statementId` quedan en `SET NULL`. La eliminación lógica de la tarjeta, en cambio, no les hace nada: se ocultan con ella y vuelven al restaurarla (decisión 89).
@@ -696,6 +763,7 @@ En vez de bloquear el purgado hasta que el usuario reasigne a mano, las referenc
 | `TransactionItem` | `typeId` | reasignado al comodín de su misma `kind` |
 | `Debt` | `typeId` | reasignado al comodín de su misma `kind` |
 | `RecurringTransaction` | `typeId` | reasignado al comodín de su misma `kind` |
+| `InstallmentPurchase` | `typeId` | reasignado al comodín de su misma `kind` |
 | `Budget`, `BudgetRule` | `typeId` | `CASCADE` — sin tipo no significan nada |
 | `TransactionType` | `parentId` | las subcategorías se promueven a raíz |
 
@@ -805,12 +873,13 @@ comprometido(T, M)  = Σ MAX(0, Debt.baseAmount - Debt.paidBaseAmount)
                               status abierto, approvalStatus ≠ PENDING,
                               y dueDate cae en M
                     + Σ MAX(0, ScheduledOccurrence.baseAmount - reparto(o))
-                        donde recurringTransactionId ≠ null, status = PENDING,
-                              typeId de su recurrencia = T,
+                        donde recurringTransactionId ≠ null o installmentPurchaseId ≠ null,
+                              status = PENDING,
+                              typeId de su recurrencia o su compra en cuotas = T,
                               y date cae en M
 
 reparto(o)          = MIN(o.baseAmount,                              // en moneda base (decisión 49)
-                          Σ RecurringSplit de la recurrencia de o
+                          Σ RecurringSplit de la recurrencia o la compra de o
                             FIXED   → value × o.exchangeRate
                             PERCENT → o.baseAmount × value / 100)
 

@@ -133,7 +133,6 @@ export const DEFAULT_TYPES: DefaultType[] = [
     root("regalos", "Regalos", "🎁", "#8b5cf6", "EXPENSE"),
     root("tecnologia", "Tecnología", "💻", "#64748b", "EXPENSE"),
     root("viajes", "Viajes/Paseos", "✈️", "#06b6d4", "EXPENSE"),
-    root("cuotas", "Compra a Cuotas", "🧾", "#ef4444", "EXPENSE"),
     root("sueldo", "Sueldo", "💼", "#22c55e", "INCOME"),
     root("intereses", "Intereses y reajustes", "📈", "#14b8a6", "INCOME"),
     root("giro", "Giro", "🏧", "#64748b", "TRANSFER"),

@@ -2,6 +2,7 @@ import Dexie from "dexie";
 import { parseDay } from "../lib/dates";
 import { db } from "../lib/db";
 import { derivedId, now } from "../lib/id";
+import { cuotaMonth } from "../lib/installments";
 import { addDays } from "../lib/recurrence";
 import { closingDate, dueAfter, nextMonth } from "../lib/statements";
 import { timestampToDay } from "../lib/transactions";
@@ -51,6 +52,7 @@ export async function ensureStatements(userId: string): Promise<void> {
         db.accounts,
         db.transactions,
         db.recurringTransactions,
+        db.installmentPurchases,
         db.users,
     ];
     await db.transaction("rw", tables, async () => {
@@ -174,20 +176,29 @@ async function statementsOf(accountId: string): Promise<CreditStatement[]> {
 
 /**
  * The first day a card has anything on it: its oldest movement, the start of
- * a purchase in installments on it, whose first cuotas the bank billed before
- * they were registered here (decision 92), or the day it was registered if
- * that is earlier than both.
+ * a recurrence marked as a purchase in installments on it, whose first cuotas
+ * the bank billed before they were registered here (decision 92), the month
+ * of the first cuota of a purchase in installments still to be billed here
+ * (decision 98), or the day it was registered if that is earlier than all.
+ * Cuotas billed before a purchase was registered need no statement.
  */
 async function firstDay(card: Account, timezone: string): Promise<string> {
     const transactions = await db.transactions.where("accountId").equals(card.id).toArray();
-    const purchases = await db.recurringTransactions.where("accountId").equals(card.id).toArray();
+    const recurring = await db.recurringTransactions.where("accountId").equals(card.id).toArray();
+    const purchases = await db.installmentPurchases.where("accountId").equals(card.id).toArray();
     return [
         ...transactions
             .filter((transaction) => !transaction.deletedAt)
             .map((transaction) => timestampToDay(transaction.timestamp, timezone)),
-        ...purchases
+        ...recurring
             .filter((purchase) => purchase.isInstallment && !purchase.deletedAt)
             .map((purchase) => purchase.startDate),
+        ...purchases
+            .filter((purchase) => !purchase.deletedAt)
+            .map(
+                (purchase) =>
+                    `${cuotaMonth(purchase.firstMonth, purchase.priorInstallments + 1)}-01`,
+            ),
     ].reduce((first, day) => (day < first ? day : first), timestampToDay(card.createdAt, timezone));
 }
 

@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import Accounts from "./Accounts";
 import { useAccounts } from "../stores/accounts";
+import { useInstallments } from "../stores/installments";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
@@ -20,6 +21,7 @@ const initialAccounts = useAccounts.getState();
 const initialTransactions = useTransactions.getState();
 const initialStatements = useStatements.getState();
 const initialRecurring = useRecurring.getState();
+const initialInstallments = useInstallments.getState();
 const initialSession = useSession.getState();
 
 /**
@@ -41,6 +43,7 @@ function anAccount(overrides: Partial<Account>): Account {
         statementClosingDay: null,
         paymentDueDay: null,
         paymentAccountId: null,
+        installmentRelease: null,
         ...overrides,
     };
 }
@@ -63,12 +66,18 @@ const visa = anAccount({
     statementClosingDay: 25,
     paymentDueDay: 5,
     paymentAccountId: "old",
+    installmentRelease: null,
 });
 
 let restore: Mock;
 let purge: Mock;
 
 beforeEach(() => {
+    useInstallments.setState(initialInstallments, true);
+    useInstallments.setState({
+        status: "ready",
+        load: vi.fn().mockResolvedValue(undefined),
+    });
     useRecurring.setState(initialRecurring, true);
     useRecurring.setState({
         status: "ready",

@@ -4,6 +4,7 @@ import { DEFAULT_TYPES } from "../lib/transactionTypes";
 import type { TransactionType } from "../types";
 import { hasOwnBudget, moveBudgets, purgeBudgets } from "./budgets";
 import { countDebtsOfTypes, retypeDebts } from "./debts";
+import { countInstallmentsOfTypes, retypeInstallments } from "./installments";
 import { countRecurringOfTypes, countSharedRecurringOfTypes, retypeRecurring } from "./recurring";
 import { countTransactionsOfTypes, hasOwnItems, retypeItems } from "./transactions";
 
@@ -24,6 +25,7 @@ export interface PurgePreview {
     transactions: number;
     debts: number;
     recurring: number;
+    installments: number;
 }
 
 /**
@@ -113,6 +115,7 @@ export async function createType(
             db.transactions,
             db.transactionItems,
             db.recurringTransactions,
+            db.installmentPurchases,
             db.debts,
         ],
         async () => {
@@ -176,15 +179,17 @@ async function checkParent(
 }
 
 /**
- * Hands a leaf's budget, items, recurrences and debts over to its first
- * child (decisions 27 and 31): the leaf becomes a parent, whose figures are
- * the sum of its children's, and anything left on it would count in no leaf.
+ * Hands a leaf's budget, items, recurrences, purchases in installments and
+ * debts over to its first child (decisions 27 and 31): the leaf becomes a
+ * parent, whose figures are the sum of its children's, and anything left on
+ * it would count in no leaf.
  * Runs inside the caller's transaction.
  */
 async function handOver(parentId: string, childId: string, timestamp: string): Promise<void> {
     await moveBudgets(parentId, childId);
     await retypeItems(parentId, childId, timestamp);
     await retypeRecurring(parentId, childId, timestamp);
+    await retypeInstallments(parentId, childId, timestamp);
     await retypeDebts(parentId, childId, timestamp);
 }
 
@@ -219,6 +224,7 @@ export async function updateType(
         db.transactionItems,
         db.recurringTransactions,
         db.recurringSplits,
+        db.installmentPurchases,
         db.debts,
     ];
     return db.transaction("rw", tables, async () => {
@@ -260,6 +266,13 @@ export async function updateType(
             if (current.kind === "EXPENSE" && (await countSharedRecurringOfTypes(family)) > 0) {
                 throw new Error(
                     `${current.name} tiene recurrencias repartidas con otras personas. Quita el reparto antes de que deje de ser un gasto.`,
+                );
+            }
+
+            // Only expenses are bought in installments (RF13).
+            if (current.kind === "EXPENSE" && (await countInstallmentsOfTypes(family)) > 0) {
+                throw new Error(
+                    `${current.name} tiene compras en cuotas. Cámbiales la categoría antes de que deje de ser un gasto.`,
                 );
             }
 
@@ -372,6 +385,7 @@ export async function purgePreview(id: string): Promise<PurgePreview> {
         transactions: await countTransactionsOfTypes([id]),
         debts: await countDebtsOfTypes([id]),
         recurring: await countRecurringOfTypes([id]),
+        installments: await countInstallmentsOfTypes([id]),
     };
 }
 
@@ -389,7 +403,7 @@ async function wildcardFor(type: TransactionType): Promise<TransactionType> {
 /**
  * Physical deletion of a type already deleted logically. Its budgets are
  * deleted with it, and its items go to the wildcard of its kind (decision 13).
- * So do its recurrences and its debts.
+ * So do its recurrences, its purchases in installments and its debts.
  *
  * Requiring the logical deletion first is what makes it a two-step decision,
  * since this one cannot be undone.
@@ -402,6 +416,7 @@ export async function purgeType(id: string): Promise<void> {
         db.transactions,
         db.transactionItems,
         db.recurringTransactions,
+        db.installmentPurchases,
         db.debts,
     ];
     await db.transaction("rw", tables, async () => {
@@ -416,6 +431,7 @@ export async function purgeType(id: string): Promise<void> {
         const wildcard = await wildcardFor(current);
         await retypeItems(id, wildcard.id, timestamp);
         await retypeRecurring(id, wildcard.id, timestamp);
+        await retypeInstallments(id, wildcard.id, timestamp);
         await retypeDebts(id, wildcard.id, timestamp);
         await purgeBudgets(id);
         await db.transactionTypes.delete(id);

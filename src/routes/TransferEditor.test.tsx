@@ -7,6 +7,7 @@ import TransactionEditor from "./TransactionEditor";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useDebts } from "../stores/debts";
+import { useInstallments } from "../stores/installments";
 import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
@@ -27,6 +28,7 @@ const initialAccounts = useAccounts.getState();
 const initialTypes = useTransactionTypes.getState();
 const initialSession = useSession.getState();
 const initialRecurring = useRecurring.getState();
+const initialInstallments = useInstallments.getState();
 const initialDebts = useDebts.getState();
 const initialSavings = useSavings.getState();
 
@@ -63,6 +65,7 @@ function anAccount(id: string, name: string, overrides: Partial<Account> = {}): 
         statementClosingDay: null,
         paymentDueDay: null,
         paymentAccountId: null,
+        installmentRelease: null,
         ...overrides,
     };
 }
@@ -205,6 +208,11 @@ beforeEach(() => {
     // The transaction editor reads the recurrences too, for an occurrence it
     // pays, and the transfer editor them, the debts and the savings, for an
     // occurrence of a saving it executes.
+    useInstallments.setState(initialInstallments, true);
+    useInstallments.setState({
+        status: "ready",
+        load: vi.fn().mockResolvedValue(undefined),
+    });
     useRecurring.setState(initialRecurring, true);
     useRecurring.setState({ status: "ready", load: vi.fn().mockResolvedValue(undefined) });
     useDebts.setState(initialDebts, true);
@@ -434,6 +442,7 @@ describe("paying a card statement", () => {
         statementClosingDay: 22,
         paymentDueDay: 5,
         paymentAccountId: "savings",
+        installmentRelease: null,
     });
     const september = {
         ...stamps,

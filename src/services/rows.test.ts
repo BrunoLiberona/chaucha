@@ -8,6 +8,7 @@ import type {
     Contact,
     CreditStatement,
     Debt,
+    InstallmentPurchase,
     RecurringSplit,
     RecurringTransaction,
     SavingSchedule,
@@ -39,6 +40,7 @@ interface Rows {
     recurringTransactions: RecurringTransaction;
     recurringSplits: RecurringSplit;
     savingSchedules: SavingSchedule;
+    installmentPurchases: InstallmentPurchase;
     scheduledOccurrences: ScheduledOccurrence;
     transfers: Transfer;
     transactions: Transaction;
@@ -74,6 +76,7 @@ const rows: { [T in SyncedTable]: Required<Rows[T]> } = {
         statementClosingDay: 25,
         paymentDueDay: 5,
         paymentAccountId: "account-2",
+        installmentRelease: null,
     },
     creditStatements: {
         ...stamps,
@@ -124,6 +127,7 @@ const rows: { [T in SyncedTable]: Required<Rows[T]> } = {
         ...stamps,
         userId: "user-1",
         recurringTransactionId: "recurring-1",
+        installmentPurchaseId: null,
         contactId: "contact-1",
         mode: "PERCENT",
         value: 50,
@@ -146,11 +150,26 @@ const rows: { [T in SyncedTable]: Required<Rows[T]> } = {
         maxAmount: null,
         referenceRate: null,
     },
+    installmentPurchases: {
+        ...stamps,
+        userId: "user-1",
+        accountId: "account-1",
+        typeId: "type-1",
+        name: "Notebook",
+        currency: "CLP",
+        amount: 900000,
+        installments: 12,
+        priorInstallments: 2,
+        firstMonth: "2026-08",
+        purchaseDate: "2026-07-20",
+        cuotaAmount: null,
+    },
     scheduledOccurrences: {
         ...stamps,
         userId: "user-1",
         recurringTransactionId: "recurring-1",
         savingScheduleId: null,
+        installmentPurchaseId: null,
         scheduledDate: "2026-11-01",
         date: "2026-11-03",
         amount: 400000,
@@ -228,6 +247,7 @@ const columns: Record<string, string[]> = {
         "initial_balance",
         "institution",
         "name",
+        "installment_release",
         "payment_account_id",
         "payment_due_day",
         "statement_closing_day",
@@ -254,7 +274,27 @@ const columns: Record<string, string[]> = {
         "type_id",
         "user_id",
     ],
-    recurring_splits: ["contact_id", "mode", "recurring_transaction_id", "user_id", "value"],
+    recurring_splits: [
+        "contact_id",
+        "installment_purchase_id",
+        "mode",
+        "recurring_transaction_id",
+        "user_id",
+        "value",
+    ],
+    installment_purchases: [
+        "account_id",
+        "amount",
+        "cuota_amount",
+        "currency",
+        "first_month",
+        "installments",
+        "name",
+        "prior_installments",
+        "purchase_date",
+        "type_id",
+        "user_id",
+    ],
     saving_schedules: [
         "account_id",
         "amount",
@@ -277,6 +317,7 @@ const columns: Record<string, string[]> = {
         "date",
         "edited",
         "exchange_rate",
+        "installment_purchase_id",
         "recurring_transaction_id",
         "saving_schedule_id",
         "scheduled_date",

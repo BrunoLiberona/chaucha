@@ -130,6 +130,7 @@ export const accountSchema = z
         statementClosingDay: z.string(),
         paymentDueDay: z.string(),
         paymentAccountId: z.string(),
+        installmentRelease: z.enum(["GRADUAL", "AT_END", "NONE"]),
     })
     .transform((values, ctx) => {
         const credit = isCreditType(values.type);
@@ -209,8 +210,9 @@ export const accountSchema = z
             }
         }
 
-        // Statement dates and the paying account belong to credit cards only
-        // (decision 22).
+        // Statement dates, the paying account and how purchases in
+        // installments free the credit belong to credit cards only (decision
+        // 22, RF13).
         return {
             name: values.name,
             institution: values.institution,
@@ -225,6 +227,7 @@ export const accountSchema = z
             paymentDueDay: card ? day("paymentDueDay", values.paymentDueDay) : null,
             paymentAccountId:
                 card && values.paymentAccountId !== "" ? values.paymentAccountId : null,
+            installmentRelease: card ? values.installmentRelease : null,
         };
     });
 
@@ -563,8 +566,6 @@ export const recurringSchema = z
         endDate: z.string(),
         totalRepetitions: z.string(),
         shared: z.boolean(),
-        card: z.boolean(),
-        installment: z.boolean(),
         splits: z.array(
             z.object({
                 contactId: z.string(),
@@ -606,13 +607,6 @@ export const recurringSchema = z
             } else totalRepetitions = count;
         }
 
-        // A purchase in installments, only an expense on a card, ends
-        // (decision 92).
-        const isInstallment = values.installment && values.card && values.shared;
-        if (isInstallment && values.ending === "NEVER") {
-            issue("installment", "Una compra en cuotas termina: indica cuántas cuotas son");
-        }
-
         // The rate, only when there is none to project with.
         let referenceRate: number | null = null;
         if (values.askRate && values.currency !== values.baseCurrency) {
@@ -646,7 +640,6 @@ export const recurringSchema = z
             endDate,
             totalRepetitions,
             referenceRate,
-            isInstallment,
             splits,
         };
     });
@@ -681,6 +674,142 @@ export const occurrenceSchema = z
 
 export type OccurrenceFormValues = z.input<typeof occurrenceSchema>;
 export type OccurrenceValues = z.output<typeof occurrenceSchema>;
+
+/**
+ * RF13. A purchase in installments on a card, in the card's currency, which
+ * the form carries. `nextMonth` is the month the statement of the next cuota
+ * to bill closes in: the first cuota's, unless some were billed before the
+ * purchase was registered (`priorInstallments`), and the first cuota's month
+ * is worked out back from it (decision 102).
+ *
+ * The value of the cuota may be left empty while it is not known (decision
+ * 99). With `unequal`, each cuota has its own field in `values` instead, any
+ * of them empty. Splits are read as a recurrence's (RF7).
+ */
+export const installmentSchema = z
+    .object({
+        name: z
+            .string()
+            .trim()
+            .min(1, "Ponle un nombre a la compra")
+            .max(80, "Máximo 80 caracteres"),
+        accountId: z.string(),
+        typeId: z.string(),
+        currency: z.string(),
+        purchaseDate: z.string(),
+        amount: z.string(),
+        installments: z.string(),
+        priorInstallments: z.string(),
+        nextMonth: z.string(),
+        cuotaAmount: z.string(),
+        unequal: z.boolean(),
+        values: z.array(z.string()),
+        keepAvailable: z.boolean(),
+        splits: z.array(
+            z.object({
+                contactId: z.string(),
+                mode: z.enum(["FIXED", "PERCENT"]),
+                value: z.string(),
+            }),
+        ),
+    })
+    .transform((values, ctx) => {
+        /**
+         * Reports a problem on one field.
+         */
+        function issue(field: string | (string | number)[], message: string): void {
+            ctx.addIssue({ code: "custom", path: Array.isArray(field) ? field : [field], message });
+        }
+
+        /**
+         * Reads a whole number typed in a field, within bounds.
+         */
+        function count(
+            field: "installments" | "priorInstallments",
+            min: number,
+            max: number,
+        ): number {
+            const text = values[field].trim();
+            const value = Number(text === "" && field === "priorInstallments" ? "0" : text);
+            if (text === "" && field === "installments") issue(field, "Indica cuántas cuotas son");
+            else if (!Number.isInteger(value) || value < min || value > max) {
+                issue(field, `Un número entero entre ${String(min)} y ${String(max)}`);
+            } else return value;
+            return min;
+        }
+
+        if (values.accountId === "") issue("accountId", "Elige una tarjeta");
+        if (values.typeId === "") issue("typeId", "Elige una categoría");
+        const day = parseDay(values.purchaseDate);
+        if ("error" in day) issue("purchaseDate", day.error);
+        const amount = positiveAmount(values.amount, values.currency, (message) => {
+            issue("amount", message);
+        });
+
+        // How many cuotas, and how many the bank billed before this.
+        const installments = count("installments", 1, 99);
+        const priorInstallments = count("priorInstallments", 0, Math.max(0, installments - 1));
+        let firstMonth = "";
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(values.nextMonth)) {
+            issue("nextMonth", "Elige la facturación");
+        } else {
+            const [year, month] = values.nextMonth.split("-").map(Number);
+            const index = year * 12 + month - 1 - priorInstallments;
+            firstMonth = `${String(Math.floor(index / 12))}-${String((index % 12) + 1).padStart(2, "0")}`;
+        }
+
+        // The value of the cuotas: one for all, one each, or not known yet.
+        let cuotaAmount: number | null = null;
+        let cuotaValues: (number | null)[] | null = null;
+        if (values.unequal) {
+            cuotaValues = values.values.slice(0, installments).map((text, index) => {
+                if (text.trim() === "") return null;
+                const value = positiveAmount(text, values.currency, (message) => {
+                    issue(["values", index], message);
+                });
+                return value === 0 ? null : value;
+            });
+            while (cuotaValues.length < installments) cuotaValues.push(null);
+        } else if (values.cuotaAmount.trim() !== "") {
+            const value = positiveAmount(values.cuotaAmount, values.currency, (message) => {
+                issue("cuotaAmount", message);
+            });
+            cuotaAmount = value === 0 ? null : value;
+        }
+
+        // Each person's part, reported on its own row.
+        const splits = values.splits.map((split, index) => {
+            if (split.contactId === "") issue(["splits", index, "contactId"], "Elige una persona");
+            const parsed =
+                split.mode === "PERCENT"
+                    ? parsePercent(split.value)
+                    : parseAmount(split.value, values.currency);
+            let value = 0;
+            if ("error" in parsed) issue(["splits", index, "value"], parsed.error);
+            else if (parsed.value <= 0) {
+                issue(["splits", index, "value"], "Ingresa un monto mayor que cero");
+            } else value = parsed.value;
+            return { contactId: split.contactId, mode: split.mode, value };
+        });
+
+        return {
+            name: values.name,
+            accountId: values.accountId,
+            typeId: values.typeId,
+            amount,
+            installments,
+            priorInstallments,
+            firstMonth,
+            purchaseDate: "value" in day ? day.value : "",
+            cuotaAmount,
+            values: cuotaValues,
+            keepAvailable: values.keepAvailable,
+            splits,
+        };
+    });
+
+export type InstallmentFormValues = z.input<typeof installmentSchema>;
+export type InstallmentValues = z.output<typeof installmentSchema>;
 
 /**
  * RF10. The currency is not typed: the form sets it from the destination

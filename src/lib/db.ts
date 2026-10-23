@@ -12,6 +12,7 @@ import type {
     Contact,
     CreditStatement,
     Debt,
+    InstallmentPurchase,
     RecurringSplit,
     RecurringTransaction,
     SavingSchedule,
@@ -47,6 +48,7 @@ class AppDatabase extends Dexie {
     debts!: EntityTable<Debt, "id">;
     savingSchedules!: EntityTable<SavingSchedule, "id">;
     creditStatements!: EntityTable<CreditStatement, "id">;
+    installmentPurchases!: EntityTable<InstallmentPurchase, "id">;
     outbox!: EntityTable<OutboxEntry, "key">;
     syncState!: EntityTable<SyncStateEntry, "key">;
     discarded!: EntityTable<DiscardedEdit, "id">;
@@ -219,6 +221,41 @@ class AppDatabase extends Dexie {
                     .toCollection()
                     .modify((recurring) => {
                         recurring.isInstallment = false;
+                    });
+            });
+
+        // RF13. Purchases in installments are indexed by card and type, to
+        // delete, purge and retype them with those, and their cuotas and
+        // splits by purchase, like a recurrence's. Every existing occurrence
+        // and split belongs to a recurrence or a saving, and every card frees
+        // its credit bit by bit, as the user's banks do (decision 100).
+        this.version(16)
+            .stores({
+                installmentPurchases: "id, userId, accountId, typeId, updatedAt",
+                scheduledOccurrences:
+                    "id, userId, recurringTransactionId, savingScheduleId, installmentPurchaseId, updatedAt",
+                recurringSplits:
+                    "id, userId, recurringTransactionId, installmentPurchaseId, contactId, updatedAt",
+            })
+            .upgrade(async (transaction) => {
+                await transaction
+                    .table<ScheduledOccurrence>("scheduledOccurrences")
+                    .toCollection()
+                    .modify((occurrence) => {
+                        occurrence.installmentPurchaseId = null;
+                    });
+                await transaction
+                    .table<RecurringSplit>("recurringSplits")
+                    .toCollection()
+                    .modify((split) => {
+                        split.installmentPurchaseId = null;
+                    });
+                await transaction
+                    .table<Account>("accounts")
+                    .toCollection()
+                    .modify((account) => {
+                        account.installmentRelease =
+                            account.type === "CREDIT_CARD" ? "GRADUAL" : null;
                     });
             });
 

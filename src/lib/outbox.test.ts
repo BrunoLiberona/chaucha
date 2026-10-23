@@ -25,6 +25,7 @@ const debit: AccountInput = {
     statementClosingDay: null,
     paymentDueDay: null,
     paymentAccountId: null,
+    installmentRelease: null,
 };
 
 describe("the outbox", () => {

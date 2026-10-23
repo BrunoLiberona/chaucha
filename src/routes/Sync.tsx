@@ -68,12 +68,14 @@ export default function Sync(): JSX.Element | null {
             case "recurringTransactions":
                 return `La recurrencia ${name}`;
             case "recurringSplits":
-                return `Un reparto de ${named(row.recurringTransactionId)}`;
+                return `Un reparto de ${named(row.recurringTransactionId ?? row.installmentPurchaseId)}`;
             case "savingSchedules":
                 return `El ahorro ${name}`;
+            case "installmentPurchases":
+                return `La compra en cuotas ${name}`;
             case "scheduledOccurrences":
                 return `La instancia del ${dayToText(String(row.date))} de ${named(
-                    row.recurringTransactionId ?? row.savingScheduleId,
+                    row.recurringTransactionId ?? row.savingScheduleId ?? row.installmentPurchaseId,
                 )}`;
             case "transfers":
                 return `Un traspaso del ${day(row.timestamp)}`;
