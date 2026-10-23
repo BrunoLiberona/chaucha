@@ -55,6 +55,7 @@ function anOccurrence(
         userId: "user-1",
         recurringTransactionId: null,
         savingScheduleId: savingId,
+        installmentPurchaseId: null,
         scheduledDate: date,
         date,
         amount,

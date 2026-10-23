@@ -23,20 +23,24 @@ import {
     reservedInstallments,
     shownOn,
     splitAt,
+    type Holdings,
 } from "../lib/accounts";
 import { COMMON_CURRENCIES } from "../lib/currencies";
 import { dayToText, parseDay } from "../lib/dates";
+import { INSTALLMENT_RELEASE_LABELS } from "../lib/installments";
 import { amountToText, formatAmountInput, formatMoney, parseAmount } from "../lib/money";
 import { accountSchema, type AccountFormValues, type AccountValues } from "../lib/schemas";
 import { BACK } from "../lib/scroll";
 import { timestampToDay } from "../lib/transactions";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
+import { useHoldings, useInstallments } from "../stores/installments";
 import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
+import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
-import type { Account, Currency, RecurringTransaction, ScheduledOccurrence } from "../types";
+import type { Account, Currency } from "../types";
 
 /**
  * RF2: registering an account (`/cuentas/nueva`), or editing and deleting one
@@ -54,29 +58,47 @@ export default function AccountEditor(): JSX.Element {
     const loadTransactions = useTransactions((s) => s.load);
     const recurringStatus = useRecurring((s) => s.status);
     const recurring = useRecurring((s) => s.recurring);
-    const occurrences = useRecurring((s) => s.occurrences);
     const loadRecurring = useRecurring((s) => s.load);
     const savingsStatus = useSavings((s) => s.status);
     const savings = useSavings((s) => s.savings);
     const loadSavings = useSavings((s) => s.load);
+    const installmentsStatus = useInstallments((s) => s.status);
+    const purchases = useInstallments((s) => s.purchases);
+    const loadInstallments = useInstallments((s) => s.load);
+    const statementsStatus = useStatements((s) => s.status);
+    const loadStatements = useStatements((s) => s.load);
+    const holdings = useHoldings();
 
-    // The transactions, recurrences and savings say whether the currency can
-    // still change, and the transactions and purchases in installments what
-    // the account shows today (decision 95).
+    // The transactions, recurrences, savings and purchases in installments say
+    // whether the currency can still change; the transactions and what the
+    // purchases in installments hold, what the account shows today (decision
+    // 95).
     useEffect(() => {
         void load();
         void loadTransactions();
         void loadRecurring();
         void loadSavings();
-    }, [load, loadTransactions, loadRecurring, loadSavings]);
+        void loadInstallments();
+        void loadStatements();
+    }, [load, loadTransactions, loadRecurring, loadSavings, loadInstallments, loadStatements]);
 
-    const ready = [status, transactionsStatus, recurringStatus, savingsStatus].every(
-        (s) => s === "ready",
-    );
+    const ready = [
+        status,
+        transactionsStatus,
+        recurringStatus,
+        savingsStatus,
+        installmentsStatus,
+        statementsStatus,
+    ].every((s) => s === "ready");
 
     // Deleted accounts are not editable: they are restored from the list first.
     const account = accounts.find((candidate) => candidate.id === id && !candidate.deletedAt);
-    const locked = account ? currencyLock(account.id, transactions, recurring, savings) : null;
+    const locked = account
+        ? (currencyLock(account.id, transactions, recurring, savings) ??
+          (purchases.some((purchase) => purchase.accountId === account.id)
+              ? "Tiene compras en cuotas"
+              : null))
+        : null;
     const title = id ? "Editar cuenta" : "Nueva cuenta";
 
     return (
@@ -114,8 +136,7 @@ export default function AccountEditor(): JSX.Element {
                             baseCurrency={baseCurrency}
                             locked={locked}
                             transactions={transactions}
-                            recurring={recurring}
-                            occurrences={occurrences}
+                            holdings={holdings}
                             timezone={timezone}
                         />
                         {account && <DeleteAccount account={account} />}
@@ -143,8 +164,7 @@ function AccountForm({
     baseCurrency,
     locked,
     transactions,
-    recurring,
-    occurrences,
+    holdings,
     timezone,
 }: {
     account: Account | undefined;
@@ -152,8 +172,7 @@ function AccountForm({
     baseCurrency: Currency;
     locked: string | null;
     transactions: TransactionWithItems[];
-    recurring: RecurringTransaction[];
-    occurrences: ScheduledOccurrence[];
+    holdings: Holdings;
     timezone: string;
 }): JSX.Element {
     const navigate = useNavigate();
@@ -163,9 +182,7 @@ function AccountForm({
 
     // What the account shows today, the figure the form starts from.
     const today = timestampToDay(new Date().toISOString(), timezone);
-    const shownToday = account
-        ? shownOn(account, today, transactions, recurring, occurrences, timezone)
-        : null;
+    const shownToday = account ? shownOn(account, today, transactions, holdings, timezone) : null;
 
     const {
         register,
@@ -184,6 +201,7 @@ function AccountForm({
     const balance = useWatch({ control, name: "balance" });
     const asOf = useWatch({ control, name: "asOf" });
     const creditLimit = useWatch({ control, name: "creditLimit" });
+    const installmentRelease = useWatch({ control, name: "installmentRelease" });
     const credit = isCreditType(type);
 
     /**
@@ -225,12 +243,15 @@ function AccountForm({
             account && !touched
                 ? account.initialBalance
                 : initialBalanceFor(
-                      { id: account?.id ?? "", creditLimit: values.creditLimit },
+                      {
+                          id: account?.id ?? "",
+                          creditLimit: values.creditLimit,
+                          installmentRelease: values.installmentRelease,
+                      },
                       shown,
                       asOf,
                       transactions,
-                      recurring,
-                      occurrences,
+                      holdings,
                       timezone,
                   );
 
@@ -355,14 +376,17 @@ function AccountForm({
 
                 {account && (
                     <Derivation
-                        account={{ ...account, type }}
+                        account={{
+                            ...account,
+                            type,
+                            installmentRelease: type === "CREDIT_CARD" ? installmentRelease : null,
+                        }}
                         currency={currency}
                         balance={balance}
                         asOf={asOf}
                         creditLimit={creditLimit}
                         transactions={transactions}
-                        recurring={recurring}
-                        occurrences={occurrences}
+                        holdings={holdings}
                         timezone={timezone}
                     />
                 )}
@@ -404,6 +428,22 @@ function AccountForm({
                                 ))}
                             </Select>
                         </Field>
+
+                        <Field
+                            label="Compras en cuotas"
+                            error={errors.installmentRelease?.message}
+                            hint="Cómo te devuelve el banco el cupo que toma una compra en cuotas."
+                        >
+                            <Select {...register("installmentRelease")}>
+                                {Object.entries(INSTALLMENT_RELEASE_LABELS).map(
+                                    ([value, label]) => (
+                                        <option key={value} value={value}>
+                                            {label}
+                                        </option>
+                                    ),
+                                )}
+                            </Select>
+                        </Field>
                     </>
                 )}
 
@@ -441,6 +481,7 @@ function toFormValues(
             statementClosingDay: "",
             paymentDueDay: "",
             paymentAccountId: "",
+            installmentRelease: "GRADUAL",
         };
     }
 
@@ -462,6 +503,7 @@ function toFormValues(
         statementClosingDay: account.statementClosingDay?.toString() ?? "",
         paymentDueDay: account.paymentDueDay?.toString() ?? "",
         paymentAccountId: account.paymentAccountId ?? "",
+        installmentRelease: account.installmentRelease ?? "GRADUAL",
     };
 }
 
@@ -478,8 +520,7 @@ function Derivation({
     asOf,
     creditLimit,
     transactions,
-    recurring,
-    occurrences,
+    holdings,
     timezone,
 }: {
     account: Account;
@@ -488,8 +529,7 @@ function Derivation({
     asOf: string;
     creditLimit: string;
     transactions: TransactionWithItems[];
-    recurring: RecurringTransaction[];
-    occurrences: ScheduledOccurrence[];
+    holdings: Holdings;
     timezone: string;
 }): JSX.Element | null {
     const credit = isCreditType(account.type);
@@ -500,7 +540,7 @@ function Derivation({
 
     const sized = { ...account, creditLimit: credit && "value" in limit ? limit.value : null };
     const { upTo, after } = splitAt(account.id, day.value, transactions, timezone);
-    const held = credit ? reservedInstallments(account.id, recurring, occurrences, day.value) : 0;
+    const held = credit ? reservedInstallments(account, holdings, day.value) : 0;
     if (upTo.length === 0 && after.length === 0 && held === 0) return null;
 
     const initialBalance = initialBalanceFor(
@@ -508,19 +548,15 @@ function Derivation({
         shown.value,
         day.value,
         transactions,
-        recurring,
-        occurrences,
+        holdings,
         timezone,
     );
 
     // What the list will show, with everything registered and every cuota to come.
     const listed = currentBalance({ ...sized, initialBalance }, transactions);
     const listedShown =
-        availableCredit(
-            sized,
-            listed,
-            credit ? reservedInstallments(account.id, recurring, occurrences) : 0,
-        ) ?? listed;
+        availableCredit(sized, listed, credit ? reservedInstallments(account, holdings) : 0) ??
+        listed;
 
     const count = (n: number): string => `${String(n)} movimiento${n === 1 ? "" : "s"}`;
     return (
@@ -530,7 +566,7 @@ function Derivation({
                 {formatMoney(credit ? -initialBalance : initialBalance, currency)}
             </span>
             . Descuenta {count(upTo.length)} hasta el {dayToText(day.value)}
-            {held > 0 && ` y ${formatMoney(held, currency)} en cuotas por cobrar`}.
+            {held > 0 && ` y ${formatMoney(held, currency)} que toman las compras en cuotas`}.
             {after.length > 0 &&
                 ` La lista mostrará ${formatMoney(listedShown, currency)}, con ${count(after.length)} posterior${after.length === 1 ? "" : "es"}.`}
         </p>

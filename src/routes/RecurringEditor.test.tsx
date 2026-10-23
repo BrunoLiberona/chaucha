@@ -65,6 +65,7 @@ function anAccount(id: string, name: string, overrides: Partial<Account> = {}): 
         statementClosingDay: null,
         paymentDueDay: null,
         paymentAccountId: null,
+        installmentRelease: null,
         ...overrides,
     };
 }
@@ -131,6 +132,7 @@ const betoSplit: RecurringSplit = {
     id: "arriendo-beto",
     userId: "user-1",
     recurringTransactionId: "arriendo",
+    installmentPurchaseId: null,
     contactId: "beto",
     mode: "PERCENT",
     value: 12.5,
@@ -277,7 +279,6 @@ describe("a new recurrence", () => {
             endDate: null,
             totalRepetitions: null,
             referenceRate: null,
-            isInstallment: false,
             splits: [],
         });
         expect(await screen.findByText("Lista de recurrencias")).toBeInTheDocument();
@@ -336,7 +337,7 @@ describe("a new recurrence", () => {
     });
 });
 
-describe("a purchase in installments (decision 92)", () => {
+describe("a purchase in installments from before RF13 (decision 104)", () => {
     beforeEach(() => {
         useAccounts.setState({
             accounts: [
@@ -346,54 +347,32 @@ describe("a purchase in installments (decision 92)", () => {
         });
     });
 
-    it("is offered only for an expense on a credit card", async () => {
+    it("is no longer offered: purchases in installments have their own section", async () => {
         const events = userEvent.setup();
         renderAt("/recurrentes/nueva");
 
         await events.selectOptions(screen.getByLabelText("Categoría"), "arriendo-type");
-        expect(screen.queryByLabelText(/Compra en cuotas/)).not.toBeInTheDocument();
         await events.selectOptions(screen.getByLabelText("Cuenta predeterminada"), "visa");
-        expect(screen.getByLabelText(/Compra en cuotas/)).toBeInTheDocument();
-        await events.selectOptions(screen.getByLabelText("Categoría"), "sueldo");
         expect(screen.queryByLabelText(/Compra en cuotas/)).not.toBeInTheDocument();
     });
 
-    it("ends after its cuotas, and reaches the store as such", async () => {
+    it("stays one when edited, and points to where it goes now", async () => {
+        useRecurring.setState({
+            recurring: [{ ...rent, accountId: "visa", isInstallment: true }],
+        });
         const events = userEvent.setup();
-        renderAt("/recurrentes/nueva");
+        renderAt("/recurrentes/arriendo");
 
-        await events.type(screen.getByLabelText("Nombre"), "Televisor");
-        await events.selectOptions(screen.getByLabelText("Categoría"), "arriendo-type");
-        await events.selectOptions(screen.getByLabelText("Cuenta predeterminada"), "visa");
-        await events.type(screen.getByLabelText("Monto predeterminado (CLP)"), "50000");
-        await events.click(screen.getByLabelText(/Compra en cuotas/));
-        expect(screen.getByRole("radio", { name: "Tras N veces" })).toBeChecked();
-        await events.type(screen.getByLabelText(/Número de repeticiones/), "12");
-        await events.click(screen.getByRole("button", { name: "Registrar recurrencia" }));
+        expect(
+            screen.getByRole("link", { name: /regístrala en Compras en cuotas/ }),
+        ).toHaveAttribute("href", "/cuotas/nueva");
+        await events.click(screen.getByRole("button", { name: "Guardar cambios" }));
 
-        expect(actions.create).toHaveBeenCalledWith(
-            expect.objectContaining({
-                accountId: "visa",
-                totalRepetitions: 12,
-                isInstallment: true,
-            }),
+        // Left out, the repository keeps what it was.
+        expect(actions.update).toHaveBeenCalledWith(
+            "arriendo",
+            expect.not.objectContaining({ isInstallment: expect.anything() as unknown }),
         );
-    });
-
-    it("refuses one that never ends", async () => {
-        const events = userEvent.setup();
-        renderAt("/recurrentes/nueva");
-
-        await events.type(screen.getByLabelText("Nombre"), "Televisor");
-        await events.selectOptions(screen.getByLabelText("Categoría"), "arriendo-type");
-        await events.selectOptions(screen.getByLabelText("Cuenta predeterminada"), "visa");
-        await events.type(screen.getByLabelText("Monto predeterminado (CLP)"), "50000");
-        await events.click(screen.getByLabelText(/Compra en cuotas/));
-        await events.click(screen.getByRole("radio", { name: "Nunca" }));
-        await events.click(screen.getByRole("button", { name: "Registrar recurrencia" }));
-
-        expect(await screen.findByText(/Una compra en cuotas termina/)).toBeInTheDocument();
-        expect(actions.create).not.toHaveBeenCalled();
     });
 });
 

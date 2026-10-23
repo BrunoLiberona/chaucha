@@ -3,11 +3,13 @@ import { useEffect, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { Alert, Button, Card, DateInput, Field, Select } from "../components/form";
 import { dayToText, parseDay } from "../lib/dates";
+import { cuotaNumber, isEstimated } from "../lib/installments";
 import { formatMoney } from "../lib/money";
 import { BACK } from "../lib/scroll";
 import { STATEMENT_STATE_LABELS, pendingCuotas, statementFigures } from "../lib/statements";
 import { timestampToDay, transactionTotal } from "../lib/transactions";
 import { useAccounts } from "../stores/accounts";
+import { useInstallments } from "../stores/installments";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
@@ -37,6 +39,10 @@ export default function StatementDetail(): JSX.Element | null {
     const recurring = useRecurring((s) => s.recurring);
     const occurrences = useRecurring((s) => s.occurrences);
     const loadRecurring = useRecurring((s) => s.load);
+    const installmentsStatus = useInstallments((s) => s.status);
+    const purchases = useInstallments((s) => s.purchases);
+    const installmentCuotas = useInstallments((s) => s.cuotas);
+    const loadInstallments = useInstallments((s) => s.load);
     const [compareId, setCompareId] = useState("");
 
     useEffect(() => {
@@ -44,10 +50,15 @@ export default function StatementDetail(): JSX.Element | null {
         void loadTransactions();
         void load();
         void loadRecurring();
-    }, [loadAccounts, loadTransactions, load, loadRecurring]);
+        void loadInstallments();
+    }, [loadAccounts, loadTransactions, load, loadRecurring, loadInstallments]);
 
     if (!user) return null;
-    if ([accountsStatus, transactionsStatus, status, recurringStatus].some((s) => s !== "ready")) {
+    if (
+        [accountsStatus, transactionsStatus, status, recurringStatus, installmentsStatus].some(
+            (s) => s !== "ready",
+        )
+    ) {
         return <p className="p-8 text-sm text-slate-500">Cargando…</p>;
     }
 
@@ -67,7 +78,10 @@ export default function StatementDetail(): JSX.Element | null {
     );
     const remaining = figures.billed - figures.paid;
     const own = payments.filter((payment) => payment.statementId === statement.id);
-    const cuotas = pendingCuotas(statement, recurring, occurrences);
+    const cuotas = pendingCuotas(statement, purchases, recurring, [
+        ...occurrences,
+        ...installmentCuotas,
+    ]);
     const money = (amount: number): string => formatMoney(amount, card.currency);
 
     // What reached the account compared against, over the same days.
@@ -170,36 +184,49 @@ export default function StatementDetail(): JSX.Element | null {
                         description="Vencen en este período y todavía no las registras. El banco las factura igual."
                     >
                         <ul className="divide-y divide-slate-100">
-                            {cuotas.map((occurrence) => (
-                                <li
-                                    key={occurrence.id}
-                                    className="flex items-center justify-between gap-4 py-2 text-sm"
-                                >
-                                    <span className="min-w-0 truncate text-slate-900">
-                                        {
-                                            recurring.find(
-                                                (purchase) =>
-                                                    purchase.id ===
-                                                    occurrence.recurringTransactionId,
-                                            )?.name
-                                        }
-                                        <span className="ml-2 text-slate-500">
-                                            {dayToText(occurrence.date)}
+                            {cuotas.map((occurrence) => {
+                                const purchase = purchases.find(
+                                    (candidate) =>
+                                        candidate.id === occurrence.installmentPurchaseId,
+                                );
+                                const name =
+                                    purchase?.name ??
+                                    recurring.find(
+                                        (candidate) =>
+                                            candidate.id === occurrence.recurringTransactionId,
+                                    )?.name;
+                                return (
+                                    <li
+                                        key={occurrence.id}
+                                        className="flex items-center justify-between gap-4 py-2 text-sm"
+                                    >
+                                        <span className="min-w-0 truncate text-slate-900">
+                                            {name}
+                                            <span className="ml-2 text-slate-500">
+                                                {purchase
+                                                    ? `cuota ${String(cuotaNumber(purchase, occurrence))} de ${String(purchase.installments)}`
+                                                    : dayToText(occurrence.date)}
+                                            </span>
                                         </span>
-                                    </span>
-                                    <span className="flex shrink-0 items-center gap-3">
-                                        <span className="text-slate-900 tabular-nums">
-                                            {money(occurrence.amount)}
+                                        <span className="flex shrink-0 items-center gap-3">
+                                            <span className="text-slate-900 tabular-nums">
+                                                {money(occurrence.amount)}
+                                                {purchase && isEstimated(purchase, occurrence) && (
+                                                    <span className="ml-1 text-xs text-slate-500">
+                                                        estimado
+                                                    </span>
+                                                )}
+                                            </span>
+                                            <Link
+                                                to={`/movimientos/nueva?instancia=${occurrence.id}`}
+                                                className="font-medium text-slate-600 underline hover:text-slate-900"
+                                            >
+                                                Confirmar
+                                            </Link>
                                         </span>
-                                        <Link
-                                            to={`/movimientos/nueva?instancia=${occurrence.id}`}
-                                            className="font-medium text-slate-600 underline hover:text-slate-900"
-                                        >
-                                            Confirmar
-                                        </Link>
-                                    </span>
-                                </li>
-                            ))}
+                                    </li>
+                                );
+                            })}
                         </ul>
                     </Card>
                 )}

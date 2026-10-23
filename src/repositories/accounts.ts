@@ -1,6 +1,7 @@
 import { db } from "../lib/db";
 import { currencyLock, isCreditType } from "../lib/accounts";
 import { newId, now } from "../lib/id";
+import { purgeInstallmentsOf } from "./installments";
 import { pauseRecurringOfAccount } from "./recurring";
 import { pauseSavingsOfAccount } from "./savings";
 import { purgeStatementsOf } from "./statements";
@@ -91,8 +92,22 @@ export async function updateAccount(id: string, input: AccountInput): Promise<Ac
         }
     }
 
+    // The purchases in installments on a card need it to stay a card with a
+    // closing day, whose statements bill their cuotas (RF13).
+    const purchases = (
+        await db.installmentPurchases.where("accountId").equals(id).toArray()
+    ).filter((purchase) => !purchase.deletedAt);
+    if (
+        purchases.length > 0 &&
+        (input.type !== "CREDIT_CARD" || input.statementClosingDay === null)
+    ) {
+        throw new Error("Tiene compras en cuotas: sigue siendo una tarjeta con día de facturación");
+    }
+
     // What is already recorded on it is in its currency.
     if (input.currency !== current.currency) {
+        if (purchases.length > 0)
+            throw new Error("Tiene compras en cuotas: su moneda ya no se puede cambiar");
         const lock = currencyLock(
             id,
             await db.transactions.where("accountId").equals(id).toArray(),
@@ -164,7 +179,8 @@ export async function restoreAccount(id: string): Promise<Account> {
  * month's budget, its transfers, which keep both legs (RF5), and its
  * recurrences and savings, which stay paused until they get another one (RF7,
  * RF10). A card's statements go for good, and its transactions and the
- * transfers that paid them are left without (RF2).
+ * transfers that paid them are left without (RF2), and so do its purchases in
+ * installments with all their cuotas (decision 106).
  *
  * Requiring the logical deletion first is what makes it a two-step decision,
  * since this one cannot be undone.
@@ -182,6 +198,8 @@ export async function purgeAccount(id: string): Promise<void> {
         db.scheduledOccurrences,
         db.users,
         db.creditStatements,
+        db.installmentPurchases,
+        db.recurringSplits,
     ];
     await db.transaction("rw", tables, async () => {
         // Each card that loses its paying account is an edit of that card.
@@ -196,6 +214,7 @@ export async function purgeAccount(id: string): Promise<void> {
         await pauseRecurringOfAccount(id, timestamp, true);
         await pauseSavingsOfAccount(id, timestamp, true);
         await purgeStatementsOf(id);
+        await purgeInstallmentsOf(id);
         await db.accounts.delete(id);
     });
 }

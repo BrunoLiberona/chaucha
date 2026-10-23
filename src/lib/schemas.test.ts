@@ -240,6 +240,7 @@ describe("accountSchema", () => {
         statementClosingDay: "",
         paymentDueDay: "",
         paymentAccountId: "",
+        installmentRelease: "GRADUAL",
     };
 
     const card: AccountFormValues = {
@@ -252,6 +253,7 @@ describe("accountSchema", () => {
         statementClosingDay: "25",
         paymentDueDay: "5",
         paymentAccountId: "account-1",
+        installmentRelease: "GRADUAL",
     };
 
     /**
@@ -274,6 +276,7 @@ describe("accountSchema", () => {
             statementClosingDay: null,
             paymentDueDay: null,
             paymentAccountId: null,
+            installmentRelease: null,
         });
     });
 
@@ -289,6 +292,7 @@ describe("accountSchema", () => {
             statementClosingDay: 25,
             paymentDueDay: 5,
             paymentAccountId: "account-1",
+            installmentRelease: "GRADUAL",
         });
     });
 
@@ -302,6 +306,7 @@ describe("accountSchema", () => {
             statementClosingDay: null,
             paymentDueDay: null,
             paymentAccountId: null,
+            installmentRelease: null,
         });
     });
 
@@ -314,6 +319,7 @@ describe("accountSchema", () => {
             statementClosingDay: null,
             paymentDueDay: null,
             paymentAccountId: null,
+            installmentRelease: null,
         });
     });
 
@@ -329,6 +335,7 @@ describe("accountSchema", () => {
             statementClosingDay: null,
             paymentDueDay: null,
             paymentAccountId: null,
+            installmentRelease: "GRADUAL",
         });
     });
 
@@ -847,8 +854,6 @@ describe("recurringSchema", () => {
         endDate: "",
         totalRepetitions: "",
         shared: false,
-        card: false,
-        installment: false,
         splits: [],
     };
 
@@ -874,7 +879,6 @@ describe("recurringSchema", () => {
             endDate: null,
             totalRepetitions: null,
             referenceRate: null,
-            isInstallment: false,
             splits: [],
         });
     });

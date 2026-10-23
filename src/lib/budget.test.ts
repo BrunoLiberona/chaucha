@@ -4,6 +4,7 @@ import type {
     Account,
     BudgetRule,
     Debt,
+    InstallmentPurchase,
     RecurringSplit,
     RecurringTransaction,
     ScheduledOccurrence,
@@ -127,6 +128,7 @@ function anOccurrence(
         userId: "user-1",
         recurringTransactionId: recurringId,
         savingScheduleId: null,
+        installmentPurchaseId: null,
         scheduledDate: date,
         date,
         amount: baseAmount,
@@ -410,6 +412,7 @@ describe("monthFigures with shared recurrences", () => {
             id: `${recurringId}-${contactId}`,
             userId: "user-1",
             recurringTransactionId: recurringId,
+            installmentPurchaseId: null,
             contactId,
             mode,
             value,
@@ -439,6 +442,84 @@ describe("monthFigures with shared recurrences", () => {
     });
 });
 
+describe("monthFigures with purchases in installments (RF13)", () => {
+    const tele: InstallmentPurchase = {
+        ...stamps,
+        id: "tele",
+        userId: "user-1",
+        accountId: "visa",
+        typeId: "salud",
+        name: "Televisor",
+        currency: "CLP",
+        amount: 300000,
+        installments: 3,
+        priorInstallments: 1,
+        firstMonth: "2026-09",
+        purchaseDate: "2026-08-20",
+        cuotaAmount: null,
+    };
+
+    /**
+     * A cuota of the televisor, billed in the statement closing on a day.
+     */
+    function aCuota(date: string, status: ScheduledOccurrence["status"]): ScheduledOccurrence {
+        return {
+            ...anOccurrence("", date, 100000, { status }),
+            id: `tele-${date}`,
+            recurringTransactionId: null,
+            installmentPurchaseId: "tele",
+            scheduledDate: `${date.slice(0, 7)}-01`,
+        };
+    }
+
+    /**
+     * A month's figures with the televisor's cuotas, shared with Ana.
+     */
+    function withCuotas(month: string): ReturnType<typeof monthFigures> {
+        return monthFigures(
+            month,
+            types,
+            rules,
+            [],
+            [],
+            {
+                recurring: [],
+                purchases: [tele],
+                occurrences: [
+                    aCuota("2026-09-22", "SKIPPED"),
+                    aCuota("2026-10-22", "PENDING"),
+                    aCuota("2026-11-22", "PENDING"),
+                ],
+                splits: [
+                    {
+                        ...stamps,
+                        id: "tele-ana",
+                        userId: "user-1",
+                        recurringTransactionId: null,
+                        installmentPurchaseId: "tele",
+                        contactId: "ana",
+                        mode: "PERCENT",
+                        value: 25,
+                    },
+                ],
+            },
+            [],
+            [],
+            "America/Santiago",
+            "CLP",
+        );
+    }
+
+    it("commits each pending cuota to its category in its statement's month, the user's part only", () => {
+        expect(category(withCuotas("2026-10").categories, "salud").committed).toBe(75000);
+        expect(category(withCuotas("2026-11").categories, "salud").committed).toBe(75000);
+    });
+
+    it("leaves out the cuotas billed before the purchase was registered", () => {
+        expect(withCuotas("2026-09").committed).toBe(0);
+    });
+});
+
 describe("monthFigures with accounts that closed the month before short", () => {
     it("comes off what the income leaves, and not off the budget", () => {
         const falabella: Account = {
@@ -454,6 +535,7 @@ describe("monthFigures with accounts that closed the month before short", () => 
             statementClosingDay: null,
             paymentDueDay: null,
             paymentAccountId: null,
+            installmentRelease: null,
         };
         const scheduled = { recurring: [], occurrences: [], splits: [] };
         const clean = monthFigures(

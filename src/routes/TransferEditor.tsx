@@ -16,8 +16,9 @@ import {
 import { dayToText } from "../lib/dates";
 import { backTo, rememberedSearch } from "../lib/listSearch";
 import { monthFigures } from "../lib/budget";
-import { amountToText, formatAmountInput, formatMoney } from "../lib/money";
+import { amountToText, formatAmountInput, formatMoney, parseAmount } from "../lib/money";
 import { SAVING_MODE_LABELS, occurrenceAmount, savingsOfMonth } from "../lib/savings";
+import { cuotaNumber, cuotasOf, isEstimated, purchasesMissingValues } from "../lib/installments";
 import { statementFigures } from "../lib/statements";
 import { transferSchema, type TransferFormValues, type TransferValues } from "../lib/schemas";
 import { BACK } from "../lib/scroll";
@@ -30,12 +31,14 @@ import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
+import { useInstallments } from "../stores/installments";
 import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type {
     Account,
     CreditStatement,
+    InstallmentPurchase,
     SavingSchedule,
     ScheduledOccurrence,
     TransactionType,
@@ -116,6 +119,11 @@ export default function TransferEditor(): JSX.Element | null {
     const statements = useStatements((s) => s.statements);
     const payments = useStatements((s) => s.payments);
     const loadStatements = useStatements((s) => s.load);
+    const installmentsStatus = useInstallments((s) => s.status);
+    const purchases = useInstallments((s) => s.purchases);
+    const cuotas = useInstallments((s) => s.cuotas);
+    const installmentSplits = useInstallments((s) => s.splits);
+    const loadInstallments = useInstallments((s) => s.load);
 
     // The savings, recurrences and debts are read to resolve what an
     // occurrence being executed comes to, from its month's figures, and the
@@ -128,6 +136,7 @@ export default function TransferEditor(): JSX.Element | null {
         void loadRecurring();
         void loadDebts();
         void loadStatements();
+        void loadInstallments();
     }, [
         loadTransactions,
         loadAccounts,
@@ -136,6 +145,7 @@ export default function TransferEditor(): JSX.Element | null {
         loadRecurring,
         loadDebts,
         loadStatements,
+        loadInstallments,
     ]);
 
     if (!user) return null;
@@ -148,6 +158,7 @@ export default function TransferEditor(): JSX.Element | null {
         recurringStatus,
         debtsStatus,
         statementsStatus,
+        installmentsStatus,
     ].every((s) => s === "ready");
     const pair = id
         ? transferLegs(transactions.filter((transaction) => transaction.transferId === id))
@@ -170,7 +181,12 @@ export default function TransferEditor(): JSX.Element | null {
             rules,
             monthBudgets,
             transactions,
-            { recurring, occurrences, splits },
+            {
+                recurring,
+                purchases,
+                occurrences: [...occurrences, ...cuotas],
+                splits: [...splits, ...installmentSplits],
+            },
             debts,
             accounts,
             user.timezone,
@@ -200,6 +216,12 @@ export default function TransferEditor(): JSX.Element | null {
         );
         payable = { statement, card, remaining: Math.max(figures.billed - figures.paid, 0) };
     }
+
+    // The purchases in installments whose cuota values are asked before
+    // paying this statement, the first one with a cuota of theirs (RF13).
+    const missing = payable
+        ? purchasesMissingValues(payable.statement, payable.card, purchases, cuotas)
+        : [];
     const paidId = payments.find((payment) => payment.id === id)?.statementId;
     const paid = statements.find((candidate) => candidate.id === paidId);
 
@@ -299,7 +321,16 @@ export default function TransferEditor(): JSX.Element | null {
                     </Alert>
                 )}
 
+                {missing.map((purchase) => (
+                    <CuotaValues
+                        key={purchase.id}
+                        purchase={purchase}
+                        cuotas={cuotasOf(purchase, cuotas)}
+                    />
+                ))}
+
                 {ready &&
+                    missing.length === 0 &&
                     (legs ??
                         (!id &&
                             hasAccounts &&
@@ -327,6 +358,86 @@ export default function TransferEditor(): JSX.Element | null {
                     )}
             </div>
         </div>
+    );
+}
+
+/**
+ * The values of a purchase's cuotas, asked before paying the first statement
+ * with one of them (RF13): what each cuota pays off of the purchase follows
+ * from all of them (decision 103). The known ones are shown, and the missing
+ * ones have to be typed before the payment can go ahead.
+ */
+function CuotaValues({
+    purchase,
+    cuotas,
+}: {
+    purchase: InstallmentPurchase;
+    cuotas: ScheduledOccurrence[];
+}): JSX.Element {
+    const setValues = useInstallments((s) => s.setValues);
+    const [typed, setTyped] = useState<Record<number, string>>({});
+    const [failure, setFailure] = useState<string | null>(null);
+
+    /**
+     * Stores every missing value, once all of them read as amounts.
+     */
+    async function save(): Promise<void> {
+        setFailure(null);
+        const values = new Map<number, number>();
+        for (const cuota of cuotas) {
+            if (!isEstimated(purchase, cuota)) continue;
+            const number = cuotaNumber(purchase, cuota);
+            const parsed = parseAmount(typed[number] ?? "", purchase.currency);
+            if ("error" in parsed || parsed.value <= 0) {
+                setFailure(`Falta el valor de la cuota ${String(number)}`);
+                return;
+            }
+            values.set(number, parsed.value);
+        }
+        try {
+            await setValues(purchase.id, values);
+        } catch (error) {
+            setFailure(error instanceof Error ? error.message : "No se pudo guardar");
+        }
+    }
+
+    return (
+        <Card
+            title={`Valores de las cuotas de ${purchase.name}`}
+            description="Esta facturación trae su primera cuota. Para saber cuánto cupo libera cada una, indica lo que vale cada cuota, con intereses, como la cobra el banco."
+        >
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {cuotas.map((cuota) => {
+                    const number = cuotaNumber(purchase, cuota);
+                    return isEstimated(purchase, cuota) ? (
+                        <Field key={cuota.id} label={`Cuota ${String(number)}`}>
+                            <AmountInput
+                                value={typed[number] ?? ""}
+                                currency={purchase.currency}
+                                onChange={(event) => {
+                                    setTyped({ ...typed, [number]: event.target.value });
+                                }}
+                            />
+                        </Field>
+                    ) : (
+                        <div key={cuota.id} className="text-sm">
+                            <p className="text-slate-500">Cuota {number}</p>
+                            <p className="font-medium text-slate-900 tabular-nums">
+                                {formatMoney(cuota.amount, purchase.currency)}
+                            </p>
+                        </div>
+                    );
+                })}
+            </div>
+            {failure && (
+                <div className="mt-3">
+                    <Alert>{failure}</Alert>
+                </div>
+            )}
+            <div className="mt-3">
+                <Button onClick={() => void save()}>Guardar valores</Button>
+            </div>
+        </Card>
     );
 }
 

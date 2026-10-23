@@ -5,9 +5,11 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import AccountEditor from "./AccountEditor";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
+import { useInstallments } from "../stores/installments";
 import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
+import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import type { Account, RecurringTransaction, User } from "../types";
 
@@ -21,6 +23,8 @@ const initialAccounts = useAccounts.getState();
 const initialSession = useSession.getState();
 const initialTransactions = useTransactions.getState();
 const initialRecurring = useRecurring.getState();
+const initialInstallments = useInstallments.getState();
+const initialStatements = useStatements.getState();
 const initialSavings = useSavings.getState();
 
 const user: User = {
@@ -54,6 +58,7 @@ function anAccount(overrides: Partial<Account>): Account {
         statementClosingDay: null,
         paymentDueDay: null,
         paymentAccountId: null,
+        installmentRelease: null,
         ...overrides,
     };
 }
@@ -75,6 +80,7 @@ const visa = anAccount({
     statementClosingDay: 25,
     paymentDueDay: 5,
     paymentAccountId: "old",
+    installmentRelease: null,
 });
 
 // A purchase on the Cuenta RUT, which fixes its currency.
@@ -164,6 +170,16 @@ beforeEach(() => {
         transactions: [lider],
         load: vi.fn().mockResolvedValue(undefined),
     });
+    useStatements.setState(initialStatements, true);
+    useStatements.setState({
+        status: "ready",
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+    useInstallments.setState(initialInstallments, true);
+    useInstallments.setState({
+        status: "ready",
+        load: vi.fn().mockResolvedValue(undefined),
+    });
     useRecurring.setState(initialRecurring, true);
     useRecurring.setState({ status: "ready", load: vi.fn().mockResolvedValue(undefined) });
     useSavings.setState(initialSavings, true);
@@ -212,6 +228,27 @@ describe("a new account", () => {
         expect(screen.getByLabelText(/Cuenta de pago/)).toBeInTheDocument();
     });
 
+    it("asks a card how it frees the credit of purchases in installments, bit by bit by default", async () => {
+        const events = userEvent.setup();
+        renderAt("/cuentas/nueva");
+
+        await events.selectOptions(screen.getByLabelText("Tipo"), "CREDIT_CARD");
+
+        const release = screen.getByLabelText(/Compras en cuotas/);
+        expect(release).toHaveDisplayValue("De a poco, con cada cuota pagada");
+        expect(
+            within(release)
+                .getAllByRole("option")
+                .map((option) => option.textContent),
+        ).toEqual([
+            "De a poco, con cada cuota pagada",
+            "Todo al pagar la última cuota",
+            "Sin reservar más que las cuotas facturadas",
+        ]);
+        await events.selectOptions(screen.getByLabelText("Tipo"), "CREDIT_LINE");
+        expect(screen.queryByLabelText(/Compras en cuotas/)).not.toBeInTheDocument();
+    });
+
     it("asks a credit line for a limit but no statement (decision 22)", async () => {
         const events = userEvent.setup();
         renderAt("/cuentas/nueva");
@@ -247,6 +284,7 @@ describe("a new account", () => {
             statementClosingDay: 20,
             paymentDueDay: 5,
             paymentAccountId: "rut",
+            installmentRelease: "GRADUAL",
         });
         expect(await screen.findByText("Lista de cuentas")).toBeInTheDocument();
     });
@@ -422,8 +460,8 @@ describe("an existing account", () => {
         renderAt("/cuentas/visa");
 
         expect(screen.getByLabelText(/Disponible hoy/)).toHaveValue("900.000");
-        expect(screen.getByText(/en cuotas por cobrar/)).toHaveTextContent(
-            "Deuda inicial calculada: $300.000. Descuenta 0 movimientos hasta el 22/10/2026 y $300.000 en cuotas por cobrar.",
+        expect(screen.getByText(/que toman las compras en cuotas/)).toHaveTextContent(
+            "Deuda inicial calculada: $300.000. Descuenta 0 movimientos hasta el 22/10/2026 y $300.000 que toman las compras en cuotas.",
         );
     });
 

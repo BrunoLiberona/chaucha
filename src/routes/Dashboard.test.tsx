@@ -6,6 +6,7 @@ import Dashboard from "./Dashboard";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useDebts } from "../stores/debts";
+import { useInstallments } from "../stores/installments";
 import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
@@ -32,6 +33,7 @@ const initialTransactions = useTransactions.getState();
 const initialTypes = useTransactionTypes.getState();
 const initialSession = useSession.getState();
 const initialRecurring = useRecurring.getState();
+const initialInstallments = useInstallments.getState();
 const initialDebts = useDebts.getState();
 const initialSavings = useSavings.getState();
 
@@ -153,6 +155,7 @@ function anOccurrence(recurring: RecurringTransaction, date: string): ScheduledO
         userId: "user-1",
         recurringTransactionId: recurring.id,
         savingScheduleId: null,
+        installmentPurchaseId: null,
         scheduledDate: date,
         date,
         amount: recurring.amount,
@@ -211,6 +214,11 @@ beforeEach(() => {
         status: "ready",
         savings: [],
         occurrences: [],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+    useInstallments.setState(initialInstallments, true);
+    useInstallments.setState({
+        status: "ready",
         load: vi.fn().mockResolvedValue(undefined),
     });
     useRecurring.setState(initialRecurring, true);
@@ -296,6 +304,7 @@ describe("the monthly summary", () => {
             statementClosingDay: null,
             paymentDueDay: null,
             paymentAccountId: null,
+            installmentRelease: null,
         };
         // September's 80.000 left the account that far below zero.
         useAccounts.setState({ accounts: [rut] });
@@ -587,6 +596,7 @@ describe("the month's savings", () => {
             userId: "user-1",
             recurringTransactionId: null,
             savingScheduleId: "fondo",
+            installmentPurchaseId: null,
             scheduledDate: date,
             date,
             amount: 10000,

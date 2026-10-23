@@ -46,7 +46,7 @@ test("gives a new user the default catalogue, and the device remembers it", asyn
     const expenses = page.getByRole("region", { name: "Gastos" });
     const income = page.getByRole("region", { name: "Ingresos" });
     const transfers = page.getByRole("region", { name: "Traspasos" });
-    await expect(expenses.getByRole("link")).toHaveCount(28);
+    await expect(expenses.getByRole("link")).toHaveCount(27);
     await expect(income.getByRole("link")).toHaveCount(3);
     await expect(transfers.getByRole("link")).toHaveCount(3);
     await expect(transfers.getByRole("link", { name: /^Giro/ })).toBeVisible();
@@ -66,7 +66,7 @@ test("gives a new user the default catalogue, and the device remembers it", asyn
 
     await page.reload();
 
-    await expect(page.getByRole("region", { name: "Gastos" }).getByRole("link")).toHaveCount(28);
+    await expect(page.getByRole("region", { name: "Gastos" }).getByRole("link")).toHaveCount(27);
     expect(noise).toEqual([]);
 });
 
@@ -145,7 +145,7 @@ test("deletes a parent, promoting its subcategories, then purges it after the wa
     await expect(page).toHaveURL(/\/categorias$/);
     await expect(page.getByRole("link", { name: /^Movilización/ })).toHaveCount(0);
     const expenses = page.getByRole("region", { name: "Gastos" });
-    await expect(expenses.getByRole("link")).toHaveCount(27);
+    await expect(expenses.getByRole("link")).toHaveCount(26);
     await expect(page.getByRole("link", { name: /^Metro/ })).toBeVisible();
 
     // Purging says where the references go before doing it.

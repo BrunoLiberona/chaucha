@@ -98,7 +98,7 @@ describe("ensureDefaultTypes", () => {
         await ensureDefaultTypes("user-1");
 
         const types = await listTypes("user-1");
-        expect(types).toHaveLength(34);
+        expect(types).toHaveLength(33);
         expect(types.filter((type) => type.isSystem).map((type) => type.name)).toEqual(
             expect.arrayContaining(["Otros", "Otros ingresos", "Traspaso"]),
         );
@@ -135,15 +135,15 @@ describe("ensureDefaultTypes", () => {
 
         await ensureDefaultTypes("user-1");
 
-        expect(await listTypes("user-1")).toHaveLength(33);
+        expect(await listTypes("user-1")).toHaveLength(32);
     });
 
     it("keeps each user's catalogue apart", async () => {
         await ensureDefaultTypes("user-1");
         await ensureDefaultTypes("user-2");
 
-        expect(await listTypes("user-1")).toHaveLength(34);
-        expect(await listTypes("user-2")).toHaveLength(34);
+        expect(await listTypes("user-1")).toHaveLength(33);
+        expect(await listTypes("user-2")).toHaveLength(33);
         expect((await byName("Otros", "user-1")).id).not.toBe((await byName("Otros", "user-2")).id);
     });
 });

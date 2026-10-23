@@ -1,9 +1,11 @@
+import { cuotasOf, heldBy } from "./installments";
 import { calendar } from "./recurrence";
 import { timestampToDay, transactionTotal } from "./transactions";
 import type {
     Account,
     AccountType,
     Currency,
+    InstallmentPurchase,
     RecurringTransaction,
     SavingSchedule,
     ScheduledOccurrence,
@@ -58,20 +60,18 @@ export function currentBalance(
  * would show starting from zero.
  */
 export function initialBalanceFor(
-    account: Pick<Account, "id" | "creditLimit">,
+    account: Pick<Account, "id" | "creditLimit" | "installmentRelease">,
     shown: number,
     day: string,
     transactions: (Transaction & { items: TransactionItem[] })[],
-    recurring: RecurringTransaction[],
-    occurrences: ScheduledOccurrence[],
+    holdings: Holdings,
     timezone: string,
 ): number {
     const fromZero = shownOn(
         { ...account, initialBalance: 0 },
         day,
         transactions,
-        recurring,
-        occurrences,
+        holdings,
         timezone,
     );
     return shown - fromZero;
@@ -83,20 +83,15 @@ export function initialBalanceFor(
  * still available, held by the purchases in installments started by then.
  */
 export function shownOn(
-    account: Pick<Account, "id" | "initialBalance" | "creditLimit">,
+    account: Pick<Account, "id" | "initialBalance" | "creditLimit" | "installmentRelease">,
     day: string,
     transactions: (Transaction & { items: TransactionItem[] })[],
-    recurring: RecurringTransaction[],
-    occurrences: ScheduledOccurrence[],
+    holdings: Holdings,
     timezone: string,
 ): number {
     const balance = currentBalance(account, splitAt(account.id, day, transactions, timezone).upTo);
     return (
-        availableCredit(
-            account,
-            balance,
-            reservedInstallments(account.id, recurring, occurrences, day),
-        ) ?? balance
+        availableCredit(account, balance, reservedInstallments(account, holdings, day)) ?? balance
     );
 }
 
@@ -169,35 +164,60 @@ export function availableCredit(
 }
 
 /**
- * What a card holds for its purchases in installments (decision 92): every
- * cuota still to come, as the bank reserves the whole purchase on day one
- * while the balance only takes each cuota as it is paid. Read from each
- * purchase's calendar, past the 12 months of materialized occurrences: a
- * pending occurrence counts for its own amount, a paid or skipped one for
- * nothing, and a date not materialized yet for the purchase's amount. A
- * deleted purchase holds nothing; a paused one still does, since the bank
- * keeps charging it. With `startedBy`, only the purchases started by that day
- * count, as the bank shows them then (decision 95).
+ * What the purchases in installments on the user's cards are: those of RF13,
+ * and the recurrences marked as one before it (decision 104), with the
+ * occurrences of both. `settled` are the confirmed cuotas whose statement was
+ * paid in full (`settledCuotas`).
+ */
+export interface Holdings {
+    purchases: InstallmentPurchase[];
+    recurring: RecurringTransaction[];
+    occurrences: ScheduledOccurrence[];
+    settled: ReadonlySet<string>;
+}
+
+/**
+ * What a card holds for its purchases in installments: each purchase of RF13
+ * as the card frees it (`heldBy`, decision 100), plus the recurrences marked
+ * as one before it (decision 104). A deleted purchase holds nothing. With
+ * `startedBy`, only the purchases made by that day count, as the bank shows
+ * them then (decision 95).
+ *
+ * A recurrence holds every cuota still to come (decision 92), read from its
+ * calendar past the 12 months of materialized occurrences: a pending
+ * occurrence counts for its own amount, a paid or skipped one for nothing,
+ * and a date not materialized yet for the recurrence's amount. A paused one
+ * still holds, since the bank keeps charging it.
  */
 export function reservedInstallments(
-    cardId: string,
-    recurring: RecurringTransaction[],
-    occurrences: ScheduledOccurrence[],
+    card: Pick<Account, "id" | "installmentRelease">,
+    holdings: Holdings,
     startedBy = "9999-12-31",
 ): number {
     let reserved = 0;
-    for (const purchase of recurring) {
+    for (const purchase of holdings.purchases) {
+        if (purchase.deletedAt || purchase.accountId !== card.id) continue;
+        if (purchase.purchaseDate > startedBy) continue;
+        reserved += heldBy(
+            purchase,
+            cuotasOf(purchase, holdings.occurrences),
+            card.installmentRelease ?? "GRADUAL",
+            holdings.settled,
+        );
+    }
+
+    for (const purchase of holdings.recurring) {
         if (
             !purchase.isInstallment ||
             purchase.deletedAt ||
-            purchase.accountId !== cardId ||
+            purchase.accountId !== card.id ||
             purchase.startDate > startedBy
         ) {
             continue;
         }
 
         // Each cuota of its calendar, as far as it goes: it always ends.
-        const own = occurrences.filter(
+        const own = holdings.occurrences.filter(
             (occurrence) =>
                 occurrence.recurringTransactionId === purchase.id && !occurrence.deletedAt,
         );

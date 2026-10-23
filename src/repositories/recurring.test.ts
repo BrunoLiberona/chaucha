@@ -72,6 +72,7 @@ function debit(name: string, currency = "CLP"): AccountInput {
         statementClosingDay: null,
         paymentDueDay: null,
         paymentAccountId: null,
+        installmentRelease: null,
     };
 }
 
@@ -687,6 +688,7 @@ describe("splits", () => {
             id: await derivedId(recurring.id, ana.id),
             userId: user.id,
             recurringTransactionId: recurring.id,
+            installmentPurchaseId: null,
             mode: "PERCENT",
             value: 50,
         });

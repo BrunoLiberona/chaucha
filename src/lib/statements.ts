@@ -3,6 +3,7 @@ import { timestampToDay, transactionTotal } from "./transactions";
 import type {
     Account,
     CreditStatement,
+    InstallmentPurchase,
     RecurringTransaction,
     ScheduledOccurrence,
     Transaction,
@@ -152,30 +153,31 @@ export function statementFigures(
 
 /**
  * The cuotas of purchases in installments on the statement's card that fall
- * due in its period and nobody marked paid yet (decision 92), by date. The
- * bank bills them whether or not they were registered here, so the statement
- * shows them apart from what it billed.
+ * due in its period and nobody confirmed yet (decision 92), by date: those of
+ * RF13 and those of the recurrences marked as one before it. The bank bills
+ * them whether or not they were registered here, so the statement shows them
+ * apart from what it billed.
  */
 export function pendingCuotas(
     statement: CreditStatement,
+    purchases: InstallmentPurchase[],
     recurring: RecurringTransaction[],
     occurrences: ScheduledOccurrence[],
 ): ScheduledOccurrence[] {
-    const purchases = new Set(
-        recurring
-            .filter(
-                (purchase) =>
-                    purchase.isInstallment &&
-                    !purchase.deletedAt &&
-                    purchase.accountId === statement.accountId,
-            )
+    const parents = new Set(
+        [
+            ...purchases.filter((purchase) => !purchase.deletedAt),
+            ...recurring.filter((purchase) => purchase.isInstallment && !purchase.deletedAt),
+        ]
+            .filter((purchase) => purchase.accountId === statement.accountId)
             .map((purchase) => purchase.id),
     );
     return occurrences
         .filter(
             (occurrence) =>
-                occurrence.recurringTransactionId !== null &&
-                purchases.has(occurrence.recurringTransactionId) &&
+                parents.has(
+                    occurrence.installmentPurchaseId ?? occurrence.recurringTransactionId ?? "",
+                ) &&
                 !occurrence.deletedAt &&
                 occurrence.status === "PENDING" &&
                 statement.startDate <= occurrence.date &&

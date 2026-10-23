@@ -14,6 +14,7 @@ import { BACK } from "../lib/scroll";
 import { statementFigures } from "../lib/statements";
 import { timestampToDay } from "../lib/transactions";
 import { useAccounts } from "../stores/accounts";
+import { useHoldings, useInstallments } from "../stores/installments";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
@@ -34,9 +35,10 @@ export default function Accounts(): JSX.Element {
     const statementsStatus = useStatements((s) => s.status);
     const loadStatements = useStatements((s) => s.load);
     const recurringStatus = useRecurring((s) => s.status);
-    const recurring = useRecurring((s) => s.recurring);
-    const occurrences = useRecurring((s) => s.occurrences);
     const loadRecurring = useRecurring((s) => s.load);
+    const installmentsStatus = useInstallments((s) => s.status);
+    const loadInstallments = useInstallments((s) => s.load);
+    const holdings = useHoldings();
 
     // Balances need the transactions, a card's line its statements, and its
     // available credit the purchases in installments, so all are read before
@@ -46,7 +48,8 @@ export default function Accounts(): JSX.Element {
         void loadTransactions();
         void loadStatements();
         void loadRecurring();
-    }, [load, loadTransactions, loadStatements, loadRecurring]);
+        void loadInstallments();
+    }, [load, loadTransactions, loadStatements, loadRecurring, loadInstallments]);
 
     const active = accounts.filter((account) => !account.deletedAt);
     const deleted = accounts.filter((account) => account.deletedAt);
@@ -65,9 +68,13 @@ export default function Accounts(): JSX.Element {
                     </Link>
                 </header>
 
-                {[status, transactionsStatus, statementsStatus, recurringStatus].some(
-                    (s) => s !== "ready",
-                ) ? (
+                {[
+                    status,
+                    transactionsStatus,
+                    statementsStatus,
+                    recurringStatus,
+                    installmentsStatus,
+                ].some((s) => s !== "ready") ? (
                     <p className="text-sm text-slate-500">Cargando…</p>
                 ) : (
                     <>
@@ -84,11 +91,7 @@ export default function Accounts(): JSX.Element {
                                             account={account}
                                             accounts={accounts}
                                             balance={currentBalance(account, transactions)}
-                                            reserved={reservedInstallments(
-                                                account.id,
-                                                recurring,
-                                                occurrences,
-                                            )}
+                                            reserved={reservedInstallments(account, holdings)}
                                         />
                                     ))}
                                 </ul>
@@ -113,8 +116,8 @@ export default function Accounts(): JSX.Element {
 
 /**
  * One active account: what it is, and its balance or available credit. A card
- * with purchases in installments also says its whole debt, the cuotas still
- * to come included (decision 92).
+ * with purchases in installments also says its whole debt, what they still
+ * hold of the credit included (decisions 92 and 100).
  */
 function AccountRow({
     account,

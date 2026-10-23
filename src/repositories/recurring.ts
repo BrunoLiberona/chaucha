@@ -113,11 +113,12 @@ export async function listPaidTwice(userId: string): Promise<PaidTwice[]> {
 }
 
 /**
- * The live splits of the user's recurrences.
+ * The live splits of the user's recurrences. Those of purchases in
+ * installments are read with them (RF13).
  */
 export async function listSplits(userId: string): Promise<RecurringSplit[]> {
     const splits = await db.recurringSplits.where("userId").equals(userId).toArray();
-    return splits.filter((split) => !split.deletedAt);
+    return splits.filter((split) => !split.deletedAt && split.recurringTransactionId !== null);
 }
 
 /**
@@ -148,7 +149,7 @@ export async function createRecurring(
             deletedAt: null,
         };
         await db.recurringTransactions.add(recurring);
-        await writeSplits(recurring, splits, timestamp);
+        await writeSplits(recurring, "recurringTransactionId", splits, timestamp);
         return syncOccurrences(recurring);
     });
 }
@@ -252,26 +253,7 @@ async function checkInput(
     if ((input.isInstallment ?? previous?.isInstallment) && type.kind !== "EXPENSE") {
         throw new Error("Solo un gasto va en cuotas");
     }
-    if (new Set(input.splits.map((split) => split.contactId)).size < input.splits.length) {
-        throw new Error("Cada persona aparece una sola vez en el reparto");
-    }
-    for (const split of input.splits) {
-        const contact = await db.contacts.get(split.contactId);
-        if (contact?.userId !== userId) throw new Error("La persona no existe");
-        if (contact.deletedAt && !previousContactIds.includes(contact.id)) {
-            throw new Error(`${contact.name} está eliminada`);
-        }
-        if (!Number.isFinite(split.value) || split.value <= 0) {
-            throw new Error("La parte de cada persona tiene que ser mayor que cero");
-        }
-        if (split.mode === "PERCENT" && split.value > 100) {
-            throw new Error("Un porcentaje no puede pasar de 100");
-        }
-    }
-    const percent = input.splits
-        .filter((split) => split.mode === "PERCENT")
-        .reduce((sum, split) => sum + split.value, 0);
-    if (percent > 100) throw new Error("Los porcentajes del reparto suman más de 100");
+    await checkSplits(userId, input.splits, previousContactIds);
 
     // The rate to project a foreign currency with, kept even once a rate is
     // known, so the projection never runs out of one (decision 44).
@@ -286,6 +268,38 @@ async function checkInput(
     const known = await lastRate(userId, currency);
     if (known === null) throw new Error(`Indica el tipo de cambio de ${currency}`);
     return { currency, referenceRate: known };
+}
+
+/**
+ * Checks the splits of a recurrence or a purchase in installments: once per
+ * person of the user, never a person deleted since unless it already shared,
+ * and never more than the whole in percentages (MODEL.md § RecurringSplit).
+ */
+export async function checkSplits(
+    userId: string,
+    splits: SplitInput[],
+    previousContactIds: string[],
+): Promise<void> {
+    if (new Set(splits.map((split) => split.contactId)).size < splits.length) {
+        throw new Error("Cada persona aparece una sola vez en el reparto");
+    }
+    for (const split of splits) {
+        const contact = await db.contacts.get(split.contactId);
+        if (contact?.userId !== userId) throw new Error("La persona no existe");
+        if (contact.deletedAt && !previousContactIds.includes(contact.id)) {
+            throw new Error(`${contact.name} está eliminada`);
+        }
+        if (!Number.isFinite(split.value) || split.value <= 0) {
+            throw new Error("La parte de cada persona tiene que ser mayor que cero");
+        }
+        if (split.mode === "PERCENT" && split.value > 100) {
+            throw new Error("Un porcentaje no puede pasar de 100");
+        }
+    }
+    const percent = splits
+        .filter((split) => split.mode === "PERCENT")
+        .reduce((sum, split) => sum + split.value, 0);
+    if (percent > 100) throw new Error("Los porcentajes del reparto suman más de 100");
 }
 
 /**
@@ -427,6 +441,7 @@ function projected(
         userId: recurring.userId,
         recurringTransactionId: recurring.id,
         savingScheduleId: null,
+        installmentPurchaseId: null,
         scheduledDate: slot,
         date: slot,
         amount: recurring.amount,
@@ -484,7 +499,7 @@ export async function updateRecurring(
             updatedAt: timestamp,
         };
         await db.recurringTransactions.put(updated);
-        await writeSplits(updated, splits, timestamp);
+        await writeSplits(updated, "recurringTransactionId", splits, timestamp);
 
         if (currency !== current.currency) {
             const edited = (await occurrencesOf(id)).filter(
@@ -516,29 +531,28 @@ async function splitsOf(recurringId: string): Promise<RecurringSplit[]> {
 }
 
 /**
- * Replaces a recurrence's splits with the ones given. A person who stays
- * keeps the same row, whose id comes from the recurrence and the person
- * (decision 48); one who leaves stays as a tombstone for other devices.
- * Editing a split only changes the occurrences paid from now on (RF7). Runs
- * inside the caller's transaction.
+ * Replaces the splits of a recurrence, or of a purchase in installments
+ * (decision 101), with the ones given. A person who stays keeps the same row,
+ * whose id comes from the parent and the person (decision 48); one who leaves
+ * stays as a tombstone for other devices. Editing a split only changes the
+ * occurrences paid from now on (RF7). Runs inside the caller's transaction.
  */
-async function writeSplits(
-    recurring: RecurringTransaction,
+export async function writeSplits(
+    parent: { id: string; userId: string },
+    field: "recurringTransactionId" | "installmentPurchaseId",
     splits: SplitInput[],
     timestamp: string,
 ): Promise<void> {
-    const existing = await db.recurringSplits
-        .where("recurringTransactionId")
-        .equals(recurring.id)
-        .toArray();
+    const existing = await db.recurringSplits.where(field).equals(parent.id).toArray();
     const writes: RecurringSplit[] = [];
     for (const split of splits) {
         const current = existing.find((candidate) => candidate.contactId === split.contactId);
         writes.push({
             ...split,
-            id: current?.id ?? (await Dexie.waitFor(derivedId(recurring.id, split.contactId))),
-            userId: recurring.userId,
-            recurringTransactionId: recurring.id,
+            id: current?.id ?? (await Dexie.waitFor(derivedId(parent.id, split.contactId))),
+            userId: parent.userId,
+            recurringTransactionId: field === "recurringTransactionId" ? parent.id : null,
+            installmentPurchaseId: field === "installmentPurchaseId" ? parent.id : null,
             createdAt: current?.createdAt ?? timestamp,
             updatedAt: timestamp,
             deletedAt: null,

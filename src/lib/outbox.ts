@@ -16,6 +16,7 @@ export const SYNCED_TABLES = [
     "recurringTransactions",
     "recurringSplits",
     "savingSchedules",
+    "installmentPurchases",
     "scheduledOccurrences",
     "transfers",
     "transactions",

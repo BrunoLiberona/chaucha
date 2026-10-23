@@ -37,7 +37,6 @@ describe("DEFAULT_TYPES", () => {
                 "Regalos",
                 "Tecnología",
                 "Viajes/Paseos",
-                "Compra a Cuotas",
                 "Sueldo",
                 "Intereses y reajustes",
                 "Giro",
@@ -93,7 +92,7 @@ describe("DEFAULT_TYPES", () => {
 
         expect(byKind("INCOME")).toEqual(["Intereses y reajustes", "Otros ingresos", "Sueldo"]);
         expect(byKind("TRANSFER")).toEqual(["Ahorro", "Giro", "Traspaso"]);
-        expect(byKind("EXPENSE")).toHaveLength(28);
+        expect(byKind("EXPENSE")).toHaveLength(27);
     });
 
     it("uses unique keys, since each type's id is derived from its key", () => {

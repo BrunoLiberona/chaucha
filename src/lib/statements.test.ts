@@ -10,6 +10,7 @@ import {
 } from "./statements";
 import type {
     CreditStatement,
+    InstallmentPurchase,
     RecurringTransaction,
     ScheduledOccurrence,
     Transaction,
@@ -322,6 +323,7 @@ describe("pendingCuotas", () => {
             userId: "user-1",
             recurringTransactionId,
             savingScheduleId: null,
+            installmentPurchaseId: null,
             scheduledDate: date,
             date,
             amount: 50000,
@@ -342,10 +344,46 @@ describe("pendingCuotas", () => {
         ];
 
         expect(
-            pendingCuotas(october, [purchase, netflix], occurrences).map((cuota) => cuota.id),
+            pendingCuotas(october, [], [purchase, netflix], occurrences).map((cuota) => cuota.id),
         ).toEqual(["octubre"]);
         expect(
-            pendingCuotas(september, [purchase, netflix], occurrences).map((cuota) => cuota.id),
+            pendingCuotas(september, [], [purchase, netflix], occurrences).map((cuota) => cuota.id),
         ).toEqual(["septiembre"]);
+    });
+
+    it("lists the cuotas of purchases in installments of RF13 too, and not those billed before", () => {
+        const notebook: InstallmentPurchase = {
+            ...stamps,
+            id: "notebook",
+            userId: "user-1",
+            accountId: "visa",
+            typeId: "tecnologia",
+            name: "Notebook",
+            currency: "CLP",
+            amount: 900000,
+            installments: 3,
+            priorInstallments: 1,
+            firstMonth: "2026-09",
+            purchaseDate: "2026-08-20",
+            cuotaAmount: null,
+        };
+        const cuota = (
+            id: string,
+            date: string,
+            status: ScheduledOccurrence["status"],
+        ): ScheduledOccurrence => ({
+            ...due(id, date, status),
+            recurringTransactionId: null,
+            installmentPurchaseId: "notebook",
+        });
+        const occurrences = [
+            cuota("cobrada", "2026-09-22", "SKIPPED"),
+            cuota("segunda", "2026-10-22", "PENDING"),
+        ];
+
+        expect(pendingCuotas(september, [notebook], [], occurrences)).toEqual([]);
+        expect(pendingCuotas(october, [notebook], [], occurrences).map((c) => c.id)).toEqual([
+            "segunda",
+        ]);
     });
 });

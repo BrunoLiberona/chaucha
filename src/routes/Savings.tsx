@@ -15,6 +15,7 @@ import { timestampToDay } from "../lib/transactions";
 import { currentYearMonth } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
 import { useDebts } from "../stores/debts";
+import { useInstallments } from "../stores/installments";
 import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
@@ -48,6 +49,11 @@ export default function Savings(): JSX.Element | null {
     const occurrences = useRecurring((s) => s.occurrences);
     const splits = useRecurring((s) => s.splits);
     const loadRecurring = useRecurring((s) => s.load);
+    const installmentsStatus = useInstallments((s) => s.status);
+    const purchases = useInstallments((s) => s.purchases);
+    const cuotas = useInstallments((s) => s.cuotas);
+    const installmentSplits = useInstallments((s) => s.splits);
+    const loadInstallments = useInstallments((s) => s.load);
     const debtsStatus = useDebts((s) => s.status);
     const debts = useDebts((s) => s.debts);
     const loadDebts = useDebts((s) => s.load);
@@ -60,8 +66,17 @@ export default function Savings(): JSX.Element | null {
         void loadTransactions();
         void loadTypes();
         void loadRecurring();
+        void loadInstallments();
         void loadDebts();
-    }, [load, loadAccounts, loadTransactions, loadTypes, loadRecurring, loadDebts]);
+    }, [
+        load,
+        loadAccounts,
+        loadTransactions,
+        loadTypes,
+        loadRecurring,
+        loadInstallments,
+        loadDebts,
+    ]);
 
     if (!user) return null;
 
@@ -71,6 +86,7 @@ export default function Savings(): JSX.Element | null {
         transactionsStatus,
         typesStatus,
         recurringStatus,
+        installmentsStatus,
         debtsStatus,
     ].every((s) => s === "ready");
     const today = timestampToDay(new Date().toISOString(), user.timezone);
@@ -92,7 +108,12 @@ export default function Savings(): JSX.Element | null {
                   rules,
                   monthBudgets,
                   transactions,
-                  scheduled: { recurring, occurrences, splits },
+                  scheduled: {
+                      recurring,
+                      purchases,
+                      occurrences: [...occurrences, ...cuotas],
+                      splits: [...splits, ...installmentSplits],
+                  },
                   debts,
                   accounts,
                   timezone: user.timezone,

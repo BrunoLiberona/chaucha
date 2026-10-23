@@ -24,6 +24,7 @@ const debit: AccountInput = {
     statementClosingDay: null,
     paymentDueDay: null,
     paymentAccountId: null,
+    installmentRelease: null,
 };
 
 let user: User;
@@ -101,6 +102,7 @@ describe("writes", () => {
             initialBalance: 0,
             creditLimit: 1000000,
             paymentAccountId: payer.id,
+            installmentRelease: null,
         });
         await useAccounts.getState().remove(payer.id);
 

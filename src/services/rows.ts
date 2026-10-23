@@ -14,6 +14,7 @@ export const REMOTE_TABLES: Record<SyncedTable, string> = {
     recurringTransactions: "recurring_transactions",
     recurringSplits: "recurring_splits",
     savingSchedules: "saving_schedules",
+    installmentPurchases: "installment_purchases",
     scheduledOccurrences: "scheduled_occurrences",
     transfers: "transfers",
     transactions: "transactions",

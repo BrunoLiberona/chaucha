@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
-import { useFieldArray, useForm, useWatch, type Control, type FieldErrors } from "react-hook-form";
+import { useForm, useWatch, type Control } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
@@ -13,15 +13,10 @@ import {
     Input,
     Select,
 } from "../components/form";
+import { SplitsFieldset, type SplitsForm } from "../components/splits";
 import { dayToText } from "../lib/dates";
-import {
-    amountToText,
-    formatAmountInput,
-    formatMoney,
-    parseAmount,
-    parsePercent,
-} from "../lib/money";
-import { RECURRENCE_LABELS, SCHEDULE_STATUS_LABELS, occurrenceShares } from "../lib/recurrence";
+import { amountToText, formatAmountInput } from "../lib/money";
+import { RECURRENCE_LABELS, SCHEDULE_STATUS_LABELS } from "../lib/recurrence";
 import { recurringSchema, type RecurringFormValues, type RecurringValues } from "../lib/schemas";
 import { BACK } from "../lib/scroll";
 import { latestRate, timestampToDay } from "../lib/transactions";
@@ -245,9 +240,9 @@ function RecurringForm({
         resolver: zodResolver(recurringSchema),
         defaultValues: toFormValues(recurring, accounts, types, items, splits, user),
     });
-    const [currency, ending, askRate, shared, card] = useWatch({
+    const [currency, ending, askRate, shared, amount] = useWatch({
         control,
-        name: ["currency", "ending", "askRate", "shared", "card"],
+        name: ["currency", "ending", "askRate", "shared", "amount"],
     });
 
     // Active accounts, plus the recurrence's own if it was deleted since.
@@ -268,7 +263,6 @@ function RecurringForm({
         const account = accounts.find((candidate) => candidate.id === accountId);
         if (!account) return;
         setValue("currency", account.currency);
-        setValue("card", account.type === "CREDIT_CARD");
         setValue("amount", formatAmountInput(getValues("amount"), account.currency, false));
         setValue("askRate", latestRate(items, account.currency) === null);
     }
@@ -377,40 +371,18 @@ function RecurringForm({
                     />
                 </Field>
 
-                {card && shared && (
-                    <div>
-                        <label className="flex items-start gap-3">
-                            <input
-                                {...register("installment", {
-                                    onChange: (event: { target: { checked: boolean } }) => {
-                                        // A purchase in installments ends after its cuotas.
-                                        if (
-                                            event.target.checked &&
-                                            getValues("ending") === "NEVER"
-                                        ) {
-                                            setValue("ending", "COUNT");
-                                        }
-                                    },
-                                })}
-                                type="checkbox"
-                                className="mt-0.5 size-4 accent-slate-900"
-                            />
-                            <span>
-                                <span className="block text-sm font-medium text-slate-700">
-                                    Compra en cuotas
-                                </span>
-                                <span className="block text-xs text-slate-500">
-                                    El cupo de la tarjeta reserva desde ya todas las cuotas que
-                                    faltan, como lo hace el banco.
-                                </span>
-                            </span>
-                        </label>
-                        {errors.installment?.message && (
-                            <span role="alert" className="mt-1.5 block text-xs text-red-600">
-                                {errors.installment.message}
-                            </span>
-                        )}
-                    </div>
+                {recurring?.isInstallment && (
+                    <Alert tone="info">
+                        Esta recurrencia es una compra en cuotas registrada antes de que existiera
+                        su sección. Sigue tomando el cupo de la tarjeta;{" "}
+                        <Link
+                            to="/cuotas/nueva"
+                            className="font-medium underline underline-offset-2"
+                        >
+                            regístrala en Compras en cuotas
+                        </Link>{" "}
+                        y elimínala aquí.
+                    </Alert>
                 )}
 
                 <fieldset>
@@ -470,11 +442,13 @@ function RecurringForm({
 
                 {shared && (
                     <SplitsFieldset
-                        control={control}
+                        control={control as unknown as Control<SplitsForm>}
                         errors={errors}
                         contacts={contacts}
                         splits={splits}
                         currency={currency}
+                        amount={amount}
+                        description="La parte de cada instancia que es de otra persona. Solo tu parte cuenta en el presupuesto."
                     />
                 )}
 
@@ -511,158 +485,6 @@ function RecurringForm({
                 </Button>
             </form>
         </Card>
-    );
-}
-
-/**
- * Who else each occurrence is partly for, as a fixed amount or a percentage,
- * and what that leaves as the user's own part. People are the active ones,
- * plus any deleted one the recurrence already shared with.
- */
-function SplitsFieldset({
-    control,
-    errors,
-    contacts,
-    splits,
-    currency,
-}: {
-    control: Control<RecurringFormValues, unknown, RecurringValues>;
-    errors: FieldErrors<RecurringFormValues>;
-    contacts: Contact[];
-    splits: RecurringSplit[];
-    currency: string;
-}): JSX.Element {
-    const { fields, append, remove } = useFieldArray({ control, name: "splits" });
-    const [amount, rows] = useWatch({ control, name: ["amount", "splits"] });
-    const options = contacts.filter(
-        (contact) => !contact.deletedAt || splits.some((split) => split.contactId === contact.id),
-    );
-
-    // The user's own part of an occurrence of the default amount, once
-    // everything typed reads as a value.
-    const total = parseAmount(amount, currency);
-    const parsed = rows.map((row) => ({
-        contactId: row.contactId,
-        mode: row.mode,
-        parsed: row.mode === "PERCENT" ? parsePercent(row.value) : parseAmount(row.value, currency),
-    }));
-    const own =
-        "value" in total && parsed.every((row) => "value" in row.parsed)
-            ? total.value -
-              occurrenceShares(
-                  { amount: total.value, exchangeRate: 1 },
-                  parsed.map((row) => ({
-                      contactId: row.contactId,
-                      mode: row.mode,
-                      value: "value" in row.parsed ? row.parsed.value : 0,
-                      deletedAt: null,
-                  })),
-              ).reduce((sum, share) => sum + share.amount, 0)
-            : null;
-
-    return (
-        <fieldset className="space-y-3">
-            <legend className="mb-1.5 text-sm font-medium text-slate-700">Reparto</legend>
-            <p className="text-sm text-slate-600">
-                La parte de cada instancia que es de otra persona. Solo tu parte cuenta en el
-                presupuesto.
-            </p>
-            {fields.map((field, index) => (
-                <div
-                    key={field.id}
-                    role="group"
-                    aria-label={`Parte ${String(index + 1)}`}
-                    className="grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-3"
-                >
-                    <Field label="Persona" error={errors.splits?.[index]?.contactId?.message}>
-                        <Select
-                            {...control.register(
-                                `splits.${String(index)}.contactId` as `splits.${number}.contactId`,
-                            )}
-                        >
-                            <option value="">Elige una persona</option>
-                            {options.map((contact) => (
-                                <option key={contact.id} value={contact.id}>
-                                    {contact.name}
-                                    {contact.deletedAt ? " (eliminada)" : ""}
-                                </option>
-                            ))}
-                        </Select>
-                    </Field>
-                    <Field label="Cómo">
-                        <Select
-                            {...control.register(
-                                `splits.${String(index)}.mode` as `splits.${number}.mode`,
-                            )}
-                        >
-                            <option value="PERCENT">Porcentaje</option>
-                            <option value="FIXED">Monto fijo</option>
-                        </Select>
-                    </Field>
-                    <Field
-                        label={rows[index]?.mode === "FIXED" ? `Monto (${currency})` : "Porcentaje"}
-                        error={errors.splits?.[index]?.value?.message}
-                    >
-                        {rows[index]?.mode === "FIXED" ? (
-                            <AmountInput
-                                {...control.register(
-                                    `splits.${String(index)}.value` as `splits.${number}.value`,
-                                )}
-                                currency={currency}
-                            />
-                        ) : (
-                            <Input
-                                {...control.register(
-                                    `splits.${String(index)}.value` as `splits.${number}.value`,
-                                )}
-                                inputMode="decimal"
-                                autoComplete="off"
-                            />
-                        )}
-                    </Field>
-                    <div className="sm:col-span-3">
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            onClick={() => {
-                                remove(index);
-                            }}
-                        >
-                            Quitar
-                        </Button>
-                    </div>
-                </div>
-            ))}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                {options.some((contact) => !contact.deletedAt) ? (
-                    <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={() => {
-                            append({ contactId: "", mode: "PERCENT", value: "" });
-                        }}
-                    >
-                        Repartir con alguien
-                    </Button>
-                ) : (
-                    <p className="text-sm text-slate-600">
-                        Para repartir, agrega primero a alguien a{" "}
-                        <Link to="/personas" className="font-medium underline underline-offset-2">
-                            tus personas
-                        </Link>
-                        .
-                    </p>
-                )}
-                {fields.length > 0 && own !== null && (
-                    <p className="text-sm text-slate-600">
-                        Tu parte{" "}
-                        <strong className="text-slate-900 tabular-nums">
-                            {formatMoney(own, currency)}
-                        </strong>
-                    </p>
-                )}
-            </div>
-        </fieldset>
     );
 }
 
@@ -707,14 +529,9 @@ function toFormValues(
             endDate: "",
             totalRepetitions: "",
             shared: false,
-            card: account?.type === "CREDIT_CARD",
-            installment: false,
             splits: [],
         };
     }
-
-    // A card purged since keeps it a purchase in installments.
-    const account = accounts.find((candidate) => candidate.id === recurring.accountId);
 
     return {
         name: recurring.name,
@@ -737,8 +554,6 @@ function toFormValues(
         totalRepetitions:
             recurring.totalRepetitions === null ? "" : String(recurring.totalRepetitions),
         shared: types.find((type) => type.id === recurring.typeId)?.kind === "EXPENSE",
-        card: account ? account.type === "CREDIT_CARD" : recurring.isInstallment,
-        installment: recurring.isInstallment,
         splits: splits.map((split) => ({
             contactId: split.contactId,
             mode: split.mode,
