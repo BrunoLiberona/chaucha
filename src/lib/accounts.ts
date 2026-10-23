@@ -38,7 +38,7 @@ export function isCreditType(type: AccountType): boolean {
  * On a credit account it is negative, and its magnitude is the debt.
  */
 export function currentBalance(
-    account: Account,
+    account: Pick<Account, "id" | "initialBalance">,
     transactions: (Transaction & { items: TransactionItem[] })[],
 ): number {
     return transactions
@@ -48,6 +48,78 @@ export function currentBalance(
                 balance + transactionTotal(transaction.items) * (transaction.accountRate ?? 1),
             account.initialBalance,
         );
+}
+
+/**
+ * The initial balance that makes an account show `shown` on `day`, which is
+ * what the user types instead of it (decision 95): the balance a debit account
+ * has, or the credit a card still has available. What the bank shows is
+ * linear in the initial balance, so it is what it shows minus what the account
+ * would show starting from zero.
+ */
+export function initialBalanceFor(
+    account: Pick<Account, "id" | "creditLimit">,
+    shown: number,
+    day: string,
+    transactions: (Transaction & { items: TransactionItem[] })[],
+    recurring: RecurringTransaction[],
+    occurrences: ScheduledOccurrence[],
+    timezone: string,
+): number {
+    const fromZero = shownOn(
+        { ...account, initialBalance: 0 },
+        day,
+        transactions,
+        recurring,
+        occurrences,
+        timezone,
+    );
+    return shown - fromZero;
+}
+
+/**
+ * What the bank shows for an account on `day` (decision 95): its balance with
+ * only the movements dated up to then, and on a credit account the credit
+ * still available, held by the purchases in installments started by then.
+ */
+export function shownOn(
+    account: Pick<Account, "id" | "initialBalance" | "creditLimit">,
+    day: string,
+    transactions: (Transaction & { items: TransactionItem[] })[],
+    recurring: RecurringTransaction[],
+    occurrences: ScheduledOccurrence[],
+    timezone: string,
+): number {
+    const balance = currentBalance(account, splitAt(account.id, day, transactions, timezone).upTo);
+    return (
+        availableCredit(
+            account,
+            balance,
+            reservedInstallments(account.id, recurring, occurrences, day),
+        ) ?? balance
+    );
+}
+
+/**
+ * The account's live movements, split at the end of `day` where the user
+ * lives: those its bank already shows on that day, and those after it, the
+ * ones dated in the future among them (decision 95).
+ */
+export function splitAt(
+    accountId: string,
+    day: string,
+    transactions: (Transaction & { items: TransactionItem[] })[],
+    timezone: string,
+): {
+    upTo: (Transaction & { items: TransactionItem[] })[];
+    after: (Transaction & { items: TransactionItem[] })[];
+} {
+    const own = transactions.filter(
+        (transaction) => transaction.accountId === accountId && !transaction.deletedAt,
+    );
+    const shown = (transaction: Transaction): boolean =>
+        timestampToDay(transaction.timestamp, timezone) <= day;
+    return { upTo: own.filter(shown), after: own.filter((transaction) => !shown(transaction)) };
 }
 
 /**
@@ -87,7 +159,11 @@ export function shortfallBefore(
  * minus what purchases in installments still hold of it (`reserved`). Null on
  * a debit account, which has no limit.
  */
-export function availableCredit(account: Account, balance: number, reserved = 0): number | null {
+export function availableCredit(
+    account: Pick<Account, "creditLimit">,
+    balance: number,
+    reserved = 0,
+): number | null {
     if (account.creditLimit === null) return null;
     return account.creditLimit + balance - reserved;
 }
@@ -100,16 +176,23 @@ export function availableCredit(account: Account, balance: number, reserved = 0)
  * pending occurrence counts for its own amount, a paid or skipped one for
  * nothing, and a date not materialized yet for the purchase's amount. A
  * deleted purchase holds nothing; a paused one still does, since the bank
- * keeps charging it.
+ * keeps charging it. With `startedBy`, only the purchases started by that day
+ * count, as the bank shows them then (decision 95).
  */
 export function reservedInstallments(
     cardId: string,
     recurring: RecurringTransaction[],
     occurrences: ScheduledOccurrence[],
+    startedBy = "9999-12-31",
 ): number {
     let reserved = 0;
     for (const purchase of recurring) {
-        if (!purchase.isInstallment || purchase.deletedAt || purchase.accountId !== cardId) {
+        if (
+            !purchase.isInstallment ||
+            purchase.deletedAt ||
+            purchase.accountId !== cardId ||
+            purchase.startDate > startedBy
+        ) {
             continue;
         }
 

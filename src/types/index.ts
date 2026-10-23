@@ -81,7 +81,9 @@ export interface User extends Entity {
  *
  * - `initialBalance` applies to every type (decision 21). On a debit account it
  *   is the money in it; on a credit account it is minus what was already used,
- *   so a card registered mid-life starts with its real available credit.
+ *   so a card registered mid-life starts with its real available credit. The
+ *   user never types it: it is worked out from what the bank shows on a day
+ *   (decision 95), and on a card it is billed in its first statement.
  * - `creditLimit` applies to both credit types.
  * - The statement fields apply only to credit cards (decision 22): a credit line
  *   has no statement to pay, it simply replenishes as it is paid down.

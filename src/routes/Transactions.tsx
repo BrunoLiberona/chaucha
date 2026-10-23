@@ -75,10 +75,12 @@ export default function Transactions(): JSX.Element | null {
 
     // The statement filtered on, with the movements it holds.
     const statement = statements.find((candidate) => candidate.id === filters.statementId);
+    const card = accounts.find((account) => account.id === statement?.accountId);
     const inStatement = new Set(
-        statement
+        statement && card
             ? statementFigures(
                   statement,
+                  card,
                   statements,
                   transactions,
                   payments,

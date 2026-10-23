@@ -234,6 +234,8 @@ describe("accountSchema", () => {
         type: "SIGHT",
         currency: "CLP",
         balance: "250.000",
+        asOf: "20/10/2026",
+        today: "2026-10-22",
         creditLimit: "",
         statementClosingDay: "",
         paymentDueDay: "",
@@ -245,7 +247,7 @@ describe("accountSchema", () => {
         name: "Visa",
         institution: "Banco de Chile",
         type: "CREDIT_CARD",
-        balance: "300.000",
+        balance: "700.000",
         creditLimit: "1.500.000",
         statementClosingDay: "25",
         paymentDueDay: "5",
@@ -260,13 +262,14 @@ describe("accountSchema", () => {
         return result.error?.issues.map((issue) => issue.path[0]) ?? [];
     }
 
-    it("turns a debit account into the model, with the balance as typed", () => {
+    it("turns a debit account into the model, with what the bank shows and on which day", () => {
         expect(accountSchema.parse(debit)).toEqual({
             name: "Cuenta RUT",
             institution: "BancoEstado",
             type: "SIGHT",
             currency: "CLP",
-            initialBalance: 250000,
+            shown: 250000,
+            asOf: "2026-10-20",
             creditLimit: null,
             statementClosingDay: null,
             paymentDueDay: null,
@@ -274,13 +277,14 @@ describe("accountSchema", () => {
         });
     });
 
-    it("stores a card's initial debt negated, so its available credit starts right (decision 21)", () => {
+    it("reads a card's available credit, not its debt, which is hard to know (decision 95)", () => {
         expect(accountSchema.parse(card)).toEqual({
             name: "Visa",
             institution: "Banco de Chile",
             type: "CREDIT_CARD",
             currency: "CLP",
-            initialBalance: -300000,
+            shown: 700000,
+            asOf: "2026-10-20",
             creditLimit: 1500000,
             statementClosingDay: 25,
             paymentDueDay: 5,
@@ -288,18 +292,12 @@ describe("accountSchema", () => {
         });
     });
 
-    it("stores a card with no debt as zero, not as minus zero", () => {
-        expect(Object.is(accountSchema.parse({ ...card, balance: "0" }).initialBalance, 0)).toBe(
-            true,
-        );
-    });
-
     it("drops what a debit account cannot have, even if the form still holds it", () => {
         // Switching the type in the form leaves the hidden fields filled in.
         const parsed = accountSchema.parse({ ...card, type: "CHECKING", balance: "10.000" });
 
         expect(parsed).toMatchObject({
-            initialBalance: 10000,
+            shown: 10000,
             creditLimit: null,
             statementClosingDay: null,
             paymentDueDay: null,
@@ -311,7 +309,7 @@ describe("accountSchema", () => {
         const parsed = accountSchema.parse({ ...card, type: "CREDIT_LINE" });
 
         expect(parsed).toMatchObject({
-            initialBalance: -300000,
+            shown: 700000,
             creditLimit: 1500000,
             statementClosingDay: null,
             paymentDueDay: null,
@@ -334,17 +332,28 @@ describe("accountSchema", () => {
         });
     });
 
-    it("reads an empty balance as zero, so the field can start blank", () => {
-        expect(accountSchema.parse({ ...debit, balance: "" }).initialBalance).toBe(0);
-        expect(accountSchema.parse({ ...card, balance: " " }).initialBalance).toBe(0);
+    it("reads an empty debit balance as zero, so the field can start blank", () => {
+        expect(accountSchema.parse({ ...debit, balance: "" }).shown).toBe(0);
+    });
+
+    it("asks a credit account for its available credit instead of assuming one", () => {
+        expect(failedFields({ ...card, balance: " " })).toEqual(["balance"]);
+        expect(accountSchema.parse({ ...card, balance: "0" }).shown).toBe(0);
     });
 
     it("allows an overdrawn debit account", () => {
-        expect(accountSchema.parse({ ...debit, balance: "-5.000" }).initialBalance).toBe(-5000);
+        expect(accountSchema.parse({ ...debit, balance: "-5.000" }).shown).toBe(-5000);
     });
 
-    it("rejects a negative debt, whose sign the type already gives", () => {
+    it("rejects negative available credit", () => {
         expect(failedFields({ ...card, balance: "-5.000" })).toEqual(["balance"]);
+    });
+
+    it("takes what the bank showed up to today, and not on a day still to come", () => {
+        expect(accountSchema.parse({ ...debit, asOf: "22/10/2026" }).asOf).toBe("2026-10-22");
+        expect(failedFields({ ...debit, asOf: "23/10/2026" })).toEqual(["asOf"]);
+        expect(failedFields({ ...debit, asOf: "" })).toEqual(["asOf"]);
+        expect(failedFields({ ...debit, asOf: "31/09/2026" })).toEqual(["asOf"]);
     });
 
     it("requires a limit above zero on credit accounts", () => {
@@ -366,9 +375,9 @@ describe("accountSchema", () => {
 
     it("reads the amounts in the account's currency", () => {
         expect(failedFields({ ...debit, balance: "100,50" })).toEqual(["balance"]);
-        expect(
-            accountSchema.parse({ ...debit, currency: "USD", balance: "100,50" }).initialBalance,
-        ).toBe(100.5);
+        expect(accountSchema.parse({ ...debit, currency: "USD", balance: "100,50" }).shown).toBe(
+            100.5,
+        );
     });
 
     it("requires a name and an institution", () => {

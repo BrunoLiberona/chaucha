@@ -259,6 +259,28 @@ describe("one statement", () => {
         );
     });
 
+    it("bills what the card owed when registered, in the period it was registered in", () => {
+        // Registered on 10 September owing 100.000 (decision 95).
+        const owing = { ...visa, initialBalance: -100000, createdAt: "2026-09-10T12:00:00.000Z" };
+        useAccounts.setState({ accounts: [rut, owing] });
+        renderAt("/facturaciones/sep");
+
+        expect(screen.getByText("Facturado").nextSibling).toHaveTextContent("$180.000");
+        expect(screen.getByText("Incluye la deuda inicial").nextSibling).toHaveTextContent(
+            "$100.000",
+        );
+        expect(screen.getByText("Falta pagar").nextSibling).toHaveTextContent("$150.000");
+    });
+
+    it("says nothing of an initial debt in any other period", () => {
+        const owing = { ...visa, initialBalance: -100000, createdAt: "2026-09-10T12:00:00.000Z" };
+        useAccounts.setState({ accounts: [rut, owing] });
+        renderAt("/facturaciones/oct");
+
+        expect(screen.getByText("Facturado").nextSibling).toHaveTextContent("$15.000");
+        expect(screen.queryByText("Incluye la deuda inicial")).not.toBeInTheDocument();
+    });
+
     it("lists the cuotas due in it nobody registered yet, leading to confirm each", () => {
         useRecurring.setState({
             recurring: [

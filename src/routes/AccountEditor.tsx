@@ -3,18 +3,40 @@ import { useEffect, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Alert, AmountInput, Button, Card, Field, Input, Select } from "../components/form";
-import { ACCOUNT_TYPE_LABELS, currencyLock, isCreditType } from "../lib/accounts";
+import {
+    Alert,
+    AmountInput,
+    Button,
+    Card,
+    DateInput,
+    Field,
+    Input,
+    Select,
+} from "../components/form";
+import {
+    ACCOUNT_TYPE_LABELS,
+    availableCredit,
+    currencyLock,
+    currentBalance,
+    initialBalanceFor,
+    isCreditType,
+    reservedInstallments,
+    shownOn,
+    splitAt,
+} from "../lib/accounts";
 import { COMMON_CURRENCIES } from "../lib/currencies";
-import { amountToText, formatAmountInput } from "../lib/money";
+import { dayToText, parseDay } from "../lib/dates";
+import { amountToText, formatAmountInput, formatMoney, parseAmount } from "../lib/money";
 import { accountSchema, type AccountFormValues, type AccountValues } from "../lib/schemas";
 import { BACK } from "../lib/scroll";
+import { timestampToDay } from "../lib/transactions";
+import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
-import type { Account, Currency } from "../types";
+import type { Account, Currency, RecurringTransaction, ScheduledOccurrence } from "../types";
 
 /**
  * RF2: registering an account (`/cuentas/nueva`), or editing and deleting one
@@ -26,18 +48,21 @@ export default function AccountEditor(): JSX.Element {
     const accounts = useAccounts((s) => s.accounts);
     const load = useAccounts((s) => s.load);
     const baseCurrency = useSession((s) => s.user?.baseCurrency ?? "CLP");
+    const timezone = useSession((s) => s.user?.timezone ?? "UTC");
     const transactionsStatus = useTransactions((s) => s.status);
     const transactions = useTransactions((s) => s.transactions);
     const loadTransactions = useTransactions((s) => s.load);
     const recurringStatus = useRecurring((s) => s.status);
     const recurring = useRecurring((s) => s.recurring);
+    const occurrences = useRecurring((s) => s.occurrences);
     const loadRecurring = useRecurring((s) => s.load);
     const savingsStatus = useSavings((s) => s.status);
     const savings = useSavings((s) => s.savings);
     const loadSavings = useSavings((s) => s.load);
 
     // The transactions, recurrences and savings say whether the currency can
-    // still change.
+    // still change, and the transactions and purchases in installments what
+    // the account shows today (decision 95).
     useEffect(() => {
         void load();
         void loadTransactions();
@@ -88,6 +113,10 @@ export default function AccountEditor(): JSX.Element {
                             accounts={accounts}
                             baseCurrency={baseCurrency}
                             locked={locked}
+                            transactions={transactions}
+                            recurring={recurring}
+                            occurrences={occurrences}
+                            timezone={timezone}
                         />
                         {account && <DeleteAccount account={account} />}
                     </>
@@ -99,25 +128,44 @@ export default function AccountEditor(): JSX.Element {
 
 /**
  * The account's properties. The fields shown follow the chosen type: a balance
- * on debit accounts, a limit and an initial debt on credit ones, and the
+ * on debit accounts, a limit and the credit available on credit ones, and the
  * statement only on cards (decision 22). The currency is fixed once something
  * is recorded in it, and `locked` says what.
+ *
+ * The balance is asked as the bank shows it today, not as it started (decision
+ * 95): the initial balance is worked out from it with the movements already
+ * registered, and only when the figure or its day were edited, so changing
+ * anything else leaves it as it was.
  */
 function AccountForm({
     account,
     accounts,
     baseCurrency,
     locked,
+    transactions,
+    recurring,
+    occurrences,
+    timezone,
 }: {
     account: Account | undefined;
     accounts: Account[];
     baseCurrency: Currency;
     locked: string | null;
+    transactions: TransactionWithItems[];
+    recurring: RecurringTransaction[];
+    occurrences: ScheduledOccurrence[];
+    timezone: string;
 }): JSX.Element {
     const navigate = useNavigate();
     const create = useAccounts((s) => s.create);
     const update = useAccounts((s) => s.update);
     const [failure, setFailure] = useState<string | null>(null);
+
+    // What the account shows today, the figure the form starts from.
+    const today = timestampToDay(new Date().toISOString(), timezone);
+    const shownToday = account
+        ? shownOn(account, today, transactions, recurring, occurrences, timezone)
+        : null;
 
     const {
         register,
@@ -125,13 +173,17 @@ function AccountForm({
         control,
         getValues,
         setValue,
+        getFieldState,
         formState: { errors, isSubmitting },
     } = useForm<AccountFormValues, unknown, AccountValues>({
         resolver: zodResolver(accountSchema),
-        defaultValues: toFormValues(account, baseCurrency),
+        defaultValues: toFormValues(account, baseCurrency, shownToday, today),
     });
     const type = useWatch({ control, name: "type" });
     const currency = useWatch({ control, name: "currency" });
+    const balance = useWatch({ control, name: "balance" });
+    const asOf = useWatch({ control, name: "asOf" });
+    const creditLimit = useWatch({ control, name: "creditLimit" });
     const credit = isCreditType(type);
 
     /**
@@ -161,13 +213,30 @@ function AccountForm({
     }
 
     /**
-     * Stores the account and goes back to the list.
+     * Works out the initial balance, stores the account and goes back to the list.
      */
-    async function onSubmit(values: AccountValues): Promise<void> {
+    async function onSubmit({ shown, asOf, ...values }: AccountValues): Promise<void> {
         setFailure(null);
+
+        // An untouched figure keeps the initial balance as stored: working it
+        // out again would round it to what the field shows.
+        const touched = getFieldState("balance").isDirty || getFieldState("asOf").isDirty;
+        const initialBalance =
+            account && !touched
+                ? account.initialBalance
+                : initialBalanceFor(
+                      { id: account?.id ?? "", creditLimit: values.creditLimit },
+                      shown,
+                      asOf,
+                      transactions,
+                      recurring,
+                      occurrences,
+                      timezone,
+                  );
+
         try {
-            if (account) await update(account.id, values);
-            else await create(values);
+            if (account) await update(account.id, { ...values, initialBalance });
+            else await create({ ...values, initialBalance });
             await navigate("/cuentas");
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo guardar");
@@ -252,22 +321,51 @@ function AccountForm({
                     </Field>
                 )}
 
-                <Field
-                    label={credit ? "Deuda inicial" : "Saldo inicial"}
-                    error={errors.balance?.message}
-                    hint={
-                        credit
-                            ? `Lo ya usado del cupo al empezar a registrarla, en ${currency}.`
-                            : `Lo que tiene la cuenta al empezar a registrarla, en ${currency}.`
-                    }
-                >
-                    <AmountInput
-                        {...register("balance")}
+                <div className="grid gap-4 sm:grid-cols-2">
+                    <Field
+                        label={credit ? "Disponible hoy" : "Saldo hoy"}
+                        error={errors.balance?.message}
+                        hint={
+                            credit
+                                ? `Lo que el banco muestra disponible del cupo, en ${currency}.`
+                                : `Lo que el banco muestra en la cuenta, en ${currency}.`
+                        }
+                    >
+                        <AmountInput
+                            {...register("balance")}
+                            currency={currency}
+                            allowNegative={!credit}
+                            placeholder="0"
+                        />
+                    </Field>
+
+                    <Field
+                        label="Según el banco al"
+                        error={errors.asOf?.message}
+                        hint="Si aún no muestra tus últimos movimientos, el último día que sí."
+                    >
+                        <DateInput
+                            {...register("asOf")}
+                            onPick={(text) => {
+                                setValue("asOf", text, { shouldDirty: true });
+                            }}
+                        />
+                    </Field>
+                </div>
+
+                {account && (
+                    <Derivation
+                        account={{ ...account, type }}
                         currency={currency}
-                        allowNegative={!credit}
-                        placeholder="0"
+                        balance={balance}
+                        asOf={asOf}
+                        creditLimit={creditLimit}
+                        transactions={transactions}
+                        recurring={recurring}
+                        occurrences={occurrences}
+                        timezone={timezone}
                     />
-                </Field>
+                )}
 
                 {type === "CREDIT_CARD" && (
                     <>
@@ -321,17 +419,24 @@ function AccountForm({
 
 /**
  * The form's starting text: the account as stored, or a blank one in the
- * user's base currency. A credit account's balance is shown as the positive
- * debt it represents (decision 21).
+ * user's base currency. The balance is what the account shows today
+ * (decision 95), the credit still available on a credit account.
  */
-function toFormValues(account: Account | undefined, baseCurrency: Currency): AccountFormValues {
-    if (!account) {
+function toFormValues(
+    account: Account | undefined,
+    baseCurrency: Currency,
+    shownToday: number | null,
+    today: string,
+): AccountFormValues {
+    if (!account || shownToday === null) {
         return {
             name: "",
             institution: "",
             type: "CHECKING",
             currency: baseCurrency,
             balance: "",
+            asOf: dayToText(today),
+            today,
             creditLimit: "",
             statementClosingDay: "",
             paymentDueDay: "",
@@ -339,20 +444,97 @@ function toFormValues(account: Account | undefined, baseCurrency: Currency): Acc
         };
     }
 
-    const balance = isCreditType(account.type) ? -account.initialBalance : account.initialBalance;
     return {
         name: account.name,
         institution: account.institution,
         type: account.type,
         currency: account.currency,
-        // A zero shows as the blank placeholder, so typing needs no erasing first.
-        balance: balance === 0 ? "" : amountToText(balance, account.currency),
+        // A debit zero shows as the blank placeholder, so typing needs no
+        // erasing first; nothing available on a card is still a figure.
+        balance:
+            shownToday === 0 && !isCreditType(account.type)
+                ? ""
+                : amountToText(shownToday, account.currency),
+        asOf: dayToText(today),
+        today,
         creditLimit:
             account.creditLimit === null ? "" : amountToText(account.creditLimit, account.currency),
         statementClosingDay: account.statementClosingDay?.toString() ?? "",
         paymentDueDay: account.paymentDueDay?.toString() ?? "",
         paymentAccountId: account.paymentAccountId ?? "",
     };
+}
+
+/**
+ * How the initial balance comes out of what was typed, for an account that
+ * already has something registered (decision 95): what it discounts, and what
+ * the list will show when movements after the day typed keep counting.
+ * Nothing while the figures do not read.
+ */
+function Derivation({
+    account,
+    currency,
+    balance,
+    asOf,
+    creditLimit,
+    transactions,
+    recurring,
+    occurrences,
+    timezone,
+}: {
+    account: Account;
+    currency: Currency;
+    balance: string;
+    asOf: string;
+    creditLimit: string;
+    transactions: TransactionWithItems[];
+    recurring: RecurringTransaction[];
+    occurrences: ScheduledOccurrence[];
+    timezone: string;
+}): JSX.Element | null {
+    const credit = isCreditType(account.type);
+    const shown = parseAmount(balance.trim() === "" ? "0" : balance, currency);
+    const limit = parseAmount(creditLimit, currency);
+    const day = parseDay(asOf);
+    if ("error" in shown || "error" in day || (credit && "error" in limit)) return null;
+
+    const sized = { ...account, creditLimit: credit && "value" in limit ? limit.value : null };
+    const { upTo, after } = splitAt(account.id, day.value, transactions, timezone);
+    const held = credit ? reservedInstallments(account.id, recurring, occurrences, day.value) : 0;
+    if (upTo.length === 0 && after.length === 0 && held === 0) return null;
+
+    const initialBalance = initialBalanceFor(
+        sized,
+        shown.value,
+        day.value,
+        transactions,
+        recurring,
+        occurrences,
+        timezone,
+    );
+
+    // What the list will show, with everything registered and every cuota to come.
+    const listed = currentBalance({ ...sized, initialBalance }, transactions);
+    const listedShown =
+        availableCredit(
+            sized,
+            listed,
+            credit ? reservedInstallments(account.id, recurring, occurrences) : 0,
+        ) ?? listed;
+
+    const count = (n: number): string => `${String(n)} movimiento${n === 1 ? "" : "s"}`;
+    return (
+        <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
+            {credit ? "Deuda inicial calculada: " : "Saldo inicial calculado: "}
+            <span className="font-medium text-slate-900 tabular-nums">
+                {formatMoney(credit ? -initialBalance : initialBalance, currency)}
+            </span>
+            . Descuenta {count(upTo.length)} hasta el {dayToText(day.value)}
+            {held > 0 && ` y ${formatMoney(held, currency)} en cuotas por cobrar`}.
+            {after.length > 0 &&
+                ` La lista mostrará ${formatMoney(listedShown, currency)}, con ${count(after.length)} posterior${after.length === 1 ? "" : "es"}.`}
+        </p>
+    );
 }
 
 /**

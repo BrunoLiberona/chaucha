@@ -58,6 +58,7 @@ export default function StatementDetail(): JSX.Element | null {
     const today = timestampToDay(new Date().toISOString(), user.timezone);
     const figures = statementFigures(
         statement,
+        card,
         statements,
         transactions,
         payments,
@@ -117,6 +118,14 @@ export default function StatementDetail(): JSX.Element | null {
                                 {money(figures.billed)}
                             </dd>
                         </div>
+                        {figures.opening !== 0 && (
+                            <div className="flex justify-between">
+                                <dt className="text-slate-600">Incluye la deuda inicial</dt>
+                                <dd className="text-slate-900 tabular-nums">
+                                    {money(figures.opening)}
+                                </dd>
+                            </div>
+                        )}
                         <div className="flex justify-between">
                             <dt className="text-slate-600">Pagado</dt>
                             <dd className="text-slate-900 tabular-nums">{money(figures.paid)}</dd>

@@ -31,7 +31,7 @@ async function createRutAndVisa(page: Page): Promise<void> {
     await page.getByLabel("Nombre").fill("Cuenta RUT");
     await page.getByLabel("Banco o institución").fill("BancoEstado");
     await page.getByLabel("Tipo").selectOption("SIGHT");
-    await page.getByLabel(/Saldo inicial/).fill("250.000");
+    await page.getByLabel(/Saldo hoy/).fill("250.000");
     await page.getByRole("button", { name: "Crear cuenta" }).click();
     await expect(page).toHaveURL(/\/cuentas$/);
 
@@ -40,7 +40,7 @@ async function createRutAndVisa(page: Page): Promise<void> {
     await page.getByLabel("Banco o institución").fill("Banco de Chile");
     await page.getByLabel("Tipo").selectOption("CREDIT_CARD");
     await page.getByLabel("Cupo", { exact: true }).fill("1.500.000");
-    await page.getByLabel(/Deuda inicial/).fill("300.000");
+    await page.getByLabel(/Disponible hoy/).fill("1.200.000");
     await page.getByLabel("Día de facturación").fill("25");
     await page.getByLabel("Día de pago").fill("5");
     await page.getByLabel(/Cuenta de pago/).selectOption({ label: "Cuenta RUT" });
@@ -80,8 +80,8 @@ test("edits an account, starting from what was stored", async ({ page }) => {
     await createRutAndVisa(page);
 
     await page.getByRole("link", { name: /^Visa/ }).click();
-    await expect(page.getByLabel(/Deuda inicial/)).toHaveValue("300.000");
-    await page.getByLabel(/Deuda inicial/).fill("500.000");
+    await expect(page.getByLabel(/Disponible hoy/)).toHaveValue("1.200.000");
+    await page.getByLabel(/Disponible hoy/).fill("1.000.000");
     await page.getByRole("button", { name: "Guardar cambios" }).click();
 
     await expect(page).toHaveURL(/\/cuentas$/);
@@ -94,7 +94,7 @@ test("edits an account, starting from what was stored", async ({ page }) => {
 test("formats amounts as they are typed, keeping the caret in place", async ({ page }) => {
     await startWithoutAccount(page);
     await page.goto("/cuentas/nueva");
-    const balance = page.getByLabel(/Saldo inicial/);
+    const balance = page.getByLabel(/Saldo hoy/);
 
     // Blank to start with, so there is no zero to erase.
     await expect(balance).toHaveValue("");

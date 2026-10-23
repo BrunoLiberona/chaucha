@@ -101,9 +101,13 @@ export type NewPasswordValues = z.infer<typeof newPasswordSchema>;
  * that do not apply to the chosen type come out as null whatever the form still
  * holds, so switching the type back and forth cannot leave stray values behind.
  *
- * `balance` is the initial balance on a debit account and the initial debt on a
- * credit one, typed as a positive number and stored negated (decision 21). Left
- * empty it is zero, so the field can start blank instead of holding a 0 to erase.
+ * `balance` is not the initial balance but what the bank shows on `asOf`
+ * (decision 95): the balance of a debit account, which may be negative, or the
+ * credit still available on a credit one. The form works the initial balance
+ * out of it, with the movements already registered, so the schema hands both
+ * over. A debit balance left empty is zero; a credit account has to say what
+ * it has available. `asOf` is typed as DD/MM/AAAA and may not come after
+ * `today`, which is not typed: the form sets it where the user lives.
  */
 export const accountSchema = z
     .object({
@@ -120,6 +124,8 @@ export const accountSchema = z
         type: z.enum(["CHECKING", "SIGHT", "SAVINGS", "CREDIT_CARD", "CREDIT_LINE"]),
         currency: profileSchema.shape.baseCurrency,
         balance: z.string(),
+        asOf: z.string(),
+        today: z.string(),
         creditLimit: z.string(),
         statementClosingDay: z.string(),
         paymentDueDay: z.string(),
@@ -155,15 +161,39 @@ export const accountSchema = z
             return value;
         }
 
-        // A debit balance may be negative (an overdrawn account); a debt may not,
-        // since its sign is what the type already says.
-        const balance = values.balance.trim() === "" ? 0 : (amount("balance", values.balance) ?? 0);
-        if (credit && balance < 0) {
+        // A debit balance may be negative (an overdrawn account); what a credit
+        // account has available may not, and it is never just assumed.
+        let shown = 0;
+        if (credit && values.balance.trim() === "") {
             ctx.addIssue({
                 code: "custom",
                 path: ["balance"],
-                message: "La deuda no puede ser negativa",
+                message: "Indica el disponible que muestra el banco",
             });
+        } else if (values.balance.trim() !== "") {
+            shown = amount("balance", values.balance) ?? 0;
+        }
+        if (credit && shown < 0) {
+            ctx.addIssue({
+                code: "custom",
+                path: ["balance"],
+                message: "El disponible no puede ser negativo",
+            });
+        }
+
+        // The day the bank showed it, which cannot be one still to come.
+        let asOf = values.today;
+        const parsedAsOf = parseDay(values.asOf);
+        if ("error" in parsedAsOf) {
+            ctx.addIssue({ code: "custom", path: ["asOf"], message: parsedAsOf.error });
+        } else if (parsedAsOf.value > values.today) {
+            ctx.addIssue({
+                code: "custom",
+                path: ["asOf"],
+                message: "No puede ser posterior a hoy",
+            });
+        } else {
+            asOf = parsedAsOf.value;
         }
 
         // Only credit accounts have a limit, and a limit of zero is no credit.
@@ -186,8 +216,8 @@ export const accountSchema = z
             institution: values.institution,
             type: values.type,
             currency: values.currency,
-            // `|| 0` turns a negated zero into a plain one.
-            initialBalance: (credit ? -balance : balance) || 0,
+            shown,
+            asOf,
             creditLimit,
             statementClosingDay: card
                 ? day("statementClosingDay", values.statementClosingDay)
