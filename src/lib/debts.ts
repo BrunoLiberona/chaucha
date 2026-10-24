@@ -40,6 +40,21 @@ export function surplus(debt: Pick<Debt, "amount" | "paidAmount">): number {
 }
 
 /**
+ * What is still owed one way, in the base currency at each debt's rate. Only
+ * open debts count: a cancelled one owes nothing even if it was not paid.
+ */
+export function outstanding(debts: Debt[], direction: DebtDirection): number {
+    return debts
+        .filter(
+            (debt) =>
+                !debt.deletedAt &&
+                debt.direction === direction &&
+                (debt.status === "OPEN" || debt.status === "PARTIALLY_PAID"),
+        )
+        .reduce((sum, debt) => sum + remaining(debt) * debt.exchangeRate, 0);
+}
+
+/**
  * A debt's person as the screens show it: deleted people keep their name, and
  * a purged one leaves the debt without anyone (MODEL.md § Contact).
  */
@@ -58,7 +73,8 @@ export const NO_CONTACT = "sin-persona";
  * What the list of debts shows (RF9). A null direction shows both, and a null
  * state every state. `due` is the month of the due date, and `origin` the
  * month of the item a debt was adjudicated from, which is where it weighs on
- * the budget.
+ * the budget. `from` and `to` bound the day of each debt (`debtDays`), as
+ * `YYYY-MM-DD` where the user lives; either end can be left open.
  */
 export interface DebtFilters {
     direction: DebtDirection | null;
@@ -67,6 +83,8 @@ export interface DebtFilters {
     typeId: string | null;
     due: YearMonth | null;
     origin: YearMonth | null;
+    from: string | null;
+    to: string | null;
     name: string;
 }
 
@@ -85,6 +103,7 @@ export function readDebtFilters(params: URLSearchParams): DebtFilters {
     }
 
     const month = /^\d{4}-(0[1-9]|1[0-2])$/;
+    const day = /^\d{4}-\d{2}-\d{2}$/;
     const direction = params.get("tipo");
     const state = params.get("estado");
     return {
@@ -95,6 +114,8 @@ export function readDebtFilters(params: URLSearchParams): DebtFilters {
         typeId: matching("categoria", /^.+$/),
         due: matching("vence", month),
         origin: matching("origen", month),
+        from: matching("desde", day),
+        to: matching("hasta", day),
         name: params.get("nombre") ?? "",
     };
 }
@@ -114,44 +135,49 @@ export function writeDebtFilters(filters: DebtFilters): URLSearchParams {
     if (filters.typeId) params.set("categoria", filters.typeId);
     if (filters.due) params.set("vence", filters.due);
     if (filters.origin) params.set("origen", filters.origin);
+    if (filters.from) params.set("desde", filters.from);
+    if (filters.to) params.set("hasta", filters.to);
     if (filters.name.trim() !== "") params.set("nombre", filters.name);
     return params;
 }
 
 /**
- * The month each adjudicated debt weighs on: that of the transaction its item
- * belongs to, read in the user's timezone (MODEL.md § Reglas de cálculo).
+ * The day of each debt where the user lives: for an adjudicated one, that of
+ * the transaction its item belongs to, whose month is where it weighs on the
+ * budget (MODEL.md § Reglas de cálculo); for any other, the day it was
+ * registered.
  */
-export function originMonths(
+export function debtDays(
     debts: Debt[],
     transactions: (Transaction & { items: TransactionItem[] })[],
     timezone: string,
-): Map<string, YearMonth> {
-    const monthOfItem = new Map<string, YearMonth>();
+): Map<string, string> {
+    const dayOfItem = new Map<string, string>();
     for (const transaction of transactions) {
-        const month = timestampToDay(transaction.timestamp, timezone).slice(0, 7);
-        for (const item of transaction.items) monthOfItem.set(item.id, month);
+        const day = timestampToDay(transaction.timestamp, timezone);
+        for (const item of transaction.items) dayOfItem.set(item.id, day);
     }
 
-    const months = new Map<string, YearMonth>();
-    for (const debt of debts) {
-        const month = debt.originId === null ? undefined : monthOfItem.get(debt.originId);
-        if (month !== undefined) months.set(debt.id, month);
-    }
-    return months;
+    return new Map(
+        debts.map((debt) => [
+            debt.id,
+            (debt.originId === null ? undefined : dayOfItem.get(debt.originId)) ??
+                timestampToDay(debt.createdAt, timezone),
+        ]),
+    );
 }
 
 /**
  * The live debts that pass every filter: by due date, those without one
  * last. A category includes its subcategories, a person a purged one through
  * `NO_CONTACT`, and a name matches ignoring case and accents. Settled means
- * paid or cancelled.
+ * paid or cancelled. `days` holds the day of each debt, from `debtDays`.
  */
 export function filterDebts(
     debts: Debt[],
     filters: DebtFilters,
     types: TransactionType[],
-    origins: Map<string, YearMonth>,
+    days: Map<string, string>,
 ): Debt[] {
     const typeIds = filters.typeId
         ? new Set([
@@ -174,7 +200,15 @@ export function filterDebts(
             if (filters.due !== null && !(debt.dueDate ?? "").startsWith(filters.due)) {
                 return false;
             }
-            if (filters.origin !== null && origins.get(debt.id) !== filters.origin) return false;
+            const day = days.get(debt.id) ?? "";
+            if (
+                filters.origin !== null &&
+                (debt.originId === null || !day.startsWith(filters.origin))
+            ) {
+                return false;
+            }
+            if (filters.from !== null && day < filters.from) return false;
+            if (filters.to !== null && day > filters.to) return false;
             return name === "" || normalize(debt.name).includes(name);
         })
         .sort(

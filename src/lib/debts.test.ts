@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
     NO_CONTACT,
     contactName,
+    debtDays,
     filterDebts,
-    originMonths,
+    outstanding,
     readDebtFilters,
     remaining,
     surplus,
@@ -78,6 +79,8 @@ const none: DebtFilters = {
     typeId: null,
     due: null,
     origin: null,
+    from: null,
+    to: null,
     name: "",
 };
 
@@ -90,6 +93,8 @@ describe("readDebtFilters and writeDebtFilters", () => {
             typeId: "salud",
             due: "2026-10",
             origin: "2026-09",
+            from: "2026-09-01",
+            to: "2026-09-30",
             name: "almuerzo",
         };
 
@@ -98,11 +103,15 @@ describe("readDebtFilters and writeDebtFilters", () => {
         expect(readDebtFilters(writeDebtFilters({ ...none, state: null })).state).toBeNull();
     });
 
-    it("ignore a malformed month rather than failing", () => {
-        const filters = readDebtFilters(new URLSearchParams("vence=2026-13&origen=octubre"));
+    it("ignore a malformed month or day rather than failing", () => {
+        const filters = readDebtFilters(
+            new URLSearchParams("vence=2026-13&origen=octubre&desde=01/09/2026&hasta=2026-9-30"),
+        );
 
         expect(filters.due).toBeNull();
         expect(filters.origin).toBeNull();
+        expect(filters.from).toBeNull();
+        expect(filters.to).toBeNull();
     });
 });
 
@@ -139,14 +148,40 @@ describe("filterDebts", () => {
             aDebt("Sin fecha"),
             aDebt("De la farmacia", { direction: "RECEIVABLE", originId: "farmacia-0" }),
         ];
-        const origins = new Map([["De la farmacia", "2026-09"]]);
+        const days = new Map([
+            ["Octubre", "2026-09-28"],
+            ["Noviembre", "2026-09-29"],
+            ["Sin fecha", "2026-09-30"],
+            ["De la farmacia", "2026-09-12"],
+        ]);
 
         expect(
-            filterDebts(debts, { ...none, due: "2026-10" }, types, origins).map((d) => d.name),
+            filterDebts(debts, { ...none, due: "2026-10" }, types, days).map((d) => d.name),
         ).toEqual(["Octubre"]);
         expect(
-            filterDebts(debts, { ...none, origin: "2026-09" }, types, origins).map((d) => d.name),
+            filterDebts(debts, { ...none, origin: "2026-09" }, types, days).map((d) => d.name),
         ).toEqual(["De la farmacia"]);
+    });
+
+    it("narrows by the day of each debt, either end of the range included and optional", () => {
+        const debts = [
+            aDebt("Antes"),
+            aDebt("Primero"),
+            aDebt("Último", { dueDate: "2027-01-01" }),
+            aDebt("Después"),
+        ];
+        const days = new Map([
+            ["Antes", "2026-08-31"],
+            ["Primero", "2026-09-01"],
+            ["Último", "2026-09-30"],
+            ["Después", "2026-10-01"],
+        ]);
+        const names = (filters: Partial<DebtFilters>): string[] =>
+            filterDebts(debts, { ...none, ...filters }, types, days).map((debt) => debt.name);
+
+        expect(names({ from: "2026-09-01", to: "2026-09-30" })).toEqual(["Último", "Primero"]);
+        expect(names({ from: "2026-09-30" })).toEqual(["Último", "Después"]);
+        expect(names({ to: "2026-09-01" })).toEqual(["Antes", "Primero"]);
     });
 
     it("lists by due date, those without one last", () => {
@@ -164,8 +199,8 @@ describe("filterDebts", () => {
     });
 });
 
-describe("originMonths", () => {
-    it("places an adjudicated debt in the month of its item's transaction where the user lives", () => {
+describe("debtDays", () => {
+    it("dates an adjudicated debt by its item's transaction and any other by its registration, where the user lives", () => {
         // 23:00 of 30 September in Santiago, already October in UTC.
         const transaction: Transaction & { items: TransactionItem[] } = {
             ...stamps,
@@ -196,11 +231,32 @@ describe("originMonths", () => {
                 },
             ],
         };
-        const debts = [aDebt("ana", { originId: "farmacia-0" }), aDebt("manual")];
+        const debts = [
+            aDebt("ana", { originId: "farmacia-0" }),
+            aDebt("manual", { createdAt: "2026-10-05T01:00:00.000Z" }),
+        ];
 
-        expect(originMonths(debts, [transaction], "America/Santiago")).toEqual(
-            new Map([["ana", "2026-09"]]),
+        expect(debtDays(debts, [transaction], "America/Santiago")).toEqual(
+            new Map([
+                ["ana", "2026-09-30"],
+                ["manual", "2026-10-04"],
+            ]),
         );
+    });
+});
+
+describe("outstanding", () => {
+    it("adds what is left of the open debts one way in the base currency, a cancelled one owing nothing", () => {
+        const debts = [
+            aDebt("Pendiente"),
+            aDebt("En parte", { status: "PARTIALLY_PAID", paidAmount: 5000 }),
+            aDebt("En dólares", { currency: "USD", amount: 10, exchangeRate: 950 }),
+            aDebt("Anulada", { status: "CANCELLED" }),
+            aDebt("A favor", { direction: "RECEIVABLE" }),
+        ];
+
+        expect(outstanding(debts, "PAYABLE")).toBe(20000 + 15000 + 9500);
+        expect(outstanding(debts, "RECEIVABLE")).toBe(20000);
     });
 });
 

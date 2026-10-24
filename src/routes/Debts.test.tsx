@@ -268,6 +268,36 @@ describe("the list", () => {
         expect(listed()).toEqual(["Dentista", "Noviembre"]);
     });
 
+    it("narrows by the day of each debt and totals what is left of the ones shown", async () => {
+        const events = userEvent.setup();
+        useDebts.setState({
+            debts: [
+                aDebt("Septiembre", { createdAt: "2026-09-10T15:00:00.000Z" }),
+                aDebt("Del almuerzo", {
+                    direction: "RECEIVABLE",
+                    amount: 8000,
+                    originId: "Almuerzo-0",
+                }),
+                aDebt("Octubre", { createdAt: "2026-10-03T15:00:00.000Z" }),
+            ],
+        });
+        useTransactions.setState({ transactions: [aTransaction("Almuerzo", -16000)] });
+        renderAt("/deudas");
+
+        await events.type(screen.getByLabelText("Desde"), "01092026");
+        await events.type(screen.getByLabelText("Hasta"), "30092026");
+
+        // The lunch was registered in October, but its transaction is from September.
+        expect(listed()).toEqual(["Septiembre", "Del almuerzo"]);
+        const total = screen.getByRole("region", { name: "Total de lo mostrado" });
+        expect(total).toHaveTextContent("Te deben$8.000");
+        expect(total).toHaveTextContent("Debes$20.000");
+        expect(total).toHaveTextContent("Neto$-12.000");
+        expect(screen.getByRole("region", { name: "Saldo con tus personas" })).toHaveTextContent(
+            "Debes$40.000",
+        );
+    });
+
     it("shows the settled ones on request, a purged person's without anyone", async () => {
         const events = userEvent.setup();
         renderAt("/deudas");
