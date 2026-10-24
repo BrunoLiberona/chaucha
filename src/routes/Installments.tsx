@@ -4,6 +4,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Alert } from "../components/form";
 import { cuotaNumber, cuotasOf, isEstimated, purchaseFigures } from "../lib/installments";
 import { formatMoney } from "../lib/money";
+import { backTo } from "../lib/listSearch";
 import { BACK } from "../lib/scroll";
 import { formatYearMonth } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
@@ -106,7 +107,7 @@ export default function Installments(): JSX.Element | null {
                             Nueva compra
                         </Link>
                         <Link
-                            to="/dashboard"
+                            to={backTo("/dashboard")}
                             state={BACK}
                             className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                         >

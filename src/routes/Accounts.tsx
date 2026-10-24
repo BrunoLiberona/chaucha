@@ -10,6 +10,7 @@ import {
 } from "../lib/accounts";
 import { dayToText } from "../lib/dates";
 import { formatMoney } from "../lib/money";
+import { backTo } from "../lib/listSearch";
 import { BACK } from "../lib/scroll";
 import { statementFigures } from "../lib/statements";
 import { timestampToDay } from "../lib/transactions";
@@ -60,7 +61,7 @@ export default function Accounts(): JSX.Element {
                 <header className="flex items-center justify-between">
                     <h1 className="text-xl font-semibold text-slate-900">Cuentas</h1>
                     <Link
-                        to="/dashboard"
+                        to={backTo("/dashboard")}
                         state={BACK}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >

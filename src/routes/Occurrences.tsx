@@ -5,7 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useSearchParams } from "react-router-dom";
 import { Alert, AmountInput, Button, DateInput, Field, Input, Select } from "../components/form";
 import { dayToText, parseDay } from "../lib/dates";
-import { useRememberSearch } from "../lib/listSearch";
+import { backTo, useRememberSearch } from "../lib/listSearch";
 import { NO_ACCOUNT } from "../lib/movementFilters";
 import { amountToText, formatMoney } from "../lib/money";
 import {
@@ -150,7 +150,7 @@ export default function Occurrences(): JSX.Element | null {
                 <header className="flex items-center justify-between">
                     <h1 className="text-xl font-semibold text-slate-900">Recurrentes</h1>
                     <Link
-                        to="/dashboard"
+                        to={backTo("/dashboard")}
                         state={BACK}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >

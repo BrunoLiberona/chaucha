@@ -1,8 +1,10 @@
+import type { JSX } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes } from "react-router-dom";
 import Dashboard from "./Dashboard";
+import { backTo } from "../lib/listSearch";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useDebts } from "../stores/debts";
@@ -246,6 +248,13 @@ function renderAt(path = "/dashboard"): void {
 }
 
 /**
+ * A "Volver" link of another screen, as each of them builds it when it shows.
+ */
+function BackToDashboard(): JSX.Element {
+    return <Link to={backTo("/dashboard")}>Volver</Link>;
+}
+
+/**
  * The value shown under a figure's label in the month's summary.
  */
 function figure(label: string): string {
@@ -370,6 +379,24 @@ describe("the monthly summary", () => {
         expect(screen.getByText("septiembre de 2026")).toBeInTheDocument();
         expect(figure("Gastado")).toBe("$80.000");
         expect(screen.queryByRole("link", { name: /Salud/ })).not.toBeInTheDocument();
+    });
+
+    it("comes back to the month the user was looking at, not the current one", async () => {
+        const events = userEvent.setup();
+        render(
+            <MemoryRouter initialEntries={["/dashboard"]}>
+                <Routes>
+                    <Route path="/dashboard" element={<Dashboard />} />
+                    <Route path="/movimientos" element={<BackToDashboard />} />
+                </Routes>
+            </MemoryRouter>,
+        );
+
+        await events.click(screen.getByRole("button", { name: "Mes anterior" }));
+        await events.click(screen.getByRole("link", { name: /Mercadería/ }));
+        await events.click(screen.getByRole("link", { name: "Volver" }));
+
+        expect(screen.getByText("septiembre de 2026")).toBeInTheDocument();
     });
 
     it("says so when a month has neither budget nor spending", () => {
