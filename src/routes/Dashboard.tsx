@@ -491,7 +491,8 @@ function Progress({
 
 /**
  * A category of the month, linking to its movements, to its pending
- * occurrences and payable debts when it has something committed, and to the
+ * occurrences, payable debts and cuotas of purchases in installments when it
+ * has something committed, and to the
  * debts born from it when it adjudicated part of its spending, with what is
  * still to collect of them apart. What it committed shows added after what
  * it spent, since both weigh on its budget, and so do its subcategories'
@@ -508,10 +509,19 @@ function CategoryRow({
     pendingOfMonth: string;
     money: (amount: number) => string;
 }): JSX.Element {
-    const { type, planned, spent, adjudicated, collectable, committed, committedDebts, over } =
-        category;
+    const {
+        type,
+        planned,
+        spent,
+        adjudicated,
+        collectable,
+        committed,
+        committedDebts,
+        committedCuotas,
+        over,
+    } = category;
     const excess = spent + committed - (planned ?? 0);
-    const committedOccurrences = committed - committedDebts;
+    const committedOccurrences = committed - committedDebts - committedCuotas;
 
     return (
         <li className="px-6 py-4">
@@ -540,7 +550,10 @@ function CategoryRow({
                     <p className="text-sm font-medium text-red-700">Excedida por {money(excess)}</p>
                 )}
             </Link>
-            {(committedOccurrences > 0 || committedDebts > 0 || adjudicated > 0) && (
+            {(committedOccurrences > 0 ||
+                committedDebts > 0 ||
+                committedCuotas > 0 ||
+                adjudicated > 0) && (
                 <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-slate-600">
                     {committedOccurrences > 0 && (
                         <Link
@@ -548,6 +561,14 @@ function CategoryRow({
                             className="underline underline-offset-2 hover:text-slate-900"
                         >
                             {money(committedOccurrences)} comprometido
+                        </Link>
+                    )}
+                    {committedCuotas > 0 && (
+                        <Link
+                            to={`/cuotas?mes=${month}&categoria=${type.id}`}
+                            className="underline underline-offset-2 hover:text-slate-900"
+                        >
+                            {money(committedCuotas)} en cuotas
                         </Link>
                     )}
                     {committedDebts > 0 && (

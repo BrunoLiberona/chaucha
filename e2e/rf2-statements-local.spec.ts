@@ -209,9 +209,8 @@ test("a card registered by what the bank shows works out its debt, billed in its
     await page.getByLabel("Número de cuotas").fill("6");
     await choose(page.getByLabel("Primera cuota se cobra en"), "22/10/2026");
     await page.getByLabel(/Valor de la cuota/).fill("50.000");
-    // The card was registered before with all its credit, so the bank did
-    // not take the TV off what it showed then.
-    await page.getByLabel(/ya la descontaba/).uncheck();
+    // The card was registered before with all its credit, so the TV takes it.
+    await expect(page.getByLabel(/ya la descontaba/)).not.toBeChecked();
     await page.getByRole("button", { name: "Registrar compra" }).click();
     await expect(page).toHaveURL(/\/cuotas$/);
 

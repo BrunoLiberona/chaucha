@@ -626,9 +626,9 @@ function InstallmentForm({
                                 El disponible que registré de {card.name} ya la descontaba
                             </span>
                             <span className="block text-xs text-slate-500">
-                                La compra es anterior al registro de la tarjeta, así que el banco ya
-                                mostraba su cupo tomado. Marcado, el disponible de la tarjeta no
-                                cambia.
+                                La compra es anterior al registro de la tarjeta. Márcalo solo si el
+                                disponible que escribiste entonces ya la descontaba: así no cambia.
+                                Si no, la compra lo toma como cualquier otra.
                             </span>
                         </span>
                     </label>
@@ -737,7 +737,7 @@ function toFormValues(
             cuotaAmount: "",
             unequal: false,
             values: [],
-            keepAvailable: true,
+            keepAvailable: false,
             splits: [],
         };
     }

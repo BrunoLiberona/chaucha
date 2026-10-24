@@ -32,10 +32,15 @@ export interface CategoryFigures {
     adjudicated: number;
     /** The part of `adjudicated` not collected yet from debts still open; `spent` ignores it. */
     collectable: number;
-    /** Pending occurrences of recurrences (RF7) and payable debts due in the month (RF9). */
+    /**
+     * Pending occurrences of recurrences (RF7), payable debts due in the month
+     * (RF9) and pending cuotas of purchases in installments billed in it (RF13).
+     */
     committed: number;
     /** The part of `committed` that is payable debts. */
     committedDebts: number;
+    /** The part of `committed` that is cuotas of purchases in installments. */
+    committedCuotas: number;
     available: number;
     /** Spent plus committed beyond the budget, a missing budget counting as zero. */
     over: boolean;
@@ -192,6 +197,7 @@ export function monthFigures(
     // What each type has committed in the month, and the income still
     // expected, from the pending occurrences due in it.
     const committedOf = new Map<string, number>();
+    const committedCuotasOf = new Map<string, number>();
     let pendingIncome = 0;
     const parentById = new Map<string, { id: string; typeId: string }>(
         [...scheduled.recurring, ...(scheduled.purchases ?? [])].map((parent) => [
@@ -216,10 +222,14 @@ export function monthFigures(
                 (sum, share) => sum + share.baseAmount,
                 0,
             );
-            committedOf.set(
-                recurring.typeId,
-                (committedOf.get(recurring.typeId) ?? 0) + occurrence.baseAmount - shared,
-            );
+            const own = occurrence.baseAmount - shared;
+            committedOf.set(recurring.typeId, (committedOf.get(recurring.typeId) ?? 0) + own);
+            if (occurrence.installmentPurchaseId !== null) {
+                committedCuotasOf.set(
+                    recurring.typeId,
+                    (committedCuotasOf.get(recurring.typeId) ?? 0) + own,
+                );
+            }
         } else if (kind === "INCOME") {
             pendingIncome += occurrence.baseAmount;
         }
@@ -236,6 +246,7 @@ export function monthFigures(
             collectable: number;
             committed: number;
             committedDebts: number;
+            committedCuotas: number;
         }
     >();
     for (const type of types) {
@@ -255,6 +266,7 @@ export function monthFigures(
             collectable: collectableOf.get(type.id) ?? 0,
             committed: (committedOf.get(type.id) ?? 0) + committedDebts,
             committedDebts,
+            committedCuotas: committedCuotasOf.get(type.id) ?? 0,
         });
     }
 
@@ -274,6 +286,7 @@ export function monthFigures(
             collectable: 0,
             committed: 0,
             committedDebts: 0,
+            committedCuotas: 0,
         };
         if (
             mine.planned === null &&
@@ -303,6 +316,10 @@ export function monthFigures(
             (sum, child) => sum + child.committedDebts,
             mine.committedDebts,
         );
+        const committedCuotas = children.reduce(
+            (sum, child) => sum + child.committedCuotas,
+            mine.committedCuotas,
+        );
         return {
             type,
             planned,
@@ -311,6 +328,7 @@ export function monthFigures(
             collectable,
             committed,
             committedDebts,
+            committedCuotas,
             available: (planned ?? 0) - spent - committed,
             over: spent + committed > (planned ?? 0),
             children: children.sort(byLargest),

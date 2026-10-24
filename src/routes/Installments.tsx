@@ -1,23 +1,32 @@
 import type { JSX } from "react";
 import { useEffect } from "react";
-import { Link } from "react-router-dom";
-import { cuotasOf, purchaseFigures } from "../lib/installments";
+import { Link, useSearchParams } from "react-router-dom";
+import { Alert } from "../components/form";
+import { cuotaNumber, cuotasOf, isEstimated, purchaseFigures } from "../lib/installments";
 import { formatMoney } from "../lib/money";
 import { BACK } from "../lib/scroll";
+import { formatYearMonth } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
 import { useHoldings, useInstallments } from "../stores/installments";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
+import { useTransactionTypes } from "../stores/transactionTypes";
+import type { ScheduledOccurrence } from "../types";
 
 /**
  * RF13: the user's purchases in installments, each with what it has paid,
  * what it has left and what it still holds of its card's credit, and how a
  * cuota gets paid: it is billed in the card's statement, and what is paid
  * from another account is the statement.
+ *
+ * With `?mes=` and `?categoria=`, as the dashboard links to what a category
+ * has committed in a month, only the purchases with a cuota still to confirm
+ * billed that month in the category or its subcategories, with that cuota.
  */
 export default function Installments(): JSX.Element | null {
+    const [searchParams] = useSearchParams();
     const user = useSession((s) => s.user);
     const status = useInstallments((s) => s.status);
     const purchases = useInstallments((s) => s.purchases);
@@ -31,6 +40,9 @@ export default function Installments(): JSX.Element | null {
     const loadStatements = useStatements((s) => s.load);
     const recurringStatus = useRecurring((s) => s.status);
     const loadRecurring = useRecurring((s) => s.load);
+    const typesStatus = useTransactionTypes((s) => s.status);
+    const types = useTransactionTypes((s) => s.types);
+    const loadTypes = useTransactionTypes((s) => s.load);
     const holdings = useHoldings();
 
     // What each purchase holds depends on its card and, when the card frees
@@ -41,7 +53,8 @@ export default function Installments(): JSX.Element | null {
         void loadTransactions();
         void loadStatements();
         void loadRecurring();
-    }, [load, loadAccounts, loadTransactions, loadStatements, loadRecurring]);
+        void loadTypes();
+    }, [load, loadAccounts, loadTransactions, loadStatements, loadRecurring, loadTypes]);
 
     if (!user) return null;
 
@@ -51,7 +64,34 @@ export default function Installments(): JSX.Element | null {
         transactionsStatus,
         statementsStatus,
         recurringStatus,
+        typesStatus,
     ].every((s) => s === "ready");
+
+    // The month and category the dashboard asked for, if any.
+    const asked = searchParams.get("mes");
+    const month = asked !== null && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) ? asked : null;
+    const typeId = searchParams.get("categoria");
+    const category = types.find((type) => type.id === typeId);
+    const family = new Set([
+        typeId ?? "",
+        ...types.filter((type) => type.parentId === typeId).map((type) => type.id),
+    ]);
+    const dueOf = (purchaseId: string): ScheduledOccurrence | undefined =>
+        holdings.occurrences.find(
+            (cuota) =>
+                cuota.installmentPurchaseId === purchaseId &&
+                cuota.status === "PENDING" &&
+                month !== null &&
+                cuota.date.startsWith(month),
+        );
+    const shown =
+        month === null
+            ? purchases
+            : purchases.filter(
+                  (purchase) =>
+                      (typeId === null || family.has(purchase.typeId)) &&
+                      dueOf(purchase.id) !== undefined,
+              );
 
     return (
         <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
@@ -87,15 +127,30 @@ export default function Installments(): JSX.Element | null {
                     </p>
                 </section>
 
+                {ready && month !== null && (
+                    <Alert tone="info">
+                        Las cuotas por cobrar de {formatYearMonth(month)}
+                        {category ? ` en ${category.name}` : ""}, que comprometen su presupuesto.{" "}
+                        <Link to="/cuotas" className="font-medium underline underline-offset-2">
+                            Ver todas las compras
+                        </Link>
+                    </Alert>
+                )}
+
                 {!ready ? (
                     <p className="text-sm text-slate-500">Cargando…</p>
+                ) : shown.length === 0 && month !== null ? (
+                    <section className="rounded-2xl bg-white p-6 text-sm text-slate-600 shadow-sm">
+                        No hay cuotas por cobrar ese mes.
+                    </section>
                 ) : purchases.length === 0 ? (
                     <section className="rounded-2xl bg-white p-6 text-sm text-slate-600 shadow-sm">
                         Todavía no registras ninguna compra en cuotas.
                     </section>
                 ) : (
                     <ul className="divide-y divide-slate-100 rounded-2xl bg-white shadow-sm">
-                        {purchases.map((purchase) => {
+                        {shown.map((purchase) => {
+                            const due = dueOf(purchase.id);
                             const card = accounts.find(
                                 (account) => account.id === purchase.accountId,
                             );
@@ -126,6 +181,14 @@ export default function Installments(): JSX.Element | null {
                                                 {money(figures.left)}
                                                 {figures.estimated && " (estimado)"}
                                             </p>
+                                            {due && (
+                                                <p className="mt-0.5 text-xs text-slate-500">
+                                                    En {formatYearMonth(month ?? "")}, cuota{" "}
+                                                    {cuotaNumber(purchase, due)}:{" "}
+                                                    {money(due.amount)}
+                                                    {isEstimated(purchase, due) && " (estimado)"}
+                                                </p>
+                                            )}
                                         </div>
                                         <div className="shrink-0 text-right">
                                             <p className="font-medium text-slate-900 tabular-nums">
