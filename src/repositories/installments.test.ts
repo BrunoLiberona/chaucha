@@ -145,7 +145,7 @@ function billing(cuota: ScheduledOccurrence, amount = cuota.amount): Transaction
 }
 
 describe("registering a purchase in installments", () => {
-    it("materializes every cuota at once, past the 12 months, each on its statement's closing day", async () => {
+    it("materializes every cuota at once, past the 12 months, each due when its statement is paid", async () => {
         const purchase = await createInstallment(
             user.id,
             tele({ installments: 18, firstMonth: "2026-11" }),
@@ -156,10 +156,10 @@ describe("registering a purchase in installments", () => {
         expect(cuotas[0]).toMatchObject({
             id: await derivedId(purchase.id, "2026-11-01"),
             scheduledDate: "2026-11-01",
-            date: "2026-11-22",
+            date: "2026-12-05",
             status: "PENDING",
         });
-        expect(cuotas.at(-1)?.date).toBe("2028-04-22");
+        expect(cuotas.at(-1)?.date).toBe("2028-05-05");
         expect(purchase.currency).toBe("CLP");
     });
 
@@ -308,8 +308,8 @@ async function held(purchaseId: string): Promise<number> {
     });
 }
 
-describe("the cuotas follow their statements (decision 98)", () => {
-    it("moves a cuota with the closing day the user gave its statement", async () => {
+describe("the cuotas follow their statements (decisions 98 and 109)", () => {
+    it("moves a cuota with the payment day the user gave its statement, billed in it still", async () => {
         const purchase = await createInstallment(user.id, tele());
         await ensureStatements(user.id);
         const october = (await listStatements(user.id)).find((s) => s.endDate === "2026-10-22");
@@ -318,12 +318,14 @@ describe("the cuotas follow their statements (decision 98)", () => {
         await updateStatement(october.id, {
             startDate: october.startDate,
             endDate: "2026-10-21",
-            dueDate: october.dueDate,
+            dueDate: "2026-11-06",
         });
         await ensureCuotas(user.id);
 
         const [first] = await cuotasOfPurchase(purchase.id);
-        expect(first.date).toBe("2026-10-21");
+        expect(first).toMatchObject({ scheduledDate: "2026-10-01", date: "2026-11-06" });
+        const transaction = await confirmCuota(first.id, billing(first));
+        expect(transaction.statementId).toBe(october.id);
     });
 });
 
@@ -372,7 +374,7 @@ describe("confirming a cuota", () => {
             contactId: ana.id,
             direction: "RECEIVABLE",
             amount: 50000,
-            dueDate: "2026-10-22",
+            dueDate: "2026-11-05",
         });
     });
 

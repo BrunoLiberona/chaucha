@@ -1,6 +1,6 @@
 import { currencyDecimals } from "./money";
 import { addMonths } from "./recurrence";
-import { closingDate, statementFigures, statementOf } from "./statements";
+import { closingDate, dueAfter, statementFigures, statementOf } from "./statements";
 import type {
     Account,
     CreditStatement,
@@ -61,11 +61,11 @@ export function statementClosingIn(
 }
 
 /**
- * When a cuota billed in a month falls due on the card (decision 98): the
- * closing day of the statement that closes then, as the user left it, or the
- * one the card's closing day proposes for a statement not materialized yet.
+ * The day the statement that bills a cuota in a month closes (decision 98):
+ * as the user left it, or the one the card's closing day proposes for a
+ * statement not materialized yet.
  */
-export function cuotaDate(
+export function cuotaClosing(
     card: Pick<Account, "id" | "statementClosingDay">,
     month: YearMonth,
     statements: CreditStatement[],
@@ -73,6 +73,23 @@ export function cuotaDate(
     const statement = statementClosingIn(card.id, month, statements);
     if (statement) return statement.endDate;
     return closingDate(month, card.statementClosingDay ?? 31);
+}
+
+/**
+ * When a cuota billed in a month falls due (decision 109): the day its
+ * statement is paid, as the user left it, or the one the card's payment day
+ * proposes for a statement not materialized yet. So it weighs on the budget
+ * of the month it is paid in. On a card without a payment day, the closing.
+ */
+export function cuotaDate(
+    card: Pick<Account, "id" | "statementClosingDay" | "paymentDueDay">,
+    month: YearMonth,
+    statements: CreditStatement[],
+): string {
+    const statement = statementClosingIn(card.id, month, statements);
+    if (statement) return statement.dueDate ?? statement.endDate;
+    const closing = closingDate(month, card.statementClosingDay ?? 31);
+    return card.paymentDueDay === null ? closing : dueAfter(closing, card.paymentDueDay);
 }
 
 /**
@@ -311,8 +328,7 @@ export function purchasesMissingValues(
         const first = cuotas.find((cuota) => cuota.status !== "SKIPPED");
         return (
             first !== undefined &&
-            statement.startDate <= first.date &&
-            first.date <= statement.endDate &&
+            statement.endDate.startsWith(first.scheduledDate.slice(0, 7)) &&
             cuotas.some((cuota) => isEstimated(purchase, cuota))
         );
     });

@@ -115,6 +115,8 @@ test("holds the purchase, confirms a cuota in its statement and frees what it pa
     await cuotas.getByRole("link", { name: "Confirmar" }).click();
     await expect(page.getByRole("heading", { name: "Confirmar cuota" })).toBeVisible();
     await expect(page.getByLabel("Nombre")).toHaveValue("Televisor, cuota 1 de 3");
+    // Dated when October is paid, so it weighs on November (decision 109).
+    await expect(page.getByRole("textbox", { name: /^Fecha/ })).toHaveValue("05/11/2026");
     await page.getByLabel("Monto (CLP)").fill("110.000");
     await page.getByRole("button", { name: "Registrar pago" }).click();
     await expect(page).toHaveURL(/\/cuotas\/.+$/);
@@ -148,7 +150,7 @@ test("holds the purchase, confirms a cuota in its statement and frees what it pa
     await expect(page.getByText("Todavía no registras ninguna compra en cuotas.")).toBeVisible();
     await page.goto("/cuentas");
     await expect(visa).toContainText("$1.000.000");
-    await page.goto("/movimientos?mes=2026-10");
+    await page.goto("/movimientos?mes=2026-11");
     await expect(page.getByRole("link", { name: /Televisor, cuota 1 de 3/ })).toBeVisible();
 
     expect(noise).toEqual([]);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
     amortization,
+    cuotaClosing,
     cuotaDate,
     cuotaMonth,
     cuotaNumber,
@@ -12,6 +13,7 @@ import {
     purchasesMissingValues,
     settledCuotas,
 } from "./installments";
+import { dueAfter } from "./statements";
 import type {
     Account,
     CreditStatement,
@@ -91,7 +93,7 @@ function aCuota(
         savingScheduleId: null,
         installmentPurchaseId: "tele",
         scheduledDate: `${month}-01`,
-        date: `${month}-22`,
+        date: dueAfter(`${month}-22`, 5),
         amount,
         exchangeRate: 1,
         baseAmount: amount,
@@ -124,13 +126,33 @@ describe("where each cuota is billed (decision 98)", () => {
         expect(cuotaNumber({ firstMonth: "2026-11" }, { scheduledDate: "2027-01-01" })).toBe(3);
     });
 
-    it("falls on the closing day the user left on its statement, or the card's for one to come", () => {
+    it("is billed on the closing day the user left on its statement, or the card's for one to come", () => {
         // The bank closed October on the 21st, a weekend moved it.
         const moved = aStatement("oct", "2026-09-23", "2026-10-21");
 
-        expect(cuotaDate(visa, "2026-10", [moved])).toBe("2026-10-21");
-        expect(cuotaDate(visa, "2026-11", [moved])).toBe("2026-11-22");
-        expect(cuotaDate({ ...visa, statementClosingDay: 31 }, "2027-02", [])).toBe("2027-02-28");
+        expect(cuotaClosing(visa, "2026-10", [moved])).toBe("2026-10-21");
+        expect(cuotaClosing(visa, "2026-11", [moved])).toBe("2026-11-22");
+        expect(cuotaClosing({ ...visa, statementClosingDay: 31 }, "2027-02", [])).toBe(
+            "2027-02-28",
+        );
+    });
+});
+
+describe("when each cuota falls due (decision 109)", () => {
+    it("falls due when its statement is paid, so it weighs on the month it is paid in", () => {
+        // October is paid on 6 November, a holiday moved it.
+        const october = { ...aStatement("oct", "2026-09-23", "2026-10-22"), dueDate: "2026-11-06" };
+
+        expect(cuotaDate(visa, "2026-10", [october])).toBe("2026-11-06");
+        expect(cuotaDate(visa, "2026-11", [october])).toBe("2026-12-05");
+    });
+
+    it("stays on the closing day on a card without a payment day", () => {
+        const october = aStatement("oct", "2026-09-23", "2026-10-22");
+        const card = { ...visa, paymentDueDay: null };
+
+        expect(cuotaDate(card, "2026-10", [october])).toBe("2026-10-22");
+        expect(cuotaDate(card, "2026-11", [october])).toBe("2026-11-22");
     });
 });
 

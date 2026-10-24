@@ -262,9 +262,9 @@ async function checkInput(
 }
 
 /**
- * Brings a purchase's cuotas in line with it (decisions 97 and 98): one per
- * month from `firstMonth`, due on the closing day of the statement that
- * closes in it, the first `priorInstallments` billed before the purchase was
+ * Brings a purchase's cuotas in line with it (decisions 97, 98 and 109): one
+ * per month from `firstMonth`, due on the day the statement that closes in
+ * it is paid, the first `priorInstallments` billed before the purchase was
  * registered and the rest pending, unless confirmed. Confirmed cuotas are
  * never touched but for their date; cuotas past the last one go away.
  *
@@ -384,9 +384,9 @@ async function splitsOf(purchaseId: string): Promise<RecurringSplit[]> {
 }
 
 /**
- * Moves the cuotas of every live purchase to the closing day of their
- * statements, which the user or the card's closing day may have moved since
- * (decision 98). It runs whenever the purchases are loaded, after the
+ * Moves the cuotas of every live purchase to the payment day of their
+ * statements, which the user or the card may have moved since (decisions 98
+ * and 109). It runs whenever the purchases are loaded, after the
  * statements are materialized.
  */
 export async function ensureCuotas(userId: string): Promise<void> {

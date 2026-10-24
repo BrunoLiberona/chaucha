@@ -17,7 +17,7 @@ import { SplitsFieldset, type SplitsForm } from "../components/splits";
 import { dayToText, parseDay } from "../lib/dates";
 import {
     INSTALLMENT_RELEASE_LABELS,
-    cuotaDate,
+    cuotaClosing,
     cuotaMonth,
     cuotaNumber,
     cuotasOf,
@@ -248,11 +248,9 @@ function CuotasCard({
 
             <ul className="mt-4 divide-y divide-slate-100 border-t border-slate-100">
                 {cuotas.map((cuota) => {
-                    const statement = statementClosingIn(
-                        purchase.accountId,
-                        cuota.scheduledDate.slice(0, 7),
-                        statements,
-                    );
+                    const month = cuota.scheduledDate.slice(0, 7);
+                    const statement = statementClosingIn(purchase.accountId, month, statements);
+                    const closing = card ? cuotaClosing(card, month, statements) : cuota.date;
                     const confirmation = transactions.find(
                         (transaction) =>
                             transaction.scheduledOccurrenceId === cuota.id &&
@@ -267,7 +265,9 @@ function CuotasCard({
                                 <span className="block text-slate-900">
                                     Cuota {cuotaNumber(purchase, cuota)}
                                     <span className="ml-2 text-slate-500">
-                                        facturación del {dayToText(cuota.date)}
+                                        facturación del {dayToText(closing)}
+                                        {cuota.date !== closing &&
+                                            `, se paga el ${dayToText(cuota.date)}`}
                                     </span>
                                 </span>
                                 <span className="block text-xs text-slate-500">
@@ -563,7 +563,7 @@ function InstallmentForm({
                                 .map((month) => (
                                     <option key={month} value={month}>
                                         Facturación que cierra el{" "}
-                                        {dayToText(cuotaDate(card, month, statements))}
+                                        {dayToText(cuotaClosing(card, month, statements))}
                                     </option>
                                 ))}
                     </Select>
