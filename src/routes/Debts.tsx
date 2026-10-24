@@ -1,15 +1,16 @@
 import type { JSX } from "react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { Field, Input, Select } from "../components/form";
-import { dayToText } from "../lib/dates";
+import { DateInput, Field, Input, Select } from "../components/form";
+import { dayToText, parseDay } from "../lib/dates";
 import {
     DEBT_DIRECTION_LABELS,
     DEBT_STATUS_LABELS,
     NO_CONTACT,
     contactName,
+    debtDays,
     filterDebts,
-    originMonths,
+    outstanding,
     readDebtFilters,
     remaining,
     surplus,
@@ -30,7 +31,7 @@ import type { Contact, Debt } from "../types";
 /**
  * RF9: the debts with the people of the circle, what they owe the user and
  * what the user owes them, filtered through the URL so the month's summary
- * can open them already narrowed down.
+ * can open them already narrowed down, with the total of those shown.
  */
 export default function Debts(): JSX.Element | null {
     const user = useSession((s) => s.user);
@@ -48,6 +49,14 @@ export default function Debts(): JSX.Element | null {
     const loadTransactions = useTransactions((s) => s.load);
     const [searchParams, setSearchParams] = useSearchParams();
     useRememberSearch("/deudas", searchParams);
+    const filters = readDebtFilters(searchParams);
+
+    // The range's days as typed, applied once they read as a day, so a
+    // half-typed one does not empty the list.
+    const [dayTexts, setDayTexts] = useState({
+        from: filters.from === null ? "" : dayToText(filters.from),
+        to: filters.to === null ? "" : dayToText(filters.to),
+    });
 
     // The transactions say which month an adjudicated debt weighs on.
     useEffect(() => {
@@ -62,13 +71,11 @@ export default function Debts(): JSX.Element | null {
     const ready = [status, contactsStatus, typesStatus, transactionsStatus].every(
         (s) => s === "ready",
     );
-    const filters = readDebtFilters(searchParams);
-    const shown = filterDebts(
-        debts,
-        filters,
-        types,
-        originMonths(debts, transactions, user.timezone),
-    );
+    const shown = filterDebts(debts, filters, types, debtDays(debts, transactions, user.timezone));
+
+    // What is left of the debts shown each way, in the base currency.
+    const shownReceivable = outstanding(shown, "RECEIVABLE");
+    const shownPayable = outstanding(shown, "PAYABLE");
 
     /**
      * Changes some filters, keeping the rest, in the URL.
@@ -77,16 +84,19 @@ export default function Debts(): JSX.Element | null {
         setSearchParams(writeDebtFilters({ ...filters, ...changes }), { replace: true });
     }
 
-    // What is still owed each way, in the base currency.
-    const owedBy = (direction: Debt["direction"]): number =>
-        debts
-            .filter(
-                (debt) =>
-                    !debt.deletedAt &&
-                    debt.direction === direction &&
-                    (debt.status === "OPEN" || debt.status === "PARTIALLY_PAID"),
-            )
-            .reduce((sum, debt) => sum + remaining(debt) * debt.exchangeRate, 0);
+    /**
+     * Keeps an end of the range as typed and applies it when it reads as a
+     * day: empty means no bound, and anything unreadable leaves it as it was.
+     */
+    function typeDay(field: "from" | "to", text: string): void {
+        setDayTexts({ ...dayTexts, [field]: text });
+        if (text.trim() === "") {
+            change({ [field]: null });
+            return;
+        }
+        const parsed = parseDay(text);
+        if ("value" in parsed) change({ [field]: parsed.value });
+    }
 
     return (
         <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
@@ -121,13 +131,16 @@ export default function Debts(): JSX.Element | null {
                             <div>
                                 <p className="text-sm text-slate-500">Te deben</p>
                                 <p className="text-lg font-semibold text-slate-900 tabular-nums">
-                                    {formatMoney(owedBy("RECEIVABLE"), user.baseCurrency)}
+                                    {formatMoney(
+                                        outstanding(debts, "RECEIVABLE"),
+                                        user.baseCurrency,
+                                    )}
                                 </p>
                             </div>
                             <div>
                                 <p className="text-sm text-slate-500">Debes</p>
                                 <p className="text-lg font-semibold text-slate-900 tabular-nums">
-                                    {formatMoney(owedBy("PAYABLE"), user.baseCurrency)}
+                                    {formatMoney(outstanding(debts, "PAYABLE"), user.baseCurrency)}
                                 </p>
                             </div>
                         </section>
@@ -207,6 +220,24 @@ export default function Debts(): JSX.Element | null {
                                         ))}
                                 </Select>
                             </Field>
+                            {(
+                                [
+                                    ["from", "Desde"],
+                                    ["to", "Hasta"],
+                                ] as const
+                            ).map(([field, label]) => (
+                                <Field key={field} label={label}>
+                                    <DateInput
+                                        value={dayTexts[field]}
+                                        onChange={(event) => {
+                                            typeDay(field, event.target.value);
+                                        }}
+                                        onPick={(text) => {
+                                            typeDay(field, text);
+                                        }}
+                                    />
+                                </Field>
+                            ))}
                             <div className="sm:col-span-2">
                                 <Field label="Nombre">
                                     <Input
@@ -234,6 +265,28 @@ export default function Debts(): JSX.Element | null {
                                 </p>
                             )}
                         </section>
+
+                        {shown.length > 0 && (
+                            <section
+                                aria-label="Total de lo mostrado"
+                                className="grid grid-cols-3 gap-4 rounded-2xl bg-white px-6 py-4 shadow-sm"
+                            >
+                                {(
+                                    [
+                                        ["Te deben", shownReceivable],
+                                        ["Debes", shownPayable],
+                                        ["Neto", shownReceivable - shownPayable],
+                                    ] as const
+                                ).map(([label, amount]) => (
+                                    <div key={label}>
+                                        <p className="text-sm text-slate-500">{label}</p>
+                                        <p className="font-semibold text-slate-900 tabular-nums">
+                                            {formatMoney(amount, user.baseCurrency)}
+                                        </p>
+                                    </div>
+                                ))}
+                            </section>
+                        )}
 
                         <section className="rounded-2xl bg-white shadow-sm">
                             {shown.length === 0 ? (

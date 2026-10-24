@@ -334,6 +334,7 @@ Tres notas sobre el orden:
     - [x] Las transacciones que pagan una deuda a favor no se contabilizan en ningún presupuesto, por estar ya descontadas en el mes del gasto original. Sí afectan el saldo de la cuenta.
     - [x] Rechazar o anular una deuda a favor devuelve a la categoría, en su mes de origen, lo que no se cobró (decisión 50), advirtiendo al usuario que se van a mover cifras de un mes pasado.
     - [x] Una deuda a favor puede originarse automáticamente al pagar una instancia de una recurrencia con reparto (RF7).
+    - [x] Filtrar la lista de deudas por un rango de fechas, mostrando el total de lo que falta de las deudas mostradas: lo que te deben, lo que debes y el neto. La fecha de una deuda adjudicada es la de la transacción de su ítem; la de cualquier otra, el día en que se registró.
 
 - Verificación:
 
@@ -347,6 +348,8 @@ Tres notas sobre el orden:
     - [x] **Sincronización:** las deudas suben y bajan desde RF12, y tras cada bajada se recalcula `paidAmount` con los pagos de todos los dispositivos, también los que este no subió todavía (2026-10-15, `pull.test.ts`). La deuda que llega a la nube para una persona ya purgada queda sin persona (decisión 47), y la de un tipo purgado pasa al comodín (2026-10-16, `sync_conflicts.test.sql`).
     - [x] **Adjudicar desde el pago de una deuda** (2026-10-19): el pago de una deuda en contra se adjudica a otras personas como cualquier gasto, y cada parte es una deuda a favor nacida de su ítem, sin bajar lo que paga (decisión 80); el cobro de una a favor no ofrece adjudicar. Lo cubren `debts.test.ts`, `budget.test.ts` y `TransactionEditor.test.tsx`.
     - [ ] **Adjudicar desde el pago, en navegador:** falta pagar una deuda adjudicando una parte en la pasada manual y ver que la parte propia es la que queda en el presupuesto.
+    - [x] **Filtro por fecha y total de lo mostrado** (2026-10-24): `debtDays` fecha cada deuda por la transacción de su ítem o por su registro, en la zona del usuario; el rango Desde/Hasta incluye sus dos extremos, viaja en la URL (`?desde=`, `?hasta=`) y cualquiera de los dos puede quedar abierto; el total suma lo que falta de las deudas mostradas en moneda base, sin contar las anuladas. Lo cubren `debts.test.ts` y `Debts.test.tsx`, que fallaban antes del cambio.
+    - [ ] **Filtro por fecha, en navegador:** falta filtrar en la pasada manual una deuda adjudicada registrada después de su compra y ver que entra por el día de la compra, con el total de lo mostrado.
 
 ## RF10: Gestionar Ahorros
 
