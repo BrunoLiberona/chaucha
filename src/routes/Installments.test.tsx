@@ -5,6 +5,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import InstallmentEditor from "./InstallmentEditor";
 import Installments from "./Installments";
 import TransferEditor from "./TransferEditor";
+import { dueAfter } from "../lib/statements";
 import { useAccounts } from "../stores/accounts";
 import { useContacts } from "../stores/contacts";
 import { useDebts } from "../stores/debts";
@@ -139,7 +140,7 @@ function aCuota(month: string): ScheduledOccurrence {
         savingScheduleId: null,
         installmentPurchaseId: "tele",
         scheduledDate: `${month}-01`,
-        date: `${month}-22`,
+        date: dueAfter(`${month}-22`, 5),
         amount: 100000,
         exchangeRate: 1,
         baseAmount: 100000,
@@ -278,8 +279,9 @@ describe("what a category has committed in a month", () => {
         expect(
             screen.getByText(/Las cuotas por cobrar de noviembre de 2026 en Tecnología/),
         ).toBeInTheDocument();
+        // The cuota billed in October is paid, and so weighs, in November (decision 109).
         expect(screen.getByRole("link", { name: /Televisor/ })).toHaveTextContent(
-            "En noviembre de 2026, cuota 2: $100.000 (estimado)",
+            "En noviembre de 2026, cuota 1: $100.000 (estimado)",
         );
         expect(screen.queryByRole("link", { name: /Bicicleta/ })).toBeNull();
         expect(screen.getByRole("link", { name: "Ver todas las compras" })).toHaveAttribute(
@@ -404,17 +406,21 @@ describe("a new purchase in installments", () => {
 });
 
 describe("a purchase", () => {
-    it("lists each cuota with its statement, its value estimated, and confirms the one due", () => {
+    it("lists each cuota with its statement and when it is paid, its value estimated, and confirms the one due", () => {
         renderAt("/cuotas/tele");
 
         const cuotas = screen.getAllByRole("listitem");
-        expect(cuotas[0]).toHaveTextContent("Cuota 1facturación del 22/10/2026Por confirmar");
+        expect(cuotas[0]).toHaveTextContent(
+            "Cuota 1facturación del 22/10/2026, se paga el 05/11/2026Por confirmar",
+        );
         expect(cuotas[0]).toHaveTextContent("$100.000estimado");
         expect(within(cuotas[0]).getByRole("link", { name: "Confirmar" })).toHaveAttribute(
             "href",
             "/movimientos/nueva?instancia=cuota-2026-10",
         );
-        expect(cuotas[1]).toHaveTextContent("Cuota 2facturación del 22/11/2026Por cobrar");
+        expect(cuotas[1]).toHaveTextContent(
+            "Cuota 2facturación del 22/11/2026, se paga el 05/12/2026Por cobrar",
+        );
         expect(within(cuotas[1]).queryByRole("link", { name: "Confirmar" })).toBeNull();
     });
 

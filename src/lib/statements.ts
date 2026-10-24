@@ -152,11 +152,12 @@ export function statementFigures(
 }
 
 /**
- * The cuotas of purchases in installments on the statement's card that fall
- * due in its period and nobody confirmed yet (decision 92), by date: those of
- * RF13 and those of the recurrences marked as one before it. The bank bills
- * them whether or not they were registered here, so the statement shows them
- * apart from what it billed.
+ * The cuotas of purchases in installments on the statement's card that it
+ * bills and nobody confirmed yet (decision 92), by date: those of RF13, by
+ * the month their statement closes in since they fall due when it is paid
+ * (decision 109), and those of the recurrences marked as one before it, by
+ * their date in its period. The bank bills them whether or not they were
+ * registered here, so the statement shows them apart from what it billed.
  */
 export function pendingCuotas(
     statement: CreditStatement,
@@ -180,8 +181,10 @@ export function pendingCuotas(
                 ) &&
                 !occurrence.deletedAt &&
                 occurrence.status === "PENDING" &&
-                statement.startDate <= occurrence.date &&
-                occurrence.date <= statement.endDate,
+                (occurrence.installmentPurchaseId !== null
+                    ? statement.endDate.startsWith(occurrence.scheduledDate.slice(0, 7))
+                    : statement.startDate <= occurrence.date &&
+                      occurrence.date <= statement.endDate),
         )
         .sort((a, b) => a.date.localeCompare(b.date));
 }

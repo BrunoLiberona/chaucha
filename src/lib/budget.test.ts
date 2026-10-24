@@ -460,15 +460,20 @@ describe("monthFigures with purchases in installments (RF13)", () => {
     };
 
     /**
-     * A cuota of the televisor, billed in the statement closing on a day.
+     * A cuota of the televisor, billed in the statement closing in a month
+     * and due on the day that statement is paid (decision 109).
      */
-    function aCuota(date: string, status: ScheduledOccurrence["status"]): ScheduledOccurrence {
+    function aCuota(
+        billed: string,
+        date: string,
+        status: ScheduledOccurrence["status"],
+    ): ScheduledOccurrence {
         return {
             ...anOccurrence("", date, 100000, { status }),
-            id: `tele-${date}`,
+            id: `tele-${billed}`,
             recurringTransactionId: null,
             installmentPurchaseId: "tele",
-            scheduledDate: `${date.slice(0, 7)}-01`,
+            scheduledDate: `${billed}-01`,
         };
     }
 
@@ -486,9 +491,9 @@ describe("monthFigures with purchases in installments (RF13)", () => {
                 recurring: [],
                 purchases: [tele],
                 occurrences: [
-                    aCuota("2026-09-22", "SKIPPED"),
-                    aCuota("2026-10-22", "PENDING"),
-                    aCuota("2026-11-22", "PENDING"),
+                    aCuota("2026-09", "2026-10-05", "SKIPPED"),
+                    aCuota("2026-10", "2026-11-05", "PENDING"),
+                    aCuota("2026-11", "2026-12-05", "PENDING"),
                 ],
                 splits: [
                     {
@@ -510,14 +515,14 @@ describe("monthFigures with purchases in installments (RF13)", () => {
         );
     }
 
-    it("commits each pending cuota to its category in its statement's month, the user's part only", () => {
-        expect(category(withCuotas("2026-10").categories, "salud").committed).toBe(75000);
-        expect(category(withCuotas("2026-10").categories, "salud").committedCuotas).toBe(75000);
+    it("commits each pending cuota to its category in the month its statement is paid, the user's part only", () => {
         expect(category(withCuotas("2026-11").categories, "salud").committed).toBe(75000);
+        expect(category(withCuotas("2026-11").categories, "salud").committedCuotas).toBe(75000);
+        expect(category(withCuotas("2026-12").categories, "salud").committed).toBe(75000);
     });
 
     it("leaves out the cuotas billed before the purchase was registered", () => {
-        expect(withCuotas("2026-09").committed).toBe(0);
+        expect(withCuotas("2026-10").committed).toBe(0);
     });
 });
 

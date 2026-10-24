@@ -18,8 +18,8 @@ import { useTransactions } from "./transactions";
 /**
  * The user's purchases in installments with their cuotas and splits (RF13),
  * and the actions that change them. Loading first materializes the cards'
- * statements, whose closing days the cuotas fall on (decision 98), and then
- * moves the cuotas to them.
+ * statements, whose payment days the cuotas fall due on (decision 109), and
+ * then moves the cuotas to them.
  */
 interface InstallmentsState {
     /** `loading` while the lists are being read from the local replica. */

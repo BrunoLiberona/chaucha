@@ -376,9 +376,10 @@ describe("pendingCuotas", () => {
             recurringTransactionId: null,
             installmentPurchaseId: "notebook",
         });
+        // Each falls due when its statement is paid, in the next month (decision 109).
         const occurrences = [
-            cuota("cobrada", "2026-09-22", "SKIPPED"),
-            cuota("segunda", "2026-10-22", "PENDING"),
+            { ...cuota("cobrada", "2026-10-05", "SKIPPED"), scheduledDate: "2026-09-01" },
+            { ...cuota("segunda", "2026-11-05", "PENDING"), scheduledDate: "2026-10-01" },
         ];
 
         expect(pendingCuotas(september, [notebook], [], occurrences)).toEqual([]);
