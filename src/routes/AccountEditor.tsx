@@ -40,7 +40,7 @@ import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
-import type { Account, Currency } from "../types";
+import type { Account, CreditStatement, Currency } from "../types";
 
 /**
  * RF2: registering an account (`/cuentas/nueva`), or editing and deleting one
@@ -66,6 +66,7 @@ export default function AccountEditor(): JSX.Element {
     const purchases = useInstallments((s) => s.purchases);
     const loadInstallments = useInstallments((s) => s.load);
     const statementsStatus = useStatements((s) => s.status);
+    const statements = useStatements((s) => s.statements);
     const loadStatements = useStatements((s) => s.load);
     const holdings = useHoldings();
 
@@ -136,6 +137,7 @@ export default function AccountEditor(): JSX.Element {
                             baseCurrency={baseCurrency}
                             locked={locked}
                             transactions={transactions}
+                            statements={statements}
                             holdings={holdings}
                             timezone={timezone}
                         />
@@ -164,6 +166,7 @@ function AccountForm({
     baseCurrency,
     locked,
     transactions,
+    statements,
     holdings,
     timezone,
 }: {
@@ -172,6 +175,7 @@ function AccountForm({
     baseCurrency: Currency;
     locked: string | null;
     transactions: TransactionWithItems[];
+    statements: CreditStatement[];
     holdings: Holdings;
     timezone: string;
 }): JSX.Element {
@@ -182,7 +186,9 @@ function AccountForm({
 
     // What the account shows today, the figure the form starts from.
     const today = timestampToDay(new Date().toISOString(), timezone);
-    const shownToday = account ? shownOn(account, today, transactions, holdings, timezone) : null;
+    const shownToday = account
+        ? shownOn(account, today, transactions, statements, holdings, timezone)
+        : null;
 
     const {
         register,
@@ -251,6 +257,7 @@ function AccountForm({
                       shown,
                       asOf,
                       transactions,
+                      statements,
                       holdings,
                       timezone,
                   );
@@ -386,6 +393,7 @@ function AccountForm({
                         asOf={asOf}
                         creditLimit={creditLimit}
                         transactions={transactions}
+                        statements={statements}
                         holdings={holdings}
                         timezone={timezone}
                     />
@@ -520,6 +528,7 @@ function Derivation({
     asOf,
     creditLimit,
     transactions,
+    statements,
     holdings,
     timezone,
 }: {
@@ -529,6 +538,7 @@ function Derivation({
     asOf: string;
     creditLimit: string;
     transactions: TransactionWithItems[];
+    statements: CreditStatement[];
     holdings: Holdings;
     timezone: string;
 }): JSX.Element | null {
@@ -539,7 +549,7 @@ function Derivation({
     if ("error" in shown || "error" in day || (credit && "error" in limit)) return null;
 
     const sized = { ...account, creditLimit: credit && "value" in limit ? limit.value : null };
-    const { upTo, after } = splitAt(account.id, day.value, transactions, timezone);
+    const { upTo, after } = splitAt(account.id, day.value, transactions, statements, timezone);
     const held = credit ? reservedInstallments(account, holdings, day.value) : 0;
     if (upTo.length === 0 && after.length === 0 && held === 0) return null;
 
@@ -548,6 +558,7 @@ function Derivation({
         shown.value,
         day.value,
         transactions,
+        statements,
         holdings,
         timezone,
     );

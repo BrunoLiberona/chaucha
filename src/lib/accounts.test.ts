@@ -10,6 +10,7 @@ import {
 } from "./accounts";
 import type {
     Account,
+    CreditStatement,
     InstallmentPurchase,
     RecurringTransaction,
     ScheduledOccurrence,
@@ -108,6 +109,22 @@ function anAccount(id: string, type: Account["type"], overrides: Partial<Account
         paymentAccountId: null,
         installmentRelease: null,
         ...overrides,
+    };
+}
+
+/**
+ * A statement of the Visa over a period.
+ */
+function aStatement(startDate: string, endDate: string): CreditStatement {
+    return {
+        ...stamps,
+        id: `visa-${endDate}`,
+        userId: "user-1",
+        accountId: "visa",
+        startDate,
+        endDate,
+        dueDate: null,
+        edited: false,
     };
 }
 
@@ -339,6 +356,7 @@ describe("initialBalanceFor", () => {
             1200000,
             "2026-10-20",
             movements,
+            [],
             legacy([], []),
             tz,
         );
@@ -356,6 +374,7 @@ describe("initialBalanceFor", () => {
             150000,
             "2026-10-20",
             movements,
+            [],
             legacy([tele], []),
             tz,
         );
@@ -366,6 +385,7 @@ describe("initialBalanceFor", () => {
                 { ...visa, initialBalance: initial },
                 "2026-10-20",
                 movements,
+                [],
                 legacy([tele], []),
                 tz,
             ),
@@ -380,6 +400,7 @@ describe("initialBalanceFor", () => {
             950000,
             "2026-10-20",
             movements,
+            [],
             legacy([], []),
             tz,
         );
@@ -393,7 +414,7 @@ describe("initialBalanceFor", () => {
         const later = aPurchase({ startDate: "2026-10-21" });
 
         expect(
-            initialBalanceFor(visa, 950000, "2026-10-20", movements, legacy([later], []), tz),
+            initialBalanceFor(visa, 950000, "2026-10-20", movements, [], legacy([later], []), tz),
         ).toBe(0);
     });
 
@@ -403,9 +424,9 @@ describe("initialBalanceFor", () => {
             accountRate: 950,
         };
 
-        expect(initialBalanceFor(visa, 981000, "2026-10-20", [dollars], legacy([], []), tz)).toBe(
-            0,
-        );
+        expect(
+            initialBalanceFor(visa, 981000, "2026-10-20", [dollars], [], legacy([], []), tz),
+        ).toBe(0);
     });
 
     it("ignores deleted movements and those of other accounts", () => {
@@ -416,7 +437,7 @@ describe("initialBalanceFor", () => {
         const other = aMovement("otra", "estado", "2026-10-05T15:00:00.000Z", -7000);
 
         expect(
-            initialBalanceFor(rut, 100000, "2026-10-20", [deleted, other], legacy([], []), tz),
+            initialBalanceFor(rut, 100000, "2026-10-20", [deleted, other], [], legacy([], []), tz),
         ).toBe(100000);
     });
 
@@ -424,12 +445,51 @@ describe("initialBalanceFor", () => {
         // The 20th at 23:00 in Santiago is already the 21st in UTC.
         const late = [aMovement("cena", "rut", "2026-10-21T02:00:00.000Z", -20000)];
 
-        expect(initialBalanceFor(rut, 0, "2026-10-20", late, legacy([], []), tz)).toBe(20000);
-        expect(initialBalanceFor(rut, 0, "2026-10-20", late, legacy([], []), "UTC")).toBe(0);
+        expect(initialBalanceFor(rut, 0, "2026-10-20", late, [], legacy([], []), tz)).toBe(20000);
+        expect(initialBalanceFor(rut, 0, "2026-10-20", late, [], legacy([], []), "UTC")).toBe(0);
+    });
+
+    it("counts a cuota dated after the day if its statement already closed by then", () => {
+        // The cuota is billed in the statement closing on the 20th but dated
+        // 1 November so it weighs on November's budget: the bank already
+        // charged it, so it must not be counted again once its date comes.
+        const closing = aStatement("2026-09-21", "2026-10-20");
+        const cuota = {
+            ...aMovement("cuota", "visa", "2026-11-01T15:00:00.000Z", -50000),
+            statementId: closing.id,
+        };
+        const initial = initialBalanceFor(
+            visa,
+            950000,
+            "2026-10-20",
+            [cuota],
+            [closing],
+            legacy([], []),
+            tz,
+        );
+
+        expect(initial).toBe(0);
+        expect(currentBalance({ ...visa, initialBalance: initial }, [cuota])).toBe(-50000);
+    });
+
+    it("leaves a movement moved to a later statement on its own day", () => {
+        const next = aStatement("2026-10-21", "2026-11-20");
+        const moved = {
+            ...aMovement("tarde", "visa", "2026-10-25T15:00:00.000Z", -10000),
+            statementId: next.id,
+        };
+
+        expect(
+            initialBalanceFor(visa, 1000000, "2026-10-20", [moved], [next], legacy([], []), tz),
+        ).toBe(0);
     });
 
     it("starts an account with nothing registered from what the bank shows", () => {
-        expect(initialBalanceFor(rut, 250000, "2026-10-20", [], legacy([], []), tz)).toBe(250000);
-        expect(initialBalanceFor(visa, 700000, "2026-10-20", [], legacy([], []), tz)).toBe(-300000);
+        expect(initialBalanceFor(rut, 250000, "2026-10-20", [], [], legacy([], []), tz)).toBe(
+            250000,
+        );
+        expect(initialBalanceFor(visa, 700000, "2026-10-20", [], [], legacy([], []), tz)).toBe(
+            -300000,
+        );
     });
 });

@@ -4,6 +4,7 @@ import { timestampToDay, transactionTotal } from "./transactions";
 import type {
     Account,
     AccountType,
+    CreditStatement,
     Currency,
     InstallmentPurchase,
     RecurringTransaction,
@@ -64,6 +65,7 @@ export function initialBalanceFor(
     shown: number,
     day: string,
     transactions: (Transaction & { items: TransactionItem[] })[],
+    statements: CreditStatement[],
     holdings: Holdings,
     timezone: string,
 ): number {
@@ -71,6 +73,7 @@ export function initialBalanceFor(
         { ...account, initialBalance: 0 },
         day,
         transactions,
+        statements,
         holdings,
         timezone,
     );
@@ -86,10 +89,14 @@ export function shownOn(
     account: Pick<Account, "id" | "initialBalance" | "creditLimit" | "installmentRelease">,
     day: string,
     transactions: (Transaction & { items: TransactionItem[] })[],
+    statements: CreditStatement[],
     holdings: Holdings,
     timezone: string,
 ): number {
-    const balance = currentBalance(account, splitAt(account.id, day, transactions, timezone).upTo);
+    const balance = currentBalance(
+        account,
+        splitAt(account.id, day, transactions, statements, timezone).upTo,
+    );
     return (
         availableCredit(account, balance, reservedInstallments(account, holdings, day)) ?? balance
     );
@@ -99,11 +106,16 @@ export function shownOn(
  * The account's live movements, split at the end of `day` where the user
  * lives: those its bank already shows on that day, and those after it, the
  * ones dated in the future among them (decision 95).
+ *
+ * A movement pinned to a statement that closed by `day` is shown whatever its
+ * date (decision 108): a cuota billed there and dated later, so it weighs on
+ * the next month's budget, was already charged by the bank.
  */
 export function splitAt(
     accountId: string,
     day: string,
     transactions: (Transaction & { items: TransactionItem[] })[],
+    statements: CreditStatement[],
     timezone: string,
 ): {
     upTo: (Transaction & { items: TransactionItem[] })[];
@@ -112,8 +124,14 @@ export function splitAt(
     const own = transactions.filter(
         (transaction) => transaction.accountId === accountId && !transaction.deletedAt,
     );
+    const closed = new Set(
+        statements
+            .filter((statement) => !statement.deletedAt && statement.endDate <= day)
+            .map((statement) => statement.id),
+    );
     const shown = (transaction: Transaction): boolean =>
-        timestampToDay(transaction.timestamp, timezone) <= day;
+        timestampToDay(transaction.timestamp, timezone) <= day ||
+        (transaction.statementId !== null && closed.has(transaction.statementId));
     return { upTo: own.filter(shown), after: own.filter((transaction) => !shown(transaction)) };
 }
 
