@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { Button, Card } from "../components/form";
 import { dayToText } from "../lib/dates";
 import type { DiscardedEdit, SyncedTable } from "../lib/outbox";
+import { backTo } from "../lib/listSearch";
 import { BACK } from "../lib/scroll";
 import { syncHeadline } from "../lib/syncStatus";
 import { timestampToDay } from "../lib/transactions";
@@ -101,7 +102,7 @@ export default function Sync(): JSX.Element | null {
                 <header className="flex items-center justify-between">
                     <h1 className="text-xl font-semibold text-slate-900">Sincronización</h1>
                     <Link
-                        to="/dashboard"
+                        to={backTo("/dashboard")}
                         state={BACK}
                         className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                     >

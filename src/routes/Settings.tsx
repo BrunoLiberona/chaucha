@@ -14,6 +14,7 @@ import {
     type NewPasswordValues,
     type ProfileValues,
 } from "../lib/schemas";
+import { backTo } from "../lib/listSearch";
 import { BACK } from "../lib/scroll";
 import { useSession, type Unsent } from "../stores/session";
 import type { User } from "../types";
@@ -34,7 +35,10 @@ export default function Settings(): JSX.Element | null {
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <header className="flex items-center justify-between">
                     <h1 className="text-xl font-semibold text-slate-900">Ajustes</h1>
-                    <Button variant="ghost" onClick={() => navigate("/dashboard", { state: BACK })}>
+                    <Button
+                        variant="ghost"
+                        onClick={() => navigate(backTo("/dashboard"), { state: BACK })}
+                    >
                         Volver
                     </Button>
                 </header>

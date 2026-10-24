@@ -3,6 +3,7 @@ import { useEffect, useId, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { MonthPicker } from "../components/monthPicker";
 import { monthFigures, type CategoryFigures } from "../lib/budget";
+import { useRememberSearch } from "../lib/listSearch";
 import { formatMoney } from "../lib/money";
 import { addDays, addMonths } from "../lib/recurrence";
 import { savingsOfMonth } from "../lib/savings";
@@ -62,6 +63,7 @@ export default function Dashboard(): JSX.Element | null {
     const savingOccurrences = useSavings((s) => s.occurrences);
     const loadSavings = useSavings((s) => s.load);
     const [searchParams, setSearchParams] = useSearchParams();
+    useRememberSearch("/dashboard", searchParams);
 
     useEffect(() => {
         void loadAccounts();

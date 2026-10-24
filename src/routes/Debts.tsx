@@ -17,7 +17,7 @@ import {
     writeDebtFilters,
     type DebtFilters,
 } from "../lib/debts";
-import { useRememberSearch } from "../lib/listSearch";
+import { backTo, useRememberSearch } from "../lib/listSearch";
 import { formatMoney } from "../lib/money";
 import { BACK } from "../lib/scroll";
 import { formatYearMonth, typeLabel } from "../lib/transactionTypes";
@@ -111,7 +111,7 @@ export default function Debts(): JSX.Element | null {
                             Nueva deuda
                         </Link>
                         <Link
-                            to="/dashboard"
+                            to={backTo("/dashboard")}
                             state={BACK}
                             className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
                         >
