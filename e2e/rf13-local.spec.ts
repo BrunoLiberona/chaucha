@@ -170,7 +170,8 @@ test("registers a purchase already being billed, keeping the credit the card was
     await page.getByLabel(/Cuotas ya cobradas/).fill("3");
     await expect(page.getByLabel("Cuota 4 se cobra en")).toHaveValue("2026-10");
     await page.getByLabel(/Valor de la cuota/).fill("100.000");
-    await expect(page.getByLabel(/ya la descontaba/)).toBeChecked();
+    await expect(page.getByLabel(/ya la descontaba/)).not.toBeChecked();
+    await page.getByLabel(/ya la descontaba/).check();
     await page.getByRole("button", { name: "Registrar compra" }).click();
     await expect(page).toHaveURL(/\/cuotas$/);
 

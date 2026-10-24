@@ -417,6 +417,45 @@ describe("what is still to come", () => {
         );
     });
 
+    it("links the cuotas of purchases in installments apart from the occurrences (RF13)", () => {
+        useInstallments.setState({
+            purchases: [
+                {
+                    ...stamps,
+                    id: "lentes",
+                    userId: "user-1",
+                    accountId: "visa",
+                    typeId: "salud",
+                    name: "Lentes",
+                    currency: "CLP",
+                    amount: 90000,
+                    installments: 3,
+                    priorInstallments: 0,
+                    firstMonth: "2026-10",
+                    purchaseDate: "2026-09-25",
+                    cuotaAmount: null,
+                },
+            ],
+            cuotas: [
+                {
+                    ...anOccurrence(aRecurrence("lentes", "salud", 30000), "2026-10-22"),
+                    id: "lentes-2026-10",
+                    recurringTransactionId: null,
+                    installmentPurchaseId: "lentes",
+                    scheduledDate: "2026-10-01",
+                },
+            ],
+        });
+        renderAt();
+
+        expect(figure("Comprometido")).toBe("$110.000");
+        expect(screen.getByRole("link", { name: "$80.000 comprometido" })).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "$30.000 en cuotas" })).toHaveAttribute(
+            "href",
+            "/cuotas?mes=2026-10&categoria=salud",
+        );
+    });
+
     it("marks a category over budget once what it committed passes it", () => {
         useTransactionTypes.setState({ rules: [aRule("super", 200000), aRule("salud", 100000)] });
         renderAt();

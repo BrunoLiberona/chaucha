@@ -254,6 +254,47 @@ describe("the list", () => {
     });
 });
 
+describe("what a category has committed in a month", () => {
+    it("lists only the purchases with a cuota still to confirm then, in it or its subcategories", () => {
+        const otherType: TransactionType = { ...tecnologia, id: "hogar", name: "Hogar" };
+        const bici: InstallmentPurchase = {
+            ...tele,
+            id: "bici",
+            name: "Bicicleta",
+            typeId: "hogar",
+        };
+        useTransactionTypes.setState({ types: [tecnologia, otherType] });
+        useInstallments.setState({
+            purchases: [tele, bici],
+            cuotas: [
+                aCuota("2026-10"),
+                aCuota("2026-11"),
+                aCuota("2026-12"),
+                { ...aCuota("2026-11"), id: "bici-2026-11", installmentPurchaseId: "bici" },
+            ],
+        });
+        renderAt("/cuotas?mes=2026-11&categoria=tecnologia");
+
+        expect(
+            screen.getByText(/Las cuotas por cobrar de noviembre de 2026 en Tecnología/),
+        ).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: /Televisor/ })).toHaveTextContent(
+            "En noviembre de 2026, cuota 2: $100.000 (estimado)",
+        );
+        expect(screen.queryByRole("link", { name: /Bicicleta/ })).toBeNull();
+        expect(screen.getByRole("link", { name: "Ver todas las compras" })).toHaveAttribute(
+            "href",
+            "/cuotas",
+        );
+    });
+
+    it("says so when nothing is due that month", () => {
+        renderAt("/cuotas?mes=2027-03&categoria=tecnologia");
+
+        expect(screen.getByText("No hay cuotas por cobrar ese mes.")).toBeInTheDocument();
+    });
+});
+
 describe("a new purchase in installments", () => {
     it("is registered on the card, its first cuota in the statement after the purchase's", async () => {
         const events = userEvent.setup();
@@ -312,7 +353,7 @@ describe("a new purchase in installments", () => {
         );
     });
 
-    it("keeps the card's credit as registered when the purchase is older than the card", async () => {
+    it("takes the card's credit unless told the card was registered with the purchase already off", async () => {
         const events = userEvent.setup();
         renderAt("/cuotas/nueva");
 
@@ -323,7 +364,8 @@ describe("a new purchase in installments", () => {
         await events.type(screen.getByLabelText(/Monto de la compra/), "600000");
         await events.type(screen.getByLabelText("Número de cuotas"), "6");
 
-        expect(screen.getByLabelText(/ya la descontaba/)).toBeChecked();
+        expect(screen.getByLabelText(/ya la descontaba/)).not.toBeChecked();
+        await events.click(screen.getByLabelText(/ya la descontaba/));
         await events.click(screen.getByRole("button", { name: "Registrar compra" }));
 
         expect(actions.create).toHaveBeenCalledWith(

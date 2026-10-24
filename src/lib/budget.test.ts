@@ -512,6 +512,7 @@ describe("monthFigures with purchases in installments (RF13)", () => {
 
     it("commits each pending cuota to its category in its statement's month, the user's part only", () => {
         expect(category(withCuotas("2026-10").categories, "salud").committed).toBe(75000);
+        expect(category(withCuotas("2026-10").categories, "salud").committedCuotas).toBe(75000);
         expect(category(withCuotas("2026-11").categories, "salud").committed).toBe(75000);
     });
 
