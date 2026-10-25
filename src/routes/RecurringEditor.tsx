@@ -18,7 +18,6 @@ import { dayToText } from "../lib/dates";
 import { amountToText, formatAmountInput } from "../lib/money";
 import { RECURRENCE_LABELS, SCHEDULE_STATUS_LABELS } from "../lib/recurrence";
 import { recurringSchema, type RecurringFormValues, type RecurringValues } from "../lib/schemas";
-import { BACK } from "../lib/scroll";
 import { latestRate, timestampToDay } from "../lib/transactions";
 import { TYPE_KIND_LABELS, selectableTypes, typeLabel } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
@@ -37,7 +36,7 @@ import type {
     TransactionType,
     User,
 } from "../types";
-import { Segmented } from "../components/ui";
+import { BackLink, PageHeader, Segmented } from "../components/ui";
 import { buttonClass } from "../lib/styles";
 
 /**
@@ -86,18 +85,10 @@ export default function RecurringEditor(): JSX.Element | null {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-ink">
-                        {id ? "Editar recurrencia" : "Nueva recurrencia"}
-                    </h1>
-                    <Link
-                        to="/recurrentes/todas"
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader
+                    title={id ? "Editar recurrencia" : "Nueva recurrencia"}
+                    back={<BackLink to="/recurrentes/todas" />}
+                />
 
                 {!ready && <p className="text-sm text-muted">Cargando…</p>}
 

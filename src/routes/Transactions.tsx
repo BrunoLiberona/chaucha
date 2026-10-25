@@ -14,9 +14,8 @@ import {
     writeFilters,
     type MovementFilters,
 } from "../lib/movementFilters";
-import { backTo, useRememberSearch } from "../lib/listSearch";
+import { useRememberSearch } from "../lib/listSearch";
 import { amountToText, formatMoney, parseAmount, signedMoney } from "../lib/money";
-import { BACK } from "../lib/scroll";
 import { statementFigures } from "../lib/statements";
 import { hasBreakdown, timestampToDay, transactionTotal } from "../lib/transactions";
 import { TYPE_KIND_LABELS, formatYearMonth, typeLabel } from "../lib/transactionTypes";
@@ -29,6 +28,7 @@ import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, TransactionType, TypeKind, User } from "../types";
 import { buttonClass } from "../lib/styles";
+import { PageHeader } from "../components/ui";
 
 /**
  * RF4: the user's transactions, newest first and grouped by the day they fall
@@ -127,16 +127,7 @@ export default function Transactions(): JSX.Element | null {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-ink">Movimientos</h1>
-                    <Link
-                        to={backTo("/dashboard")}
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader title="Movimientos" />
 
                 <div className="flex items-center justify-between gap-2">
                     <div className="flex flex-wrap gap-2">

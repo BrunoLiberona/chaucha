@@ -10,8 +10,6 @@ import {
 } from "../lib/accounts";
 import { dayToText } from "../lib/dates";
 import { formatMoney } from "../lib/money";
-import { backTo } from "../lib/listSearch";
-import { BACK } from "../lib/scroll";
 import { statementFigures } from "../lib/statements";
 import { timestampToDay } from "../lib/transactions";
 import { useAccounts } from "../stores/accounts";
@@ -22,6 +20,7 @@ import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import type { Account } from "../types";
 import { buttonClass } from "../lib/styles";
+import { PageHeader } from "../components/ui";
 
 /**
  * RF2: the user's accounts with their balance, and the deleted ones apart,
@@ -59,16 +58,7 @@ export default function Accounts(): JSX.Element {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-ink">Cuentas</h1>
-                    <Link
-                        to={backTo("/dashboard")}
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader title="Cuentas" />
 
                 {[
                     status,

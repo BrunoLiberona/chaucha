@@ -5,11 +5,11 @@ import { Button, Card } from "../components/form";
 import { dayToText } from "../lib/dates";
 import type { DiscardedEdit, SyncedTable } from "../lib/outbox";
 import { backTo } from "../lib/listSearch";
-import { BACK } from "../lib/scroll";
 import { syncHeadline } from "../lib/syncStatus";
 import { timestampToDay } from "../lib/transactions";
 import { useSession } from "../stores/session";
 import { useSync } from "../stores/sync";
+import { BackLink, PageHeader } from "../components/ui";
 
 /**
  * RF12: how the device is doing with the cloud, and what the user has to
@@ -107,16 +107,7 @@ export default function Sync(): JSX.Element | null {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-ink">Sincronización</h1>
-                    <Link
-                        to={backTo("/dashboard")}
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader title="Sincronización" back={<BackLink to={backTo("/dashboard")} />} />
 
                 {!isSignedIn && !user.uid ? (
                     <Card title="Estado">

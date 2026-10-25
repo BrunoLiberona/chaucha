@@ -8,6 +8,7 @@ import { previewInvite, type InvitePreview } from "../services/connections";
 import { useContacts } from "../stores/contacts";
 import { useSession } from "../stores/session";
 import type { DebtPermission, User } from "../types";
+import { BackLink, PageHeader } from "../components/ui";
 
 /**
  * RF8, RF12b: answering an invitation (`/conectar#<token>`, decision 110).
@@ -55,18 +56,17 @@ function Page({ children }: { children: ReactNode }): JSX.Element {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-ink">Invitación</h1>
-                    <Link
-                        to="/personas"
-                        onClick={() => {
-                            rememberPendingInvite(null);
-                        }}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader
+                    title="Invitación"
+                    back={
+                        <BackLink
+                            to="/personas"
+                            onClick={() => {
+                                rememberPendingInvite(null);
+                            }}
+                        />
+                    }
+                />
                 {children}
             </div>
         </div>

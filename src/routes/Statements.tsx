@@ -3,13 +3,13 @@ import { useEffect } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { dayToText } from "../lib/dates";
 import { formatMoney } from "../lib/money";
-import { BACK } from "../lib/scroll";
 import { STATEMENT_STATE_LABELS, statementFigures } from "../lib/statements";
 import { timestampToDay } from "../lib/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
+import { BackLink, PageHeader } from "../components/ui";
 
 /**
  * RF2: the statements of one card, newest first, with what each billed, what
@@ -50,19 +50,11 @@ export default function Statements(): JSX.Element | null {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                        <h1 className="text-xl font-semibold text-ink">Facturaciones</h1>
-                        <p className="truncate text-sm text-ink-soft">{card.name}</p>
-                    </div>
-                    <Link
-                        to="/cuentas"
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader
+                    title="Facturaciones"
+                    subtitle={card.name}
+                    back={<BackLink to="/cuentas" />}
+                />
 
                 <section className="rounded-2xl bg-surface shadow-sm">
                     {card.statementClosingDay === null && (

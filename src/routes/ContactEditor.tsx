@@ -6,7 +6,6 @@ import { dayToText } from "../lib/dates";
 import { DEBT_DIRECTION_LABELS, DEBT_PERMISSION_LABELS, remaining } from "../lib/debts";
 import { formatMoney, parseRate } from "../lib/money";
 import { overlappingRecurrence, projectedShares } from "../lib/recurrence";
-import { BACK } from "../lib/scroll";
 import { selectableTypes, typeLabel } from "../lib/transactionTypes";
 import { useContacts } from "../stores/contacts";
 import { useDebts } from "../stores/debts";
@@ -21,6 +20,7 @@ import {
     type SharedSeries,
     type User,
 } from "../types";
+import { BackLink, PageHeader } from "../components/ui";
 
 /**
  * RF8: one person of the circle (`/personas/:id`). Their name, their
@@ -68,16 +68,7 @@ export default function ContactEditor(): JSX.Element | null {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-ink">{contact?.name ?? "Persona"}</h1>
-                    <Link
-                        to="/personas"
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader title={contact?.name ?? "Persona"} back={<BackLink to="/personas" />} />
 
                 {!ready && <p className="text-sm text-muted">Cargando…</p>}
 

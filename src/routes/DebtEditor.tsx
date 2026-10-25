@@ -19,7 +19,6 @@ import { DEBT_STATUS_LABELS, contactName, isMirror, remaining, surplus } from ".
 import { backTo } from "../lib/listSearch";
 import { amountToText, formatMoney, parseRate } from "../lib/money";
 import { debtSchema, type DebtFormValues, type DebtValues } from "../lib/schemas";
-import { BACK } from "../lib/scroll";
 import { latestRate, timestampToDay } from "../lib/transactions";
 import { formatYearMonth, selectableTypes, typeLabel } from "../lib/transactionTypes";
 import type { TransactionWithItems } from "../repositories/transactions";
@@ -30,7 +29,7 @@ import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, Contact, Debt, DebtPaymentNotice, TransactionType, User } from "../types";
-import { Segmented } from "../components/ui";
+import { BackLink, PageHeader, Segmented } from "../components/ui";
 import { buttonClass } from "../lib/styles";
 
 /**
@@ -93,18 +92,10 @@ export default function DebtEditor(): JSX.Element | null {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-ink">
-                        {id ? (debt?.name ?? "Deuda") : "Nueva deuda"}
-                    </h1>
-                    <Link
-                        to={backTo("/deudas")}
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader
+                    title={id ? (debt?.name ?? "Deuda") : "Nueva deuda"}
+                    back={<BackLink to={backTo("/deudas")} />}
+                />
 
                 {!ready && <p className="text-sm text-muted">Cargando…</p>}
 

@@ -1,9 +1,66 @@
 import type { JSX } from "react";
 import type { InputHTMLAttributes, ReactNode } from "react";
 import { Link } from "react-router-dom";
-import type { To } from "react-router-dom";
+import type { LinkProps, To } from "react-router-dom";
 import { formatMoney, signedMoney } from "../lib/money";
+import { BACK } from "../lib/scroll";
 import type { Currency } from "../types";
+
+/**
+ * The top of a screen: its title, what it belongs to below it, and its main
+ * actions on the right. `back` goes above the title, for the screens that
+ * open from another one; the sections of the navigation have none.
+ */
+export function PageHeader({
+    title,
+    subtitle,
+    back,
+    actions,
+}: {
+    title: ReactNode;
+    subtitle?: ReactNode;
+    back?: ReactNode;
+    actions?: ReactNode;
+}): JSX.Element {
+    return (
+        <header className="space-y-2">
+            {back && <div>{back}</div>}
+            <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+                <div className="min-w-0">
+                    <h1 className="text-2xl font-semibold tracking-tight text-ink">{title}</h1>
+                    {subtitle && <p className="truncate text-sm text-muted">{subtitle}</p>}
+                </div>
+                {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+            </div>
+        </header>
+    );
+}
+
+/**
+ * The "Volver" link of a screen that opens from another. It carries `BACK`
+ * unless told otherwise, so the screen it goes to opens where it was left.
+ */
+export function BackLink({ state, ...props }: Omit<LinkProps, "children">): JSX.Element {
+    return (
+        <Link
+            {...props}
+            state={(state as unknown) ?? BACK}
+            className="-ml-1 inline-flex items-center gap-1 rounded-md px-1 py-1 text-sm font-medium text-ink-soft transition hover:text-ink focus-visible:outline-2 focus-visible:outline-primary"
+        >
+            <svg
+                aria-hidden="true"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                className="size-4"
+            >
+                <path d="M12.5 4.5 7 10l5.5 5.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            Volver
+        </Link>
+    );
+}
 
 /**
  * Two or more mutually exclusive options shown side by side, built on radio

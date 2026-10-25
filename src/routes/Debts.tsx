@@ -18,9 +18,8 @@ import {
     writeDebtFilters,
     type DebtFilters,
 } from "../lib/debts";
-import { backTo, useRememberSearch } from "../lib/listSearch";
+import { useRememberSearch } from "../lib/listSearch";
 import { formatMoney } from "../lib/money";
-import { BACK } from "../lib/scroll";
 import { formatYearMonth, typeLabel } from "../lib/transactionTypes";
 import { useContacts } from "../stores/contacts";
 import { useDebts } from "../stores/debts";
@@ -29,6 +28,7 @@ import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Contact, Debt } from "../types";
 import { buttonClass } from "../lib/styles";
+import { PageHeader } from "../components/ui";
 
 /**
  * RF9: the debts with the people of the circle, what they owe the user and
@@ -103,21 +103,14 @@ export default function Debts(): JSX.Element | null {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between gap-2">
-                    <h1 className="text-xl font-semibold text-ink">Deudas</h1>
-                    <div className="flex gap-1">
+                <PageHeader
+                    title="Deudas"
+                    actions={
                         <Link to="/deudas/nueva" className={buttonClass()}>
                             Nueva deuda
                         </Link>
-                        <Link
-                            to={backTo("/dashboard")}
-                            state={BACK}
-                            className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                        >
-                            Volver
-                        </Link>
-                    </div>
-                </header>
+                    }
+                />
 
                 {!ready ? (
                     <p className="text-sm text-muted">Cargando…</p>

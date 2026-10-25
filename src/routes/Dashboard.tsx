@@ -224,29 +224,6 @@ export default function Dashboard(): JSX.Element | null {
                             </Link>
                         )}
                     </div>
-                    <nav className="flex flex-wrap gap-1">
-                        {(
-                            [
-                                ["/movimientos", "Movimientos"],
-                                ["/recurrentes", "Recurrentes"],
-                                ["/ahorros", "Ahorros"],
-                                ["/cuotas", "Cuotas"],
-                                ["/deudas", "Deudas"],
-                                ["/personas", "Personas"],
-                                ["/cuentas", "Cuentas"],
-                                ["/categorias", "Categorías"],
-                                ["/ajustes", "Ajustes"],
-                            ] as const
-                        ).map(([to, label]) => (
-                            <Link
-                                key={to}
-                                to={to}
-                                className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                            >
-                                {label}
-                            </Link>
-                        ))}
-                    </nav>
                 </header>
 
                 <MonthPicker

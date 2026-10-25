@@ -30,7 +30,6 @@ import { dayToText, parseDay } from "../lib/dates";
 import { INSTALLMENT_RELEASE_LABELS } from "../lib/installments";
 import { amountToText, formatAmountInput, formatMoney, parseAmount } from "../lib/money";
 import { accountSchema, type AccountFormValues, type AccountValues } from "../lib/schemas";
-import { BACK } from "../lib/scroll";
 import { timestampToDay } from "../lib/transactions";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
@@ -41,6 +40,7 @@ import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import type { Account, CreditStatement, Currency } from "../types";
+import { BackLink, PageHeader } from "../components/ui";
 
 /**
  * RF2: registering an account (`/cuentas/nueva`), or editing and deleting one
@@ -105,16 +105,7 @@ export default function AccountEditor(): JSX.Element {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-ink">{title}</h1>
-                    <Link
-                        to="/cuentas"
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader title={title} back={<BackLink to="/cuentas" />} />
 
                 {!ready && <p className="text-sm text-muted">Cargando…</p>}
 

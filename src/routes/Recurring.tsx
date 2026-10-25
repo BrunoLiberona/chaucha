@@ -6,7 +6,6 @@ import { dayToText } from "../lib/dates";
 import { backTo } from "../lib/listSearch";
 import { formatMoney } from "../lib/money";
 import { RECURRENCE_LABELS, SCHEDULE_STATUS_LABELS } from "../lib/recurrence";
-import { BACK } from "../lib/scroll";
 import { timestampToDay } from "../lib/transactions";
 import { typeLabel } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
@@ -15,6 +14,7 @@ import { useSession } from "../stores/session";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, RecurringTransaction, ScheduledOccurrence, TransactionType } from "../types";
 import { buttonClass } from "../lib/styles";
+import { BackLink, PageHeader } from "../components/ui";
 
 /**
  * RF7: every recurring transaction of the user, each with its next due date
@@ -49,16 +49,7 @@ export default function Recurring(): JSX.Element | null {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-ink">Recurrencias</h1>
-                    <Link
-                        to={backTo("/recurrentes")}
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader title="Recurrencias" back={<BackLink to={backTo("/recurrentes")} />} />
 
                 <div className="flex flex-wrap gap-2">
                     <Link to="/recurrentes/nueva" className={buttonClass()}>

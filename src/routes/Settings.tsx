@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate } from "react-router-dom";
 import { ConfirmationPending, ResendConfirmation } from "../components/account";
+import { PageHeader } from "../components/ui";
 import { Alert, Button, Card, Field, Input, PasswordInput, Select } from "../components/form";
 import { COMMON_CURRENCIES, listTimezones } from "../lib/currencies";
 import {
@@ -14,8 +15,6 @@ import {
     type NewPasswordValues,
     type ProfileValues,
 } from "../lib/schemas";
-import { backTo } from "../lib/listSearch";
-import { BACK } from "../lib/scroll";
 import { useSession, type Unsent } from "../stores/session";
 import type { User } from "../types";
 
@@ -23,7 +22,6 @@ import type { User } from "../types";
  * Settings: preferences, account creation from local mode, and sign-out.
  */
 export default function Settings(): JSX.Element | null {
-    const navigate = useNavigate();
     const user = useSession((s) => s.user);
     const isSignedIn = useSession((s) => s.isSignedIn);
     const cloudAvailable = useSession((s) => s.cloudAvailable);
@@ -33,15 +31,7 @@ export default function Settings(): JSX.Element | null {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-ink">Ajustes</h1>
-                    <Button
-                        variant="ghost"
-                        onClick={() => navigate(backTo("/dashboard"), { state: BACK })}
-                    >
-                        Volver
-                    </Button>
-                </header>
+                <PageHeader title="Ajustes" />
 
                 <PreferencesCard user={user} />
 

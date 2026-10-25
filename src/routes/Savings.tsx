@@ -10,8 +10,6 @@ import {
     savingsByMonth,
     type MonthSavings,
 } from "../lib/savings";
-import { backTo } from "../lib/listSearch";
-import { BACK } from "../lib/scroll";
 import { timestampToDay } from "../lib/transactions";
 import { currentYearMonth } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
@@ -24,6 +22,7 @@ import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, SavingSchedule, ScheduledOccurrence, YearMonth } from "../types";
 import { buttonClass } from "../lib/styles";
+import { PageHeader } from "../components/ui";
 
 /**
  * RF10: the user's savings, what this month sets aside, and each saving with
@@ -134,21 +133,14 @@ export default function Savings(): JSX.Element | null {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-ink">Ahorros</h1>
-                    <div className="flex gap-1">
+                <PageHeader
+                    title="Ahorros"
+                    actions={
                         <Link to="/ahorros/nuevo" className={buttonClass()}>
                             Nuevo ahorro
                         </Link>
-                        <Link
-                            to={backTo("/dashboard")}
-                            state={BACK}
-                            className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                        >
-                            Volver
-                        </Link>
-                    </div>
-                </header>
+                    }
+                />
 
                 {!ready ? (
                     <p className="text-sm text-muted">Cargando…</p>

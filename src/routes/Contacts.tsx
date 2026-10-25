@@ -4,13 +4,12 @@ import { Link } from "react-router-dom";
 import { Alert, Button, Card, Field, Input } from "../components/form";
 import { formatMoney } from "../lib/money";
 import { projectedShares } from "../lib/recurrence";
-import { backTo } from "../lib/listSearch";
-import { BACK } from "../lib/scroll";
 import type { ContactPurgePreview } from "../repositories/contacts";
 import { useContacts } from "../stores/contacts";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import type { Contact } from "../types";
+import { PageHeader } from "../components/ui";
 
 /**
  * RF8: the people of the user's circle, each with what the shared recurrences
@@ -42,16 +41,7 @@ export default function Contacts(): JSX.Element | null {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-ink">Personas</h1>
-                    <Link
-                        to={backTo("/dashboard")}
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader title="Personas" />
 
                 {status !== "ready" || recurringStatus !== "ready" ? (
                     <p className="text-sm text-muted">Cargando…</p>

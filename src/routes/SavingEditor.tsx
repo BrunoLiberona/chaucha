@@ -34,7 +34,6 @@ import {
     type SavingFormValues,
     type SavingValues,
 } from "../lib/schemas";
-import { BACK } from "../lib/scroll";
 import { latestRate, timestampToDay } from "../lib/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useDebts } from "../stores/debts";
@@ -54,7 +53,7 @@ import type {
     User,
     YearMonth,
 } from "../types";
-import { Segmented } from "../components/ui";
+import { BackLink, PageHeader, Segmented } from "../components/ui";
 import { buttonClass } from "../lib/styles";
 
 /**
@@ -159,18 +158,10 @@ export default function SavingEditor(): JSX.Element | null {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-ink">
-                        {id ? (saving?.name ?? "Ahorro") : "Nuevo ahorro"}
-                    </h1>
-                    <Link
-                        to="/ahorros"
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader
+                    title={id ? (saving?.name ?? "Ahorro") : "Nuevo ahorro"}
+                    back={<BackLink to="/ahorros" />}
+                />
 
                 {!ready && <p className="text-sm text-muted">Cargando…</p>}
 

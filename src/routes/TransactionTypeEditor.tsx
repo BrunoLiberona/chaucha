@@ -6,7 +6,6 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { Alert, Button, Card, Field, Input, Select } from "../components/form";
 import { TypeIcon } from "../components/transactionType";
 import { TypeBudget } from "../components/typeBudget";
-import { BACK } from "../lib/scroll";
 import { TYPE_COLORS, TYPE_ICONS, TYPE_KIND_LABELS } from "../lib/transactionTypes";
 import {
     transactionTypeSchema,
@@ -15,6 +14,7 @@ import {
 } from "../lib/schemas";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { TransactionType } from "../types";
+import { BackLink, PageHeader } from "../components/ui";
 
 /**
  * RF3: registering a type (`/categorias/nueva`), or editing one with its budget
@@ -38,16 +38,7 @@ export default function TransactionTypeEditor(): JSX.Element {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-ink">{title}</h1>
-                    <Link
-                        to="/categorias"
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader title={title} back={<BackLink to="/categorias" />} />
 
                 {status !== "ready" && <p className="text-sm text-muted">Cargando…</p>}
 

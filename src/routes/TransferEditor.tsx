@@ -21,7 +21,6 @@ import { SAVING_MODE_LABELS, occurrenceAmount, savingsOfMonth } from "../lib/sav
 import { cuotaNumber, cuotasOf, isEstimated, purchasesMissingValues } from "../lib/installments";
 import { statementFigures } from "../lib/statements";
 import { transferSchema, type TransferFormValues, type TransferValues } from "../lib/schemas";
-import { BACK } from "../lib/scroll";
 import { dayToTimestamp, latestRate, timestampToDay } from "../lib/transactions";
 import { selectableTypes, typeLabel } from "../lib/transactionTypes";
 import { transferLegs } from "../lib/transfers";
@@ -44,6 +43,7 @@ import type {
     TransactionType,
     User,
 } from "../types";
+import { BackLink, PageHeader } from "../components/ui";
 
 /** The two legs of a stored transfer, as the form reads them. */
 interface Legs {
@@ -231,30 +231,28 @@ export default function TransferEditor(): JSX.Element | null {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-ink">
-                        {id
+                <PageHeader
+                    title={
+                        id
                             ? "Editar traspaso"
                             : occurrenceId
                               ? "Ahorrar"
                               : statementId
                                 ? "Pagar facturación"
-                                : "Nuevo traspaso"}
-                    </h1>
-                    <Link
-                        to={
-                            saving
-                                ? `/ahorros/${saving.id}`
-                                : statementId
-                                  ? `/facturaciones/${statementId}`
-                                  : backTo("/movimientos")
-                        }
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                                : "Nuevo traspaso"
+                    }
+                    back={
+                        <BackLink
+                            to={
+                                saving
+                                    ? `/ahorros/${saving.id}`
+                                    : statementId
+                                      ? `/facturaciones/${statementId}`
+                                      : backTo("/movimientos")
+                            }
+                        />
+                    }
+                />
 
                 {!ready && <p className="text-sm text-muted">Cargando…</p>}
 

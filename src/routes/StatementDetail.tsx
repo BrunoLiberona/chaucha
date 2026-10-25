@@ -5,7 +5,6 @@ import { Alert, Button, Card, DateInput, Field, Select } from "../components/for
 import { dayToText, parseDay } from "../lib/dates";
 import { cuotaNumber, isEstimated } from "../lib/installments";
 import { formatMoney } from "../lib/money";
-import { BACK } from "../lib/scroll";
 import { STATEMENT_STATE_LABELS, pendingCuotas, statementFigures } from "../lib/statements";
 import { timestampToDay, transactionTotal } from "../lib/transactions";
 import { useAccounts } from "../stores/accounts";
@@ -16,6 +15,7 @@ import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import type { CreditStatement } from "../types";
 import { buttonClass } from "../lib/styles";
+import { BackLink, PageHeader } from "../components/ui";
 
 /**
  * RF2 and RF6: one statement of a card. What it billed and what was paid of
@@ -103,19 +103,11 @@ export default function StatementDetail(): JSX.Element | null {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                        <h1 className="text-xl font-semibold text-ink">Facturación</h1>
-                        <p className="truncate text-sm text-ink-soft">{card.name}</p>
-                    </div>
-                    <Link
-                        to={`/cuentas/${card.id}/facturaciones`}
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader
+                    title="Facturación"
+                    subtitle={card.name}
+                    back={<BackLink to={`/cuentas/${card.id}/facturaciones`} />}
+                />
 
                 <Card
                     title={`${dayToText(statement.startDate)} al ${dayToText(statement.endDate)}`}

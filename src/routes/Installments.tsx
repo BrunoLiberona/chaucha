@@ -4,8 +4,6 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Alert } from "../components/form";
 import { cuotaNumber, cuotasOf, isEstimated, purchaseFigures } from "../lib/installments";
 import { formatMoney } from "../lib/money";
-import { backTo } from "../lib/listSearch";
-import { BACK } from "../lib/scroll";
 import { formatYearMonth } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
 import { useHoldings, useInstallments } from "../stores/installments";
@@ -16,6 +14,7 @@ import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { ScheduledOccurrence } from "../types";
 import { buttonClass } from "../lib/styles";
+import { PageHeader } from "../components/ui";
 
 /**
  * RF13: the user's purchases in installments, each with what it has paid,
@@ -98,21 +97,14 @@ export default function Installments(): JSX.Element | null {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-ink">Compras en cuotas</h1>
-                    <div className="flex gap-1">
+                <PageHeader
+                    title="Compras en cuotas"
+                    actions={
                         <Link to="/cuotas/nueva" className={buttonClass()}>
                             Nueva compra
                         </Link>
-                        <Link
-                            to={backTo("/dashboard")}
-                            state={BACK}
-                            className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                        >
-                            Volver
-                        </Link>
-                    </div>
-                </header>
+                    }
+                />
 
                 {ready && month !== null && (
                     <Alert tone="info">

@@ -33,7 +33,6 @@ import {
     type InstallmentFormValues,
     type InstallmentValues,
 } from "../lib/schemas";
-import { BACK } from "../lib/scroll";
 import { closingDate } from "../lib/statements";
 import { timestampToDay } from "../lib/transactions";
 import { selectableTypes, typeLabel } from "../lib/transactionTypes";
@@ -56,6 +55,7 @@ import type {
     User,
     YearMonth,
 } from "../types";
+import { BackLink, PageHeader } from "../components/ui";
 
 /**
  * RF13: registering a purchase in installments (`/cuotas/nueva`), or seeing,
@@ -130,18 +130,10 @@ export default function InstallmentEditor(): JSX.Element | null {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-ink">
-                        {id ? "Compra en cuotas" : "Nueva compra en cuotas"}
-                    </h1>
-                    <Link
-                        to="/cuotas"
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader
+                    title={id ? "Compra en cuotas" : "Nueva compra en cuotas"}
+                    back={<BackLink to="/cuotas" />}
+                />
 
                 {!ready && <p className="text-sm text-muted">Cargando…</p>}
 

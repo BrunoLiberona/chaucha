@@ -3,11 +3,11 @@ import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { Button, Card } from "../components/form";
 import { dayToText } from "../lib/dates";
-import { BACK } from "../lib/scroll";
 import { timestampToDay } from "../lib/transactions";
 import { useNotifications } from "../stores/notifications";
 import { useSession } from "../stores/session";
 import type { Notification } from "../types";
+import { BackLink, PageHeader } from "../components/ui";
 
 /**
  * RF12b: what happened on the other side of the user's connections
@@ -42,16 +42,7 @@ export default function Notifications(): JSX.Element | null {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-ink">Avisos</h1>
-                    <Link
-                        to="/dashboard"
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader title="Avisos" back={<BackLink to="/dashboard" />} />
 
                 {status !== "ready" && <p className="text-sm text-muted">Cargando…</p>}
 

@@ -38,7 +38,6 @@ import {
     type TransactionFormValues,
     type TransactionValues,
 } from "../lib/schemas";
-import { BACK } from "../lib/scroll";
 import { dayToTimestamp, hasBreakdown, latestRate, timestampToDay } from "../lib/transactions";
 import { TYPE_KIND_LABELS, selectableTypes, typeLabel } from "../lib/transactionTypes";
 import type { TransactionWithItems } from "../repositories/transactions";
@@ -63,7 +62,7 @@ import type {
     TypeKind,
     User,
 } from "../types";
-import { Segmented } from "../components/ui";
+import { BackLink, PageHeader, Segmented } from "../components/ui";
 
 /**
  * An occurrence about to be paid, with its recurrence and splits (RF7), or a
@@ -232,9 +231,9 @@ export default function TransactionEditor(): JSX.Element | null {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-ink">
-                        {id
+                <PageHeader
+                    title={
+                        id
                             ? "Editar transacción"
                             : occurrenceId
                               ? purchase
@@ -244,22 +243,20 @@ export default function TransactionEditor(): JSX.Element | null {
                                 ? debt?.direction === "RECEIVABLE"
                                     ? "Cobrar deuda"
                                     : "Pagar deuda"
-                                : "Nueva transacción"}
-                    </h1>
-                    <Link
-                        to={
-                            debtId
-                                ? `/deudas/${debtId}`
-                                : purchase && occurrenceId
-                                  ? `/cuotas/${purchase.id}`
-                                  : backTo(occurrenceId ? "/recurrentes" : "/movimientos")
-                        }
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                                : "Nueva transacción"
+                    }
+                    back={
+                        <BackLink
+                            to={
+                                debtId
+                                    ? `/deudas/${debtId}`
+                                    : purchase && occurrenceId
+                                      ? `/cuotas/${purchase.id}`
+                                      : backTo(occurrenceId ? "/recurrentes" : "/movimientos")
+                            }
+                        />
+                    }
+                />
 
                 {!ready && <p className="text-sm text-muted">Cargando…</p>}
 

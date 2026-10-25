@@ -5,7 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useSearchParams } from "react-router-dom";
 import { Alert, AmountInput, Button, DateInput, Field, Input, Select } from "../components/form";
 import { dayToText, parseDay } from "../lib/dates";
-import { backTo, useRememberSearch } from "../lib/listSearch";
+import { useRememberSearch } from "../lib/listSearch";
 import { NO_ACCOUNT } from "../lib/movementFilters";
 import { amountToText, formatMoney } from "../lib/money";
 import {
@@ -17,7 +17,6 @@ import {
 } from "../lib/occurrenceFilters";
 import { OCCURRENCE_STATUS_LABELS, occurrenceShares } from "../lib/recurrence";
 import { occurrenceSchema, type OccurrenceFormValues, type OccurrenceValues } from "../lib/schemas";
-import { BACK } from "../lib/scroll";
 import { timestampToDay } from "../lib/transactions";
 import { TYPE_KIND_LABELS, typeLabel } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
@@ -35,6 +34,7 @@ import type {
     User,
 } from "../types";
 import { buttonClass } from "../lib/styles";
+import { PageHeader } from "../components/ui";
 
 /**
  * RF7: the occurrences of the user's recurrences, pending by default, the
@@ -148,16 +148,7 @@ export default function Occurrences(): JSX.Element | null {
     return (
         <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-ink">Recurrentes</h1>
-                    <Link
-                        to={backTo("/dashboard")}
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader title="Recurrentes" />
 
                 <div className="flex flex-wrap gap-2">
                     <Link to="/recurrentes/nueva" className={buttonClass()}>
