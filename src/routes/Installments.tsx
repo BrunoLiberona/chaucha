@@ -15,6 +15,7 @@ import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { ScheduledOccurrence } from "../types";
+import { buttonClass } from "../lib/styles";
 
 /**
  * RF13: the user's purchases in installments, each with what it has paid,
@@ -100,10 +101,7 @@ export default function Installments(): JSX.Element | null {
                 <header className="flex items-center justify-between">
                     <h1 className="text-xl font-semibold text-ink">Compras en cuotas</h1>
                     <div className="flex gap-1">
-                        <Link
-                            to="/cuotas/nueva"
-                            className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-on-primary transition hover:bg-primary-hover"
-                        >
+                        <Link to="/cuotas/nueva" className={buttonClass()}>
                             Nueva compra
                         </Link>
                         <Link

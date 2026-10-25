@@ -34,6 +34,7 @@ import type {
     TransactionType,
     User,
 } from "../types";
+import { buttonClass } from "../lib/styles";
 
 /**
  * RF7: the occurrences of the user's recurrences, pending by default, the
@@ -159,16 +160,10 @@ export default function Occurrences(): JSX.Element | null {
                 </header>
 
                 <div className="flex flex-wrap gap-2">
-                    <Link
-                        to="/recurrentes/nueva"
-                        className="inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary transition hover:bg-primary-hover"
-                    >
+                    <Link to="/recurrentes/nueva" className={buttonClass()}>
                         Nueva recurrencia
                     </Link>
-                    <Link
-                        to="/recurrentes/todas"
-                        className="inline-flex items-center justify-center rounded-lg border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-ink-soft transition hover:bg-subtle"
-                    >
+                    <Link to="/recurrentes/todas" className={buttonClass("secondary")}>
                         Ver recurrencias
                     </Link>
                 </div>
@@ -516,7 +511,7 @@ function OccurrenceRow({
                 <div className="flex flex-wrap gap-1">
                     <Link
                         to={`/movimientos/nueva?instancia=${occurrence.id}`}
-                        className="inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary transition hover:bg-primary-hover"
+                        className={buttonClass()}
                     >
                         {income ? "Registrar" : "Pagar"}
                     </Link>
@@ -550,10 +545,7 @@ function OccurrenceRow({
                 </Button>
             )}
             {occurrence.status === "PAID" && paymentId && (
-                <Link
-                    to={`/movimientos/${paymentId}`}
-                    className="inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-medium text-ink-soft transition hover:bg-sunken hover:text-ink"
-                >
+                <Link to={`/movimientos/${paymentId}`} className={buttonClass("ghost")}>
                     Ver transacción
                 </Link>
             )}

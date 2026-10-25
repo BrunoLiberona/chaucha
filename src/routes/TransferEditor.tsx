@@ -908,7 +908,9 @@ function DeleteTransfer({ legs }: { legs: Legs }): JSX.Element {
                         ¿Eliminar <strong>{legs.from.name}</strong>? No se puede deshacer.
                     </p>
                     <div className="flex gap-2">
-                        <Button onClick={() => void confirm()}>Eliminar</Button>
+                        <Button variant="danger" onClick={() => void confirm()}>
+                            Eliminar
+                        </Button>
                         <Button
                             variant="secondary"
                             onClick={() => {
@@ -921,7 +923,7 @@ function DeleteTransfer({ legs }: { legs: Legs }): JSX.Element {
                 </div>
             ) : (
                 <Button
-                    variant="secondary"
+                    variant="danger"
                     onClick={() => {
                         setConfirming(true);
                     }}

@@ -582,7 +582,7 @@ function ContactConnection({
                 )}
                 {contact.status === "ACCEPTED" && !confirming && (
                     <Button
-                        variant="secondary"
+                        variant="danger"
                         onClick={() => {
                             setConfirming(true);
                         }}
@@ -720,7 +720,9 @@ function DeleteContact({
                             } contigo, y su parte sigue vigente hasta que la quites.`}
                     </p>
                     <div className="flex gap-2">
-                        <Button onClick={() => void confirm()}>Eliminar</Button>
+                        <Button variant="danger" onClick={() => void confirm()}>
+                            Eliminar
+                        </Button>
                         <Button
                             variant="secondary"
                             onClick={() => {
@@ -733,7 +735,7 @@ function DeleteContact({
                 </div>
             ) : (
                 <Button
-                    variant="secondary"
+                    variant="danger"
                     onClick={() => {
                         setConfirming(true);
                     }}

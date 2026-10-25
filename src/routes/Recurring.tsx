@@ -14,6 +14,7 @@ import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, RecurringTransaction, ScheduledOccurrence, TransactionType } from "../types";
+import { buttonClass } from "../lib/styles";
 
 /**
  * RF7: every recurring transaction of the user, each with its next due date
@@ -60,10 +61,7 @@ export default function Recurring(): JSX.Element | null {
                 </header>
 
                 <div className="flex flex-wrap gap-2">
-                    <Link
-                        to="/recurrentes/nueva"
-                        className="inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary transition hover:bg-primary-hover"
-                    >
+                    <Link to="/recurrentes/nueva" className={buttonClass()}>
                         Nueva recurrencia
                     </Link>
                 </div>

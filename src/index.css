@@ -12,6 +12,7 @@
     --color-subtle: #f6f8f6;
     --color-sunken: #e9ede9;
     --color-pressed: #dde3de;
+    --color-raised: #ffffff;
     --color-line: #e1e6e2;
     --color-line-strong: #c6cfc9;
 
@@ -61,6 +62,7 @@
         --color-subtle: #1c2422;
         --color-sunken: #212a27;
         --color-pressed: #2a3431;
+        --color-raised: #34403c;
         --color-line: #26302d;
         --color-line-strong: #3a4642;
 

@@ -54,6 +54,8 @@ import type {
     User,
     YearMonth,
 } from "../types";
+import { Segmented } from "../components/ui";
+import { buttonClass } from "../lib/styles";
 
 /**
  * RF10: registering a saving (`/ahorros/nuevo`), or seeing, editing, pausing
@@ -376,7 +378,7 @@ function OccurrenceRow({
                         <>
                             <Link
                                 to={`/movimientos/traspasos/nuevo?ahorro=${occurrence.id}`}
-                                className="rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-on-primary transition hover:bg-primary-hover"
+                                className={buttonClass("primary", "sm")}
                             >
                                 Ahorrar
                             </Link>
@@ -684,32 +686,15 @@ function SavingForm({
 
                 <fieldset>
                     <legend className="mb-1.5 text-sm font-medium text-ink-soft">Termina</legend>
-                    <div className="grid grid-cols-3 gap-2">
-                        {(
-                            [
-                                ["NEVER", "Nunca"],
-                                ["DATE", "En una fecha"],
-                                ["COUNT", "Tras N veces"],
-                            ] as const
-                        ).map(([value, label]) => (
-                            <label
-                                key={value}
-                                className={`cursor-pointer rounded-lg border px-3 py-2 text-center text-sm transition ${
-                                    ending === value
-                                        ? "border-primary bg-primary text-on-primary"
-                                        : "border-line-strong bg-surface text-ink-soft hover:bg-subtle"
-                                }`}
-                            >
-                                <input
-                                    {...register("ending")}
-                                    type="radio"
-                                    value={value}
-                                    className="sr-only"
-                                />
-                                {label}
-                            </label>
-                        ))}
-                    </div>
+                    <Segmented
+                        options={[
+                            ["NEVER", "Nunca"],
+                            ["DATE", "En una fecha"],
+                            ["COUNT", "Tras N veces"],
+                        ]}
+                        selected={ending}
+                        input={register("ending")}
+                    />
                 </fieldset>
 
                 {ending === "DATE" && (
@@ -858,7 +843,9 @@ function DeleteSaving({ saving }: { saving: SavingSchedule }): JSX.Element {
                         ¿Eliminar <strong>{saving.name}</strong>? No se puede deshacer.
                     </p>
                     <div className="flex gap-2">
-                        <Button onClick={() => void confirm()}>Eliminar</Button>
+                        <Button variant="danger" onClick={() => void confirm()}>
+                            Eliminar
+                        </Button>
                         <Button
                             variant="secondary"
                             onClick={() => {
@@ -871,7 +858,7 @@ function DeleteSaving({ saving }: { saving: SavingSchedule }): JSX.Element {
                 </div>
             ) : (
                 <Button
-                    variant="secondary"
+                    variant="danger"
                     onClick={() => {
                         setConfirming(true);
                     }}

@@ -618,7 +618,9 @@ function DeleteAccount({ account }: { account: Account }): JSX.Element {
                         de cuentas.
                     </p>
                     <div className="flex gap-2">
-                        <Button onClick={() => void confirm()}>Eliminar</Button>
+                        <Button variant="danger" onClick={() => void confirm()}>
+                            Eliminar
+                        </Button>
                         <Button
                             variant="secondary"
                             onClick={() => {
@@ -631,7 +633,7 @@ function DeleteAccount({ account }: { account: Account }): JSX.Element {
                 </div>
             ) : (
                 <Button
-                    variant="secondary"
+                    variant="danger"
                     onClick={() => {
                         setConfirming(true);
                     }}

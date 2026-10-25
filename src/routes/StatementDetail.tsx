@@ -15,6 +15,7 @@ import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import type { CreditStatement } from "../types";
+import { buttonClass } from "../lib/styles";
 
 /**
  * RF2 and RF6: one statement of a card. What it billed and what was paid of
@@ -152,7 +153,7 @@ export default function StatementDetail(): JSX.Element | null {
                     {remaining > 0 && (
                         <Link
                             to={`/movimientos/traspasos/nuevo?facturacion=${statement.id}`}
-                            className="mt-4 inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary transition hover:bg-primary-hover"
+                            className={`mt-4 ${buttonClass()}`}
                         >
                             Pagar
                         </Link>

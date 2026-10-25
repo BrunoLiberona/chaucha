@@ -63,6 +63,7 @@ import type {
     TypeKind,
     User,
 } from "../types";
+import { Segmented } from "../components/ui";
 
 /**
  * An occurrence about to be paid, with its recurrence and splits (RF7), or a
@@ -699,31 +700,14 @@ function TransactionForm({
 
                 <fieldset>
                     <legend className="mb-1.5 text-sm font-medium text-ink-soft">Movimiento</legend>
-                    <div className="grid grid-cols-2 gap-2">
-                        {(
-                            [
-                                ["OUT", "Sale de la cuenta"],
-                                ["IN", "Entra a la cuenta"],
-                            ] as const
-                        ).map(([value, label]) => (
-                            <label
-                                key={value}
-                                className={`cursor-pointer rounded-lg border px-3 py-2 text-center text-sm transition ${
-                                    direction === value
-                                        ? "border-primary bg-primary text-on-primary"
-                                        : "border-line-strong bg-surface text-ink-soft hover:bg-subtle"
-                                }`}
-                            >
-                                <input
-                                    {...register("direction")}
-                                    type="radio"
-                                    value={value}
-                                    className="sr-only"
-                                />
-                                {label}
-                            </label>
-                        ))}
-                    </div>
+                    <Segmented
+                        options={[
+                            ["OUT", "Sale de la cuenta"],
+                            ["IN", "Entra a la cuenta"],
+                        ]}
+                        selected={direction}
+                        input={register("direction")}
+                    />
                 </fieldset>
 
                 {split ? (
@@ -1352,7 +1336,9 @@ function DeleteTransaction({
                         No se puede deshacer.
                     </p>
                     <div className="flex gap-2">
-                        <Button onClick={() => void confirm()}>Eliminar</Button>
+                        <Button variant="danger" onClick={() => void confirm()}>
+                            Eliminar
+                        </Button>
                         <Button
                             variant="secondary"
                             onClick={() => {
@@ -1365,7 +1351,7 @@ function DeleteTransaction({
                 </div>
             ) : (
                 <Button
-                    variant="secondary"
+                    variant="danger"
                     onClick={() => {
                         setConfirming(true);
                     }}

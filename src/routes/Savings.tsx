@@ -23,6 +23,7 @@ import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, SavingSchedule, ScheduledOccurrence, YearMonth } from "../types";
+import { buttonClass } from "../lib/styles";
 
 /**
  * RF10: the user's savings, what this month sets aside, and each saving with
@@ -136,10 +137,7 @@ export default function Savings(): JSX.Element | null {
                 <header className="flex items-center justify-between">
                     <h1 className="text-xl font-semibold text-ink">Ahorros</h1>
                     <div className="flex gap-1">
-                        <Link
-                            to="/ahorros/nuevo"
-                            className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-on-primary transition hover:bg-primary-hover"
-                        >
+                        <Link to="/ahorros/nuevo" className={buttonClass()}>
                             Nuevo ahorro
                         </Link>
                         <Link

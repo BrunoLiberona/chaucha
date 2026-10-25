@@ -1,9 +1,16 @@
 import type { JSX } from "react";
 import { useRef, useState } from "react";
-import type { ReactNode, SelectHTMLAttributes, InputHTMLAttributes } from "react";
+import type {
+    ButtonHTMLAttributes,
+    ReactNode,
+    SelectHTMLAttributes,
+    InputHTMLAttributes,
+} from "react";
 import { dayToText, formatDayInput, parseDay } from "../lib/dates";
 import { formatAmountInput } from "../lib/money";
 import type { Currency } from "../types";
+import { buttonClass } from "../lib/styles";
+import type { ButtonVariant } from "../lib/styles";
 
 /**
  * Label, control and error or hint message, grouped as one form block.
@@ -224,42 +231,35 @@ export function Select(props: SelectHTMLAttributes<HTMLSelectElement>): JSX.Elem
 }
 
 /**
- * Button in its three variants: primary, secondary and quiet action.
+ * Button in the variants of `buttonClass`.
  */
 export function Button({
     variant = "primary",
+    size = "md",
     className = "",
     ...props
-}: InputHTMLAttributes<HTMLButtonElement> & {
-    variant?: "primary" | "secondary" | "ghost";
+}: ButtonHTMLAttributes<HTMLButtonElement> & {
+    variant?: ButtonVariant;
+    size?: "md" | "sm";
     type?: "button" | "submit";
 }): JSX.Element {
-    const styles = {
-        primary: "bg-primary text-on-primary hover:bg-primary-hover",
-        secondary: "border border-line-strong bg-surface text-ink hover:bg-subtle",
-        ghost: "text-ink-soft hover:text-ink hover:bg-sunken",
-    }[variant];
-
-    return (
-        <button
-            {...props}
-            className={`inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${styles} ${className}`}
-        />
-    );
+    return <button {...props} className={`${buttonClass(variant, size)} ${className}`} />;
 }
 
 /**
- * Highlighted error, information or success message.
+ * Highlighted message: an error, something pending that asks for the user,
+ * a plain piece of information or a success.
  */
 export function Alert({
     tone = "error",
     children,
 }: {
-    tone?: "error" | "info" | "success";
+    tone?: "error" | "pending" | "info" | "success";
     children: ReactNode;
 }): JSX.Element {
     const styles = {
         error: "border-danger-line bg-danger-soft text-danger",
+        pending: "border-pending-line bg-pending-soft text-pending",
         info: "border-line bg-subtle text-ink-soft",
         success: "border-positive-line bg-positive-soft text-positive",
     }[tone];

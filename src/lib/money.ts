@@ -145,6 +145,15 @@ export function formatMoney(amount: number, currency: Currency): string {
 }
 
 /**
+ * An amount with its sign in front, "-$25.990" or "+$900.000": the Chilean
+ * format puts the minus after the currency sign, which reads worse.
+ */
+export function signedMoney(amount: number, currency: Currency): string {
+    const sign = amount > 0 ? "+" : amount < 0 ? "-" : "";
+    return sign + formatMoney(Math.abs(amount), currency);
+}
+
+/**
  * The inverse of `parseAmount`: an amount written so that the form shows it
  * back and reads it again unchanged.
  */

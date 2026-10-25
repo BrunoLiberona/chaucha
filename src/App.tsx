@@ -1,5 +1,5 @@
 import type { JSX } from "react";
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { ScrollKeeper } from "./components/scroll";
 import { onAuthChange } from "./services/auth";
@@ -48,6 +48,9 @@ import { useStatements } from "./stores/statements";
 import { useSync } from "./stores/sync";
 import { useTransactions } from "./stores/transactions";
 import { useTransactionTypes } from "./stores/transactionTypes";
+
+// The design system specimen exists only in development, out of the production bundle.
+const Design = import.meta.env.DEV ? lazy(() => import("./routes/Design")) : null;
 
 /**
  * Waiting screen shown while it is resolved whether this device already had a
@@ -482,6 +485,16 @@ function App(): JSX.Element {
                         </RequireUser>
                     }
                 />
+                {Design && (
+                    <Route
+                        path="/diseno"
+                        element={
+                            <Suspense fallback={<Loading />}>
+                                <Design />
+                            </Suspense>
+                        }
+                    />
+                )}
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
         </BrowserRouter>

@@ -21,6 +21,7 @@ import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import type { Account } from "../types";
+import { buttonClass } from "../lib/styles";
 
 /**
  * RF2: the user's accounts with their balance, and the deleted ones apart,
@@ -98,10 +99,7 @@ export default function Accounts(): JSX.Element {
                                 </ul>
                             )}
                             <div className="border-t border-line p-4">
-                                <Link
-                                    to="/cuentas/nueva"
-                                    className="inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary transition hover:bg-primary-hover"
-                                >
+                                <Link to="/cuentas/nueva" className={buttonClass()}>
                                     Nueva cuenta
                                 </Link>
                             </div>
@@ -307,7 +305,10 @@ function DeletedAccounts({ deleted }: { deleted: Account[] }): JSX.Element {
                                     No se puede deshacer.
                                 </p>
                                 <div className="mt-3 flex gap-2">
-                                    <Button onClick={() => void run(purge, account.id)}>
+                                    <Button
+                                        variant="danger"
+                                        onClick={() => void run(purge, account.id)}
+                                    >
                                         Purgar definitivamente
                                     </Button>
                                     <Button

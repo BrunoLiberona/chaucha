@@ -15,7 +15,7 @@ import {
     type MovementFilters,
 } from "../lib/movementFilters";
 import { backTo, useRememberSearch } from "../lib/listSearch";
-import { amountToText, formatMoney, parseAmount } from "../lib/money";
+import { amountToText, formatMoney, parseAmount, signedMoney } from "../lib/money";
 import { BACK } from "../lib/scroll";
 import { statementFigures } from "../lib/statements";
 import { hasBreakdown, timestampToDay, transactionTotal } from "../lib/transactions";
@@ -28,6 +28,7 @@ import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, TransactionType, TypeKind, User } from "../types";
+import { buttonClass } from "../lib/styles";
 
 /**
  * RF4: the user's transactions, newest first and grouped by the day they fall
@@ -139,15 +140,12 @@ export default function Transactions(): JSX.Element | null {
 
                 <div className="flex items-center justify-between gap-2">
                     <div className="flex flex-wrap gap-2">
-                        <Link
-                            to="/movimientos/nueva"
-                            className="inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary transition hover:bg-primary-hover"
-                        >
+                        <Link to="/movimientos/nueva" className={buttonClass()}>
                             Nueva transacción
                         </Link>
                         <Link
                             to="/movimientos/traspasos/nuevo"
-                            className="inline-flex items-center justify-center rounded-lg border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-ink-soft transition hover:bg-subtle"
+                            className={buttonClass("secondary")}
                         >
                             Nuevo traspaso
                         </Link>
@@ -634,13 +632,4 @@ function TransferRow({
             </Link>
         </li>
     );
-}
-
-/**
- * An amount with its sign in front, "-$25.990" or "+$900.000": the Chilean
- * format puts the minus after the currency sign, which reads worse.
- */
-function signedMoney(amount: number, currency: string): string {
-    const sign = amount > 0 ? "+" : amount < 0 ? "-" : "";
-    return sign + formatMoney(Math.abs(amount), currency);
 }

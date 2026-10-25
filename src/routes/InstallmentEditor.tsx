@@ -806,7 +806,9 @@ function DeleteInstallment({ purchase }: { purchase: InstallmentPurchase }): JSX
                         ¿Eliminar <strong>{purchase.name}</strong>? No se puede deshacer.
                     </p>
                     <div className="flex gap-2">
-                        <Button onClick={() => void confirm()}>Eliminar</Button>
+                        <Button variant="danger" onClick={() => void confirm()}>
+                            Eliminar
+                        </Button>
                         <Button
                             variant="secondary"
                             onClick={() => {
@@ -819,7 +821,7 @@ function DeleteInstallment({ purchase }: { purchase: InstallmentPurchase }): JSX
                 </div>
             ) : (
                 <Button
-                    variant="secondary"
+                    variant="danger"
                     onClick={() => {
                         setConfirming(true);
                     }}

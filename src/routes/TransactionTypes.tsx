@@ -11,6 +11,7 @@ import type { PurgePreview } from "../repositories/transactionTypes";
 import { useSession } from "../stores/session";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { TransactionType, TypeKind } from "../types";
+import { buttonClass } from "../lib/styles";
 
 /**
  * RF3: the user's transaction types as a tree grouped by kind, with this
@@ -60,10 +61,7 @@ export default function TransactionTypes(): JSX.Element {
                             />
                         ))}
 
-                        <Link
-                            to="/categorias/nueva"
-                            className="inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary transition hover:bg-primary-hover"
-                        >
+                        <Link to="/categorias/nueva" className={buttonClass()}>
                             Nueva categoría
                         </Link>
 
@@ -285,7 +283,9 @@ function PurgeWarning({
                 separarlas después. Su presupuesto se elimina. No se puede deshacer.
             </p>
             <div className="mt-3 flex gap-2">
-                <Button onClick={onConfirm}>Purgar definitivamente</Button>
+                <Button variant="danger" onClick={onConfirm}>
+                    Purgar definitivamente
+                </Button>
                 <Button variant="secondary" onClick={onCancel}>
                     Cancelar
                 </Button>

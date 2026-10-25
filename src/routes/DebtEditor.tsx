@@ -30,6 +30,8 @@ import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, Contact, Debt, DebtPaymentNotice, TransactionType, User } from "../types";
+import { Segmented } from "../components/ui";
+import { buttonClass } from "../lib/styles";
 
 /**
  * RF9: registering a debt (`/deudas/nueva`), or seeing, editing, paying,
@@ -271,10 +273,7 @@ function DebtStatus({
                             Esta deuda no tiene persona: asígnale una para poder pagarla.
                         </Alert>
                     ) : (
-                        <Link
-                            to={`/movimientos/nueva?deuda=${debt.id}`}
-                            className="inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary transition hover:bg-primary-hover"
-                        >
+                        <Link to={`/movimientos/nueva?deuda=${debt.id}`} className={buttonClass()}>
                             {debt.direction === "PAYABLE" ? "Registrar pago" : "Registrar cobro"}
                         </Link>
                     ))}
@@ -850,31 +849,14 @@ function DebtForm({
                                 Te la deben: se adjudicó desde una transacción tuya.
                             </p>
                         ) : (
-                            <div className="grid grid-cols-2 gap-2">
-                                {(
-                                    [
-                                        ["RECEIVABLE", "Me deben"],
-                                        ["PAYABLE", "Debo yo"],
-                                    ] as const
-                                ).map(([value, label]) => (
-                                    <label
-                                        key={value}
-                                        className={`cursor-pointer rounded-lg border px-3 py-2 text-center text-sm transition ${
-                                            direction === value
-                                                ? "border-primary bg-primary text-on-primary"
-                                                : "border-line-strong bg-surface text-ink-soft hover:bg-subtle"
-                                        }`}
-                                    >
-                                        <input
-                                            {...register("direction")}
-                                            type="radio"
-                                            value={value}
-                                            className="sr-only"
-                                        />
-                                        {label}
-                                    </label>
-                                ))}
-                            </div>
+                            <Segmented
+                                options={[
+                                    ["RECEIVABLE", "Me deben"],
+                                    ["PAYABLE", "Debo yo"],
+                                ]}
+                                selected={direction}
+                                input={register("direction")}
+                            />
                         )}
                     </fieldset>
 
@@ -1123,7 +1105,7 @@ function CloseDebt({
                         {confirming === "delete" && " No se puede deshacer."}
                     </p>
                     <div className="flex gap-2">
-                        <Button onClick={() => void confirm()}>
+                        <Button variant="danger" onClick={() => void confirm()}>
                             {confirming === "cancel" ? "Anular" : "Eliminar"}
                         </Button>
                         <Button
@@ -1149,7 +1131,7 @@ function CloseDebt({
                         </Button>
                     )}
                     <Button
-                        variant="secondary"
+                        variant="danger"
                         onClick={() => {
                             setConfirming("delete");
                         }}

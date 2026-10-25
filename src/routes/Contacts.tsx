@@ -255,6 +255,7 @@ function DeletedContacts({ deleted }: { deleted: Contact[] }): JSX.Element {
                                 </p>
                                 <div className="flex gap-2">
                                     <Button
+                                        variant="danger"
                                         onClick={() =>
                                             void run(async () => {
                                                 await purge(contact.id);
