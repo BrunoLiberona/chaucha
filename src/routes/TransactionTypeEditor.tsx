@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Alert, Button, Card, Field, Input, Select } from "../components/form";
+import { Alert, Button, Card, Field, Input, SaveBar, Select } from "../components/form";
 import { TypeIcon } from "../components/transactionType";
 import { TypeBudget } from "../components/typeBudget";
 import { TYPE_COLORS, TYPE_ICONS, TYPE_KIND_LABELS } from "../lib/transactionTypes";
@@ -279,15 +279,17 @@ function TypeForm({
 
                 {failure && <Alert>{failure}</Alert>}
 
-                <Button type="submit" disabled={isSubmitting}>
-                    {isSubmitting
-                        ? "Guardando…"
-                        : reclassifies
-                          ? "Guardar y reclasificar"
-                          : type
-                            ? "Guardar cambios"
-                            : "Crear categoría"}
-                </Button>
+                <SaveBar>
+                    <Button type="submit" disabled={isSubmitting}>
+                        {isSubmitting
+                            ? "Guardando…"
+                            : reclassifies
+                              ? "Guardar y reclasificar"
+                              : type
+                                ? "Guardar cambios"
+                                : "Crear categoría"}
+                    </Button>
+                </SaveBar>
             </form>
         </Card>
     );

@@ -18,6 +18,7 @@ import {
     DateInput,
     Field,
     Input,
+    SaveBar,
     Select,
 } from "../components/form";
 import { COMMON_CURRENCIES } from "../lib/currencies";
@@ -871,17 +872,19 @@ function TransactionForm({
 
                 {failure && <Alert>{failure}</Alert>}
 
-                <Button type="submit" disabled={isSubmitting}>
-                    {isSubmitting
-                        ? "Guardando…"
-                        : transaction
-                          ? "Guardar cambios"
-                          : payable || debt?.direction === "PAYABLE"
-                            ? "Registrar pago"
-                            : debt
-                              ? "Registrar cobro"
-                              : "Registrar transacción"}
-                </Button>
+                <SaveBar>
+                    <Button type="submit" disabled={isSubmitting}>
+                        {isSubmitting
+                            ? "Guardando…"
+                            : transaction
+                              ? "Guardar cambios"
+                              : payable || debt?.direction === "PAYABLE"
+                                ? "Registrar pago"
+                                : debt
+                                  ? "Registrar cobro"
+                                  : "Registrar transacción"}
+                    </Button>
+                </SaveBar>
             </form>
         </Card>
     );

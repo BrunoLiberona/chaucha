@@ -11,6 +11,7 @@ import {
     DateInput,
     Field,
     Input,
+    SaveBar,
     Select,
 } from "../components/form";
 import { COMMON_CURRENCIES } from "../lib/currencies";
@@ -973,9 +974,15 @@ function DebtForm({
                 {message && <Alert tone={message.tone}>{message.text}</Alert>}
 
                 {!cancelled && (
-                    <Button type="submit" disabled={isSubmitting}>
-                        {isSubmitting ? "Guardando…" : debt ? "Guardar cambios" : "Registrar deuda"}
-                    </Button>
+                    <SaveBar>
+                        <Button type="submit" disabled={isSubmitting}>
+                            {isSubmitting
+                                ? "Guardando…"
+                                : debt
+                                  ? "Guardar cambios"
+                                  : "Registrar deuda"}
+                        </Button>
+                    </SaveBar>
                 )}
             </form>
         </Card>

@@ -247,6 +247,20 @@ export function Button({
 }
 
 /**
+ * Where a long form saves. On a phone it stays at the bottom of the screen
+ * while the form scrolls under it, across the whole width of its card, so
+ * saving never needs a trip down. On a wide screen it sits after the fields.
+ * It goes last in a card with the standard padding.
+ */
+export function SaveBar({ children }: { children: ReactNode }): JSX.Element {
+    return (
+        <div className="sticky bottom-0 z-10 -mx-6 -mb-6 flex flex-wrap gap-2 rounded-b-2xl border-t border-line bg-surface/95 px-6 py-4 backdrop-blur *:flex-1 sm:static sm:m-0 sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:backdrop-blur-none sm:*:flex-none">
+            {children}
+        </div>
+    );
+}
+
+/**
  * Highlighted message: an error, something pending that asks for the user,
  * a plain piece of information or a success.
  */

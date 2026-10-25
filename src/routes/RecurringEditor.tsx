@@ -11,6 +11,7 @@ import {
     DateInput,
     Field,
     Input,
+    SaveBar,
     Select,
 } from "../components/form";
 import { SplitsFieldset, type SplitsForm } from "../components/splits";
@@ -452,13 +453,15 @@ function RecurringForm({
 
                 {failure && <Alert>{failure}</Alert>}
 
-                <Button type="submit" disabled={isSubmitting}>
-                    {isSubmitting
-                        ? "Guardando…"
-                        : recurring
-                          ? "Guardar cambios"
-                          : "Registrar recurrencia"}
-                </Button>
+                <SaveBar>
+                    <Button type="submit" disabled={isSubmitting}>
+                        {isSubmitting
+                            ? "Guardando…"
+                            : recurring
+                              ? "Guardar cambios"
+                              : "Registrar recurrencia"}
+                    </Button>
+                </SaveBar>
             </form>
         </Card>
     );

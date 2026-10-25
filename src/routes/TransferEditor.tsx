@@ -11,6 +11,7 @@ import {
     DateInput,
     Field,
     Input,
+    SaveBar,
     Select,
 } from "../components/form";
 import { dayToText } from "../lib/dates";
@@ -697,17 +698,19 @@ function TransferForm({
 
                 {failure && <Alert>{failure}</Alert>}
 
-                <Button type="submit" disabled={isSubmitting}>
-                    {isSubmitting
-                        ? "Guardando…"
-                        : legs
-                          ? "Guardar cambios"
-                          : executable
-                            ? "Ahorrar"
-                            : payable
-                              ? "Pagar"
-                              : "Registrar traspaso"}
-                </Button>
+                <SaveBar>
+                    <Button type="submit" disabled={isSubmitting}>
+                        {isSubmitting
+                            ? "Guardando…"
+                            : legs
+                              ? "Guardar cambios"
+                              : executable
+                                ? "Ahorrar"
+                                : payable
+                                  ? "Pagar"
+                                  : "Registrar traspaso"}
+                    </Button>
+                </SaveBar>
             </form>
         </Card>
     );

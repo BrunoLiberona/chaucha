@@ -11,6 +11,7 @@ import {
     DateInput,
     Field,
     Input,
+    SaveBar,
     Select,
 } from "../components/form";
 import {
@@ -448,9 +449,15 @@ function AccountForm({
 
                 {failure && <Alert>{failure}</Alert>}
 
-                <Button type="submit" disabled={isSubmitting}>
-                    {isSubmitting ? "Guardando…" : account ? "Guardar cambios" : "Agregar cuenta"}
-                </Button>
+                <SaveBar>
+                    <Button type="submit" disabled={isSubmitting}>
+                        {isSubmitting
+                            ? "Guardando…"
+                            : account
+                              ? "Guardar cambios"
+                              : "Agregar cuenta"}
+                    </Button>
+                </SaveBar>
             </form>
         </Card>
     );

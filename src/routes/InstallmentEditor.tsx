@@ -11,6 +11,7 @@ import {
     DateInput,
     Field,
     Input,
+    SaveBar,
     Select,
 } from "../components/form";
 import { SplitsFieldset, type SplitsForm } from "../components/splits";
@@ -634,13 +635,15 @@ function InstallmentForm({
 
                 {failure && <Alert>{failure}</Alert>}
 
-                <Button type="submit" disabled={isSubmitting}>
-                    {isSubmitting
-                        ? "Guardando…"
-                        : purchase
-                          ? "Guardar cambios"
-                          : "Registrar compra"}
-                </Button>
+                <SaveBar>
+                    <Button type="submit" disabled={isSubmitting}>
+                        {isSubmitting
+                            ? "Guardando…"
+                            : purchase
+                              ? "Guardar cambios"
+                              : "Registrar compra"}
+                    </Button>
+                </SaveBar>
             </form>
         </Card>
     );

@@ -11,6 +11,7 @@ import {
     DateInput,
     Field,
     Input,
+    SaveBar,
     Select,
 } from "../components/form";
 import { dayToText } from "../lib/dates";
@@ -729,9 +730,15 @@ function SavingForm({
 
                 {failure && <Alert>{failure}</Alert>}
 
-                <Button type="submit" disabled={isSubmitting}>
-                    {isSubmitting ? "Guardando…" : saving ? "Guardar cambios" : "Registrar ahorro"}
-                </Button>
+                <SaveBar>
+                    <Button type="submit" disabled={isSubmitting}>
+                        {isSubmitting
+                            ? "Guardando…"
+                            : saving
+                              ? "Guardar cambios"
+                              : "Registrar ahorro"}
+                    </Button>
+                </SaveBar>
             </form>
         </Card>
     );
