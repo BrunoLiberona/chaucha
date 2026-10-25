@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+    answerDebt,
     cancelDebt,
     createDebt,
     createInverseDebt,
     deleteDebt,
     listDebts,
+    setDebtType,
     updateDebt,
     type DebtInput,
 } from "./debts";
@@ -854,5 +856,109 @@ describe("people with debts", () => {
         await expect(
             createTransaction(user.id, payment(-5000), { paidDebtId: debt.id }),
         ).rejects.toThrow("La deuda no tiene persona: asígnale una antes de pagarla");
+    });
+});
+
+describe("shared debts", () => {
+    /**
+     * The mirror of a debt Pauly created, as the pull writes it: hers to
+     * change, the user's to answer, in the user's wildcard.
+     */
+    async function mirrorOfPauly(overrides: Partial<Debt> = {}): Promise<Debt> {
+        const created = await createDebt(user.id, dentist());
+        const mirror: Debt = {
+            ...created,
+            createdByUserId: "user-pauly",
+            sharedId: "pauly-debt",
+            approvalStatus: "PENDING",
+            termsAt: "2026-10-09T12:00:00.000Z",
+            decisionAt: null,
+            ...overrides,
+        };
+        await db.debts.put(mirror);
+        return mirror;
+    }
+
+    it("keeps the creator's terms: a mirror is not edited, cancelled or deleted here (RF9)", async () => {
+        const mirror = await mirrorOfPauly();
+
+        await expect(updateDebt(mirror.id, dentist({ amount: 1 }))).rejects.toThrow(
+            "Solo quien la creó",
+        );
+        await expect(cancelDebt(mirror.id)).rejects.toThrow("Solo quien la creó");
+        await expect(deleteDebt(mirror.id)).rejects.toThrow("Solo quien la creó");
+        expect(await db.debts.get(mirror.id)).toEqual(mirror);
+    });
+
+    it("answers a mirror, stamping the answer for the cloud to compare with the terms", async () => {
+        const mirror = await mirrorOfPauly();
+        freezeClock("2026-10-11T15:00:00.000Z");
+
+        const answered = await answerDebt(mirror.id, "ACCEPTED", 1);
+
+        expect(answered).toMatchObject({
+            approvalStatus: "ACCEPTED",
+            decisionAt: "2026-10-11T15:00:00.000Z",
+            updatedAt: "2026-10-11T15:00:00.000Z",
+        });
+        expect(await db.outbox.get(`debts:${mirror.id}`)).toBeDefined();
+    });
+
+    it("takes the user's rate when accepting a debt in another currency", async () => {
+        // The creator's rate is to their own base currency, which may differ.
+        const mirror = await mirrorOfPauly({ currency: "USD", amount: 50, exchangeRate: 1 });
+
+        const answered = await answerDebt(mirror.id, "ACCEPTED", 950);
+
+        expect(answered).toMatchObject({ exchangeRate: 950, baseAmount: 47500 });
+        await expect(answerDebt(mirror.id, "REJECTED", 0)).rejects.toThrow("mayor que cero");
+    });
+
+    it("lets the user move a mirror to a category of theirs", async () => {
+        const mirror = await mirrorOfPauly();
+
+        await setDebtType(mirror.id, supermercado.id);
+
+        expect((await db.debts.get(mirror.id))?.typeId).toBe(supermercado.id);
+    });
+
+    it("does not ask for an answer on a debt of the user's own", async () => {
+        const own = await createDebt(user.id, dentist());
+
+        await expect(answerDebt(own.id, "ACCEPTED", 1)).rejects.toThrow("no espera tu respuesta");
+    });
+
+    it("stamps the terms when the creator changes them, and not otherwise", async () => {
+        const created = await createDebt(user.id, dentist());
+        const shared = { ...created, sharedId: created.id, approvalStatus: "ACCEPTED" as const };
+        await db.debts.put(shared);
+        freezeClock("2026-10-11T15:00:00.000Z");
+
+        const raised = await updateDebt(created.id, dentist({ amount: 25000 }));
+        expect(raised.termsAt).toBe("2026-10-11T15:00:00.000Z");
+
+        freezeClock("2026-10-12T15:00:00.000Z");
+        const moved = await updateDebt(
+            created.id,
+            dentist({ amount: 25000, typeId: supermercado.id }),
+        );
+        expect(moved.termsAt).toBe("2026-10-11T15:00:00.000Z");
+    });
+
+    it("makes the user the creator of the inverse of an overpaid mirror", async () => {
+        // Whoever generates the inverse debt creates it (MODEL.md § Debt).
+        const mirror = await mirrorOfPauly({ amount: 20000, approvalStatus: "ACCEPTED" });
+        await createTransaction(user.id, payment(-30000), { paidDebtId: mirror.id });
+
+        const inverse = await createInverseDebt(mirror.id);
+
+        expect(inverse).toMatchObject({
+            createdByUserId: user.id,
+            sharedId: null,
+            termsAt: null,
+            decisionAt: null,
+            amount: 10000,
+            direction: "RECEIVABLE",
+        });
     });
 });

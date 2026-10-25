@@ -3,6 +3,7 @@ import * as repository from "../repositories/debts";
 import type { DebtInput } from "../repositories/debts";
 import { createTransaction } from "../repositories/transactions";
 import type { TransactionInput, TransactionWithItems } from "../repositories/transactions";
+import { shareDebt } from "../services/connections";
 import type { Debt } from "../types";
 import { useSession } from "./session";
 
@@ -10,8 +11,8 @@ import { useSession } from "./session";
  * The user's debts with the people of their circle (RF9), and the actions
  * that change them. Paying one registers a transaction that points to it.
  *
- * They live only on this device until RF12 brings the sync queue: the table
- * and its RLS already exist in Supabase, but nothing uploads to it yet.
+ * A debt with a linked person is shared (RF12b): the other side answers it,
+ * and one from before the connection is shared on request, in the cloud.
  */
 interface DebtsState {
     /** `loading` while the list is being read from the local replica. */
@@ -27,6 +28,12 @@ interface DebtsState {
     cancel: (id: string) => Promise<void>;
     remove: (id: string) => Promise<void>;
     createInverse: (id: string) => Promise<Debt>;
+    /** Accepts or rejects a debt the other side adjudicated, with the user's rate. */
+    answer: (id: string, answer: "ACCEPTED" | "REJECTED", exchangeRate: number) => Promise<void>;
+    /** Moves a debt to another category of the user's, also a mirror. */
+    setType: (id: string, typeId: string) => Promise<void>;
+    /** Shares a debt from before its person was linked; the mirror comes with the next pull. */
+    share: (id: string) => Promise<void>;
     pay: (id: string, input: TransactionInput) => Promise<TransactionWithItems>;
 }
 
@@ -90,6 +97,20 @@ export const useDebts = create<DebtsState>((set, get) => {
             const inverse = await repository.createInverseDebt(id);
             await refresh();
             return inverse;
+        },
+
+        async answer(id, answer, exchangeRate) {
+            await repository.answerDebt(id, answer, exchangeRate);
+            await refresh();
+        },
+
+        async setType(id, typeId) {
+            await repository.setDebtType(id, typeId);
+            await refresh();
+        },
+
+        async share(id) {
+            await shareDebt(id);
         },
 
         async pay(id, input) {

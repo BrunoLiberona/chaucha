@@ -33,6 +33,18 @@ export const OWNED_COLUMNS: Partial<
     Record<SyncedTable, { columns: string[]; stamp: string | null }[]>
 > = {
     contacts: [{ columns: ["linkedUserId", "status"], stamp: null }],
+    // A shared debt (decision 114): who created it and what it mirrors are
+    // the server's, its terms the creator's, and its answer the other side's.
+    // Neither moves the row's `updatedAt` when the server writes it onto the
+    // other side's row.
+    debts: [
+        { columns: ["createdByUserId", "sharedId"], stamp: null },
+        {
+            columns: ["name", "amount", "currency", "dueDate", "direction", "deletedAt"],
+            stamp: "termsAt",
+        },
+        { columns: ["approvalStatus"], stamp: "decisionAt" },
+    ],
 };
 
 /**

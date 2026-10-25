@@ -470,9 +470,15 @@ export interface RecurringSplit extends Entity {
  * item it was adjudicated from (RF4, RF7), and `originDebtId` the overpaid
  * debt it reverses.
  *
- * `createdByUserId`, `sharedId` and `approvalStatus` describe debts shared
- * with a linked person, which arrive with RF12: until then the user created
- * every debt, none is shared, and all are `AUTO`.
+ * A debt with a linked person is shared (RF12b): each side has its own row,
+ * and the other side's is its mirror (decision 5). `sharedId` is the id of
+ * the creator's row on both, null on a debt shared with nobody, and
+ * `createdByUserId` who created it. The server writes both (decision 114).
+ * The creator owns the terms (name, amount, currency, due date, direction,
+ * cancelling and deleting), stamped by `termsAt`; the other side owns the
+ * answer, `approvalStatus`, stamped by `decisionAt`; each side owns the rest
+ * of its own row, such as its category and rate (decision 115). A debt shared
+ * with nobody is `AUTO`.
  */
 export interface Debt extends Entity {
     userId: string;
@@ -494,6 +500,8 @@ export interface Debt extends Entity {
     paidAt: string | null;
     originId: string | null;
     originDebtId: string | null;
+    termsAt?: string | null;
+    decisionAt?: string | null;
 }
 
 /** Where a transaction came from (RF4); derived from its references, never stored. */

@@ -17,6 +17,15 @@ export const DEBT_DIRECTION_LABELS: Record<DebtDirection, string> = {
     PAYABLE: "Debes",
 };
 
+/**
+ * Whether a debt is the mirror of one another user created and shares with
+ * this one (RF12b): its terms are the creator's, and this side only answers
+ * it, pays it and chooses its category (decision 115).
+ */
+export function isMirror(debt: Pick<Debt, "userId" | "createdByUserId">): boolean {
+    return debt.userId !== debt.createdByUserId;
+}
+
 /** What a linked person may do to the user (RF8), as the pickers offer it. */
 export const DEBT_PERMISSION_LABELS: Record<DebtPermission, string> = {
     NONE: "Nada: sus deudas contigo no te llegan",

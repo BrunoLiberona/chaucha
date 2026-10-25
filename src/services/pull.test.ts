@@ -206,6 +206,106 @@ describe("pullChanges", () => {
             expect(result.discarded).toEqual([]);
         });
 
+        it("takes a mirror's new terms while keeping the category chosen here", async () => {
+            // Each group of a shared debt has one writer (decision 114): the
+            // creator's terms come down even when this side's own edit stays.
+            await ensureDefaultTypes(user.id);
+            const [otros, salud] = await Promise.all([
+                listTypes(user.id).then((types) =>
+                    types.find((t) => t.isSystem && t.kind === "EXPENSE"),
+                ),
+                listTypes(user.id).then((types) => types.find((t) => t.name === "Salud")),
+            ]);
+            if (!otros || !salud) throw new Error("No default types");
+            const pauly = await createContact(user.id, { name: "Pauly" });
+            const created = await createDebt(user.id, {
+                direction: "PAYABLE",
+                contactId: pauly.id,
+                typeId: otros.id,
+                name: "Spotify",
+                currency: "CLP",
+                amount: 3000,
+                exchangeRate: 1,
+                dueDate: null,
+            });
+            const mirror = {
+                ...created,
+                createdByUserId: "user-pauly",
+                sharedId: "pauly-debt",
+                approvalStatus: "ACCEPTED" as const,
+                termsAt: "2026-10-01T00:00:00.000Z",
+                decisionAt: "2026-10-02T00:00:00.000Z",
+            };
+            await db.debts.put({
+                ...mirror,
+                typeId: salud.id,
+                updatedAt: "2099-01-01T00:00:00.000Z",
+            });
+            inCloud(
+                "debts",
+                {
+                    ...mirror,
+                    amount: 4000,
+                    baseAmount: 4000,
+                    approvalStatus: "PENDING",
+                    termsAt: "2026-10-03T00:00:00.000Z",
+                    decisionAt: "2026-10-03T00:00:00.000Z",
+                },
+                "2026-10-14T10:00:00.000000+00:00",
+            );
+
+            const result = await pullChanges();
+
+            expect(await db.debts.get(created.id)).toMatchObject({
+                typeId: salud.id,
+                amount: 4000,
+                approvalStatus: "PENDING",
+                termsAt: "2026-10-03T00:00:00.000Z",
+            });
+            expect(await db.outbox.get(`debts:${created.id}`)).toBeDefined();
+            expect(result.discarded).toEqual([]);
+        });
+
+        it("keeps an answer given here after the terms it answers, to upload it", async () => {
+            const pauly = await createContact(user.id, { name: "Pauly" });
+            await ensureDefaultTypes(user.id);
+            const otros = (await listTypes(user.id)).find(
+                (t) => t.isSystem && t.kind === "EXPENSE",
+            );
+            if (!otros) throw new Error("No default types");
+            const created = await createDebt(user.id, {
+                direction: "PAYABLE",
+                contactId: pauly.id,
+                typeId: otros.id,
+                name: "Spotify",
+                currency: "CLP",
+                amount: 3000,
+                exchangeRate: 1,
+                dueDate: null,
+            });
+            const mirror = {
+                ...created,
+                createdByUserId: "user-pauly",
+                sharedId: "pauly-debt",
+                termsAt: "2026-10-03T00:00:00.000Z",
+            };
+            await db.debts.put({
+                ...mirror,
+                approvalStatus: "ACCEPTED",
+                decisionAt: "2026-10-05T00:00:00.000Z",
+                updatedAt: "2099-01-01T00:00:00.000Z",
+            });
+            inCloud(
+                "debts",
+                { ...mirror, approvalStatus: "PENDING", decisionAt: "2026-10-03T00:00:00.000Z" },
+                "2026-10-14T10:00:00.000000+00:00",
+            );
+
+            await pullChanges();
+
+            expect((await db.debts.get(created.id))?.approvalStatus).toBe("ACCEPTED");
+        });
+
         it("takes a link written without moving the person's stamp", async () => {
             // Linking does not change `updatedAt`, so it never beats an edit.
             const contact = await createContact(user.id, { name: "Pauly" });

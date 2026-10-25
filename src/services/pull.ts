@@ -363,7 +363,8 @@ async function applyRow(
 /**
  * The winning version of a row with the columns other writers own taken from
  * whichever side they belong to: the cloud's for the server's, and the newer
- * by its own stamp for the rest. The same object when nothing changes.
+ * by its own stamp for the rest, or the winner's when neither is newer. The
+ * same object when nothing changes.
  */
 function withOwned(
     table: SyncedTable,
@@ -373,8 +374,8 @@ function withOwned(
 ): LocalRow {
     let merged = winner;
     for (const { columns, stamp } of OWNED_COLUMNS[table] ?? []) {
-        const source =
-            stamp === null || stampOf(cloud, stamp) > stampOf(local, stamp) ? cloud : local;
+        const ahead = stamp === null ? 1 : stampOf(cloud, stamp) - stampOf(local, stamp);
+        const source = ahead > 0 ? cloud : ahead < 0 ? local : winner;
         const fields = stamp === null ? columns : [...columns, stamp];
         if (fields.every((field) => merged[field] === source[field])) continue;
         merged = { ...merged };

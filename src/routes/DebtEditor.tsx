@@ -15,9 +15,9 @@ import {
 } from "../components/form";
 import { COMMON_CURRENCIES } from "../lib/currencies";
 import { dayToText } from "../lib/dates";
-import { DEBT_STATUS_LABELS, contactName, remaining, surplus } from "../lib/debts";
+import { DEBT_STATUS_LABELS, contactName, isMirror, remaining, surplus } from "../lib/debts";
 import { backTo } from "../lib/listSearch";
-import { amountToText, formatMoney } from "../lib/money";
+import { amountToText, formatMoney, parseRate } from "../lib/money";
 import { debtSchema, type DebtFormValues, type DebtValues } from "../lib/schemas";
 import { BACK } from "../lib/scroll";
 import { latestRate, timestampToDay } from "../lib/transactions";
@@ -34,7 +34,9 @@ import type { Account, Contact, Debt, TransactionType, User } from "../types";
 /**
  * RF9: registering a debt (`/deudas/nueva`), or seeing, editing, paying,
  * cancelling and deleting one (`/deudas/:id`). A new one may start for a
- * person (`?persona=`).
+ * person (`?persona=`). A debt shared with a linked person says so (RF12b);
+ * the other side's mirror is only read, answered, paid and moved to a
+ * category of theirs.
  */
 export default function DebtEditor(): JSX.Element | null {
     const { id } = useParams();
@@ -77,6 +79,8 @@ export default function DebtEditor(): JSX.Element | null {
         transaction.items.some((item) => item.id === debt?.originId),
     );
     const hasPeople = contacts.some((contact) => !contact.deletedAt);
+    const mirror = debt !== undefined && isMirror(debt);
+    const person = contacts.find((contact) => contact.id === debt?.contactId);
 
     return (
         <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
@@ -128,7 +132,13 @@ export default function DebtEditor(): JSX.Element | null {
                     />
                 )}
 
-                {ready && (debt ?? (!id && hasPeople)) && (
+                {ready && debt && <SharedDebt debt={debt} person={person} user={user} />}
+
+                {ready && debt && mirror && (
+                    <MirrorCategory key={debt.id} debt={debt} types={types} />
+                )}
+
+                {ready && !mirror && (debt ?? (!id && hasPeople)) && (
                     <>
                         {/* Keyed so that moving between debts starts a fresh form. */}
                         <DebtForm
@@ -339,6 +349,248 @@ function DebtStatus({
                     </ul>
                 )}
             </div>
+        </Card>
+    );
+}
+
+/**
+ * How a debt stands with the account behind its person (RF9, RF12b). The
+ * other side's mirror is answered here, with the user's rate when it is in
+ * another currency than the user's base one; the creator sees the answer;
+ * and an open debt from before the connection can be shared. Nothing at all
+ * for a debt with nobody linked.
+ */
+function SharedDebt({
+    debt,
+    person,
+    user,
+}: {
+    debt: Debt;
+    person: Contact | undefined;
+    user: User;
+}): JSX.Element | null {
+    const answer = useDebts((s) => s.answer);
+    const share = useDebts((s) => s.share);
+    const [rate, setRate] = useState(
+        debt.currency === user.baseCurrency ? "" : formatRate(debt.exchangeRate),
+    );
+    const [busy, setBusy] = useState(false);
+    const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(
+        null,
+    );
+    const who = person?.name ?? "la otra persona";
+    const open = debt.status === "OPEN" || debt.status === "PARTIALLY_PAID";
+    const answering =
+        isMirror(debt) || (debt.sharedId === null && debt.approvalStatus === "PENDING");
+
+    /**
+     * Runs a step, saying why it failed.
+     */
+    async function run(step: () => Promise<void>): Promise<void> {
+        setBusy(true);
+        setMessage(null);
+        try {
+            await step();
+        } catch (error) {
+            setMessage({
+                tone: "error",
+                text: error instanceof Error ? error.message : "No se pudo completar",
+            });
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    /**
+     * Gives the user's answer, reading their rate when the debt needs one.
+     */
+    function reply(value: "ACCEPTED" | "REJECTED"): void {
+        void run(async () => {
+            let exchangeRate = 1;
+            if (debt.currency !== user.baseCurrency) {
+                const parsed = parseRate(rate);
+                if ("error" in parsed) throw new Error(parsed.error);
+                exchangeRate = parsed.value;
+            }
+            await answer(debt.id, value, exchangeRate);
+        });
+    }
+
+    if (answering) {
+        return (
+            <Card
+                title="Compartida contigo"
+                description={
+                    isMirror(debt)
+                        ? `La creó ${who}: solo esa persona la cambia o la elimina. Tú puedes pagarla y elegir en qué categoría tuya cuenta.`
+                        : `Ya no está compartida con ${who}, y nunca la respondiste.`
+                }
+            >
+                <div className="space-y-3">
+                    <p className="text-sm text-slate-700">
+                        {
+                            {
+                                PENDING:
+                                    "Espera tu respuesta. Mientras tanto no cuenta en tu presupuesto.",
+                                ACCEPTED: "La aceptaste: cuenta en tu presupuesto.",
+                                REJECTED: "La rechazaste: no cuenta en tu presupuesto.",
+                                AUTO: "Cuenta en tu presupuesto.",
+                            }[debt.approvalStatus]
+                        }
+                    </p>
+                    {debt.currency !== user.baseCurrency && debt.approvalStatus !== "ACCEPTED" && (
+                        <Field
+                            label="Tipo de cambio"
+                            hint={`Cuántos ${user.baseCurrency} vale 1 ${debt.currency}, fijo desde que la aceptas.`}
+                        >
+                            <Input
+                                value={rate}
+                                inputMode="decimal"
+                                autoComplete="off"
+                                onChange={(event) => {
+                                    setRate(event.target.value);
+                                }}
+                            />
+                        </Field>
+                    )}
+                    {message && <Alert tone={message.tone}>{message.text}</Alert>}
+                    {open && (
+                        <div className="flex flex-wrap gap-2">
+                            {debt.approvalStatus !== "ACCEPTED" && (
+                                <Button
+                                    disabled={busy}
+                                    onClick={() => {
+                                        reply("ACCEPTED");
+                                    }}
+                                >
+                                    Aceptar
+                                </Button>
+                            )}
+                            {debt.approvalStatus !== "REJECTED" && (
+                                <Button
+                                    variant="secondary"
+                                    disabled={busy}
+                                    onClick={() => {
+                                        reply("REJECTED");
+                                    }}
+                                >
+                                    Rechazar
+                                </Button>
+                            )}
+                        </div>
+                    )}
+                </div>
+            </Card>
+        );
+    }
+
+    if (debt.sharedId !== null) {
+        return (
+            <Card
+                title={`Compartida con ${who}`}
+                description={`La ve en su App. Lo que cambies le llega, y si la eliminas se elimina también para ${who}.`}
+            >
+                <p className="text-sm text-slate-700">
+                    {
+                        {
+                            PENDING: `Espera que ${who} la acepte. Mientras tanto no cuenta en tu presupuesto.`,
+                            ACCEPTED: `${who} la aceptó.`,
+                            REJECTED: `${who} la rechazó: no cuenta en tu presupuesto.`,
+                            AUTO: `${who} la ve.`,
+                        }[debt.approvalStatus]
+                    }
+                </p>
+            </Card>
+        );
+    }
+
+    if (person?.status !== "ACCEPTED" || !open) return null;
+    return (
+        <Card
+            title={`Compartir con ${who}`}
+            description={`Es de antes de que se conectaran. Compártela para que ${who} también la vea.`}
+        >
+            <div className="space-y-3">
+                {message && <Alert tone={message.tone}>{message.text}</Alert>}
+                <Button
+                    variant="secondary"
+                    disabled={busy}
+                    onClick={() =>
+                        void run(async () => {
+                            await share(debt.id);
+                            setMessage({
+                                tone: "success",
+                                text: `Compartida: ${who} la verá al sincronizar.`,
+                            });
+                        })
+                    }
+                >
+                    Compartir con {who}
+                </Button>
+            </div>
+        </Card>
+    );
+}
+
+/**
+ * The category a mirror counts in, the one thing about it the user decides
+ * besides the answer (decision 115). It arrives in the wildcard.
+ */
+function MirrorCategory({ debt, types }: { debt: Debt; types: TransactionType[] }): JSX.Element {
+    const setType = useDebts((s) => s.setType);
+    const [typeId, setChosen] = useState(debt.typeId);
+    const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(
+        null,
+    );
+    const selectable = selectableTypes(types).filter((type) => type.kind === "EXPENSE");
+    const categories = [
+        ...selectable,
+        ...types.filter((type) => type.id === debt.typeId && !selectable.includes(type)),
+    ];
+
+    /**
+     * Stores the category chosen.
+     */
+    async function save(): Promise<void> {
+        setMessage(null);
+        try {
+            await setType(debt.id, typeId);
+            setMessage({ tone: "success", text: "Guardado" });
+        } catch (error) {
+            setMessage({
+                tone: "error",
+                text: error instanceof Error ? error.message : "No se pudo guardar",
+            });
+        }
+    }
+
+    return (
+        <Card title="Tu categoría">
+            <form
+                className="space-y-3"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    void save();
+                }}
+            >
+                <Field label="Categoría">
+                    <Select
+                        value={typeId}
+                        onChange={(event) => {
+                            setChosen(event.target.value);
+                        }}
+                    >
+                        {categories.map((type) => (
+                            <option key={type.id} value={type.id}>
+                                {type.icon} {typeLabel(type, types)}
+                                {type.deletedAt ? " (eliminada)" : ""}
+                            </option>
+                        ))}
+                    </Select>
+                </Field>
+                {message && <Alert tone={message.tone}>{message.text}</Alert>}
+                <Button type="submit">Guardar categoría</Button>
+            </form>
         </Card>
     );
 }

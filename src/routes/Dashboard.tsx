@@ -3,6 +3,7 @@ import { useEffect, useId, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { MonthPicker } from "../components/monthPicker";
 import { monthFigures, type CategoryFigures } from "../lib/budget";
+import { isMirror } from "../lib/debts";
 import { useRememberSearch } from "../lib/listSearch";
 import { formatMoney } from "../lib/money";
 import { addDays, addMonths } from "../lib/recurrence";
@@ -60,6 +61,14 @@ export default function Dashboard(): JSX.Element | null {
     const loadInstallments = useInstallments((s) => s.load);
     const debtsStatus = useDebts((s) => s.status);
     const debts = useDebts((s) => s.debts);
+    // Debts another user adjudicated and the user has not answered (RF8).
+    const awaiting = debts.filter(
+        (debt) =>
+            !debt.deletedAt &&
+            debt.approvalStatus === "PENDING" &&
+            (isMirror(debt) || debt.sharedId === null) &&
+            (debt.status === "OPEN" || debt.status === "PARTIALLY_PAID"),
+    ).length;
     const loadDebts = useDebts((s) => s.load);
     const savingsStatus = useSavings((s) => s.status);
     const savings = useSavings((s) => s.savings);
@@ -171,6 +180,16 @@ export default function Dashboard(): JSX.Element | null {
                                 {notices === 1
                                     ? "1 aviso de tus conexiones"
                                     : `${String(notices)} avisos de tus conexiones`}
+                            </Link>
+                        )}
+                        {awaiting > 0 && (
+                            <Link
+                                to="/deudas"
+                                className="block text-sm font-medium text-amber-700 underline-offset-2 hover:underline"
+                            >
+                                {awaiting === 1
+                                    ? "1 deuda espera tu respuesta"
+                                    : `${String(awaiting)} deudas esperan tu respuesta`}
                             </Link>
                         )}
                     </div>

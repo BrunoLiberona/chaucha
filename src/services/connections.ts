@@ -66,6 +66,14 @@ export async function unlinkContact(contactId: string): Promise<void> {
 }
 
 /**
+ * Shares a debt that existed before its person was linked (decision 117);
+ * its mirror and its new state come down with the sync turn.
+ */
+export async function shareDebt(debtId: string): Promise<void> {
+    await call("share_debt", { debt_id: debtId });
+}
+
+/**
  * Calls one of the functions, failing with why in words, and runs a sync
  * turn afterwards when it changed something.
  */
@@ -97,6 +105,9 @@ function reasonOf(message: string): string {
         invite_answered: "Ese enlace ya se usó o se canceló.",
         invite_expired: "El enlace venció. Pide uno nuevo.",
         invite_connected: "Ya están conectados.",
+        debt_unavailable:
+            "Solo se comparte una deuda abierta tuya que ya llegó a la nube. Espera a que se sincronice.",
+        debt_not_shared: "Esa persona no recibe tus deudas: su permiso no lo permite.",
     };
     return reasons[message] ?? "No se pudo conectar con la nube. Revisa tu conexión.";
 }

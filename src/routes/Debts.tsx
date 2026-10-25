@@ -10,6 +10,7 @@ import {
     contactName,
     debtDays,
     filterDebts,
+    isMirror,
     outstanding,
     readDebtFilters,
     remaining,
@@ -327,6 +328,16 @@ function DebtRow({ debt, contacts }: { debt: Debt; contacts: Contact[] }): JSX.E
                         {contactName(debt.contactId, contacts)} ·{" "}
                         {debt.dueDate ? `vence ${dayToText(debt.dueDate)}` : "sin fecha límite"}
                     </p>
+                    {debt.approvalStatus === "PENDING" && (
+                        <p className="text-sm font-medium text-amber-700">
+                            {isMirror(debt) || debt.sharedId === null
+                                ? "Espera tu respuesta"
+                                : "Espera su respuesta"}
+                        </p>
+                    )}
+                    {debt.approvalStatus === "REJECTED" && (
+                        <p className="text-sm text-slate-500">Rechazada</p>
+                    )}
                 </div>
                 <div className="shrink-0 text-right">
                     <p className="font-medium text-slate-900 tabular-nums">
