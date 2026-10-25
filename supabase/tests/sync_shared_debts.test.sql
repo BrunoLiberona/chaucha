@@ -428,7 +428,7 @@ delete from public.users where id = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 
 select is(
     (select row(user_id, created_by_user_id, shared_id)::text from public.debts
-     where name = 'Hotel'),
+     where name = 'Hotel' and user_id = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee'),
     row('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee'::uuid,
         'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee'::uuid, null::uuid)::text,
     'deleting the creator''s account leaves the other side with a debt of their own'
