@@ -13,7 +13,7 @@ set local search_path = public, extensions;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(28);
+select plan(29);
 
 select table_privs_are(
     'public', 'debts', 'authenticated',
@@ -138,7 +138,7 @@ select throws_ok(
     'nobody can register a debt for another user'
 );
 
-select throws_ok(
+select lives_ok(
     $$
         insert into public.debts (id, user_id, created_by_user_id, contact_id, direction,
                                   type_id, name, currency, amount, exchange_rate, status,
@@ -148,9 +148,13 @@ select throws_ok(
                 'PAYABLE', 'a0000000-0000-0000-0000-000000000001', 'Ajena', 'CLP', 1, 1,
                 'OPEN', 'AUTO', now(), now())
     $$,
-    '23514',
-    null,
-    'nor say someone else created it, until RF12 shares debts'
+    'a debt that says someone else created it is still registered'
+);
+
+select is(
+    (select created_by_user_id from public.debts where id = 'a8000000-0000-0000-0000-000000000003'),
+    'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'::uuid,
+    'but as its owner''s: only the server writes the mirror of a shared debt (decision 114)'
 );
 
 select throws_ok(
