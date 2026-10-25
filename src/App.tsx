@@ -8,6 +8,7 @@ import { startSync } from "./services/sync";
 import AccountEditor from "./routes/AccountEditor";
 import Accounts from "./routes/Accounts";
 import ConfirmEmail from "./routes/ConfirmEmail";
+import Connect from "./routes/Connect";
 import ContactEditor from "./routes/ContactEditor";
 import Contacts from "./routes/Contacts";
 import Dashboard from "./routes/Dashboard";
@@ -17,6 +18,7 @@ import ForgotPassword from "./routes/ForgotPassword";
 import InstallmentEditor from "./routes/InstallmentEditor";
 import Installments from "./routes/Installments";
 import Occurrences from "./routes/Occurrences";
+import Notifications from "./routes/Notifications";
 import Onboarding from "./routes/Onboarding";
 import Recurring from "./routes/Recurring";
 import RecurringEditor from "./routes/RecurringEditor";
@@ -37,6 +39,7 @@ import { useAccounts } from "./stores/accounts";
 import { useContacts } from "./stores/contacts";
 import { useDebts } from "./stores/debts";
 import { useInstallments } from "./stores/installments";
+import { useNotifications } from "./stores/notifications";
 import { useRecurring } from "./stores/recurring";
 import { useSavings } from "./stores/savings";
 import { useSession } from "./stores/session";
@@ -438,6 +441,22 @@ function App(): JSX.Element {
                         </RequireUser>
                     }
                 />
+                <Route
+                    path="/conectar"
+                    element={
+                        <RequireUser>
+                            <Connect />
+                        </RequireUser>
+                    }
+                />
+                <Route
+                    path="/avisos"
+                    element={
+                        <RequireUser>
+                            <Notifications />
+                        </RequireUser>
+                    }
+                />
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
         </BrowserRouter>
@@ -465,6 +484,7 @@ function reloadAfterPull(): void {
         useSavings,
         useStatements,
         useInstallments,
+        useNotifications,
     ];
     for (const store of stores) {
         const { status, load } = store.getState();

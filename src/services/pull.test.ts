@@ -5,7 +5,7 @@ import { db } from "../lib/db";
 import { requireSupabase } from "../lib/supabase";
 import { fakeCloud, type CloudTables } from "../test/cloud";
 import { createAccount, updateAccount, type AccountInput } from "../repositories/accounts";
-import { createContact } from "../repositories/contacts";
+import { createContact, updateContact } from "../repositories/contacts";
 import { createDebt } from "../repositories/debts";
 import { ensureDefaultTypes, listTypes } from "../repositories/transactionTypes";
 import {
@@ -181,6 +181,192 @@ describe("pullChanges", () => {
         expect(await db.discarded.toArray()).toMatchObject([
             { table: "accounts", rowId: account.id, reason: "replaced", row: account },
         ]);
+    });
+
+    describe("connections", () => {
+        it("takes the link the server wrote even when a newer local edit of the person stays", async () => {
+            // Who a person is linked to is the server's (decision 111): the
+            // cloud keeps its link whatever goes up, so this device must too.
+            const contact = await createContact(user.id, { name: "Pauly" });
+            const renamed = await updateContact(contact.id, { name: "Paulina" });
+            inCloud(
+                "contacts",
+                { ...contact, linkedUserId: "user-pauly", status: "ACCEPTED" },
+                "2026-10-14T10:00:00.000000+00:00",
+            );
+
+            const result = await pullChanges();
+
+            expect(await db.contacts.get(contact.id)).toEqual({
+                ...renamed,
+                linkedUserId: "user-pauly",
+                status: "ACCEPTED",
+            });
+            expect(await db.outbox.get(`contacts:${contact.id}`)).toBeDefined();
+            expect(result.discarded).toEqual([]);
+        });
+
+        it("takes a mirror's new terms while keeping the category chosen here", async () => {
+            // Each group of a shared debt has one writer (decision 114): the
+            // creator's terms come down even when this side's own edit stays.
+            await ensureDefaultTypes(user.id);
+            const [otros, salud] = await Promise.all([
+                listTypes(user.id).then((types) =>
+                    types.find((t) => t.isSystem && t.kind === "EXPENSE"),
+                ),
+                listTypes(user.id).then((types) => types.find((t) => t.name === "Salud")),
+            ]);
+            if (!otros || !salud) throw new Error("No default types");
+            const pauly = await createContact(user.id, { name: "Pauly" });
+            const created = await createDebt(user.id, {
+                direction: "PAYABLE",
+                contactId: pauly.id,
+                typeId: otros.id,
+                name: "Spotify",
+                currency: "CLP",
+                amount: 3000,
+                exchangeRate: 1,
+                dueDate: null,
+            });
+            const mirror = {
+                ...created,
+                createdByUserId: "user-pauly",
+                sharedId: "pauly-debt",
+                approvalStatus: "ACCEPTED" as const,
+                termsAt: "2026-10-01T00:00:00.000Z",
+                decisionAt: "2026-10-02T00:00:00.000Z",
+            };
+            await db.debts.put({
+                ...mirror,
+                typeId: salud.id,
+                updatedAt: "2099-01-01T00:00:00.000Z",
+            });
+            inCloud(
+                "debts",
+                {
+                    ...mirror,
+                    amount: 4000,
+                    baseAmount: 4000,
+                    approvalStatus: "PENDING",
+                    termsAt: "2026-10-03T00:00:00.000Z",
+                    decisionAt: "2026-10-03T00:00:00.000Z",
+                },
+                "2026-10-14T10:00:00.000000+00:00",
+            );
+
+            const result = await pullChanges();
+
+            expect(await db.debts.get(created.id)).toMatchObject({
+                typeId: salud.id,
+                amount: 4000,
+                approvalStatus: "PENDING",
+                termsAt: "2026-10-03T00:00:00.000Z",
+            });
+            expect(await db.outbox.get(`debts:${created.id}`)).toBeDefined();
+            expect(result.discarded).toEqual([]);
+        });
+
+        it("keeps an answer given here after the terms it answers, to upload it", async () => {
+            const pauly = await createContact(user.id, { name: "Pauly" });
+            await ensureDefaultTypes(user.id);
+            const otros = (await listTypes(user.id)).find(
+                (t) => t.isSystem && t.kind === "EXPENSE",
+            );
+            if (!otros) throw new Error("No default types");
+            const created = await createDebt(user.id, {
+                direction: "PAYABLE",
+                contactId: pauly.id,
+                typeId: otros.id,
+                name: "Spotify",
+                currency: "CLP",
+                amount: 3000,
+                exchangeRate: 1,
+                dueDate: null,
+            });
+            const mirror = {
+                ...created,
+                createdByUserId: "user-pauly",
+                sharedId: "pauly-debt",
+                termsAt: "2026-10-03T00:00:00.000Z",
+            };
+            await db.debts.put({
+                ...mirror,
+                approvalStatus: "ACCEPTED",
+                decisionAt: "2026-10-05T00:00:00.000Z",
+                updatedAt: "2099-01-01T00:00:00.000Z",
+            });
+            inCloud(
+                "debts",
+                { ...mirror, approvalStatus: "PENDING", decisionAt: "2026-10-03T00:00:00.000Z" },
+                "2026-10-14T10:00:00.000000+00:00",
+            );
+
+            await pullChanges();
+
+            expect((await db.debts.get(created.id))?.approvalStatus).toBe("ACCEPTED");
+        });
+
+        it("counts what the other side paid as soon as its notice comes down", async () => {
+            // A payment counts on both sides of a shared debt (decision 118).
+            await ensureDefaultTypes(user.id);
+            const salud = (await listTypes(user.id)).find((t) => t.name === "Salud");
+            if (!salud) throw new Error("No default types");
+            const pauly = await createContact(user.id, { name: "Pauly" });
+            const debt = await createDebt(user.id, {
+                direction: "RECEIVABLE",
+                contactId: pauly.id,
+                typeId: salud.id,
+                name: "Asado",
+                currency: "CLP",
+                amount: 30000,
+                exchangeRate: 1,
+                dueDate: null,
+            });
+            await db.outbox.clear();
+            inCloud(
+                "debt_payment_notices",
+                {
+                    id: "notice-1",
+                    userId: user.id,
+                    debtId: debt.id,
+                    sourceId: "payment-of-pauly",
+                    amount: 10000,
+                    paidAt: "2026-10-12T15:00:00.000Z",
+                    transactionId: null,
+                    createdAt: "2026-10-12T15:00:01.000Z",
+                    updatedAt: "2026-10-12T15:00:01.000Z",
+                    deletedAt: null,
+                },
+                "2026-10-14T10:00:00.000000+00:00",
+            );
+
+            await pullChanges();
+
+            expect(await db.debts.get(debt.id)).toMatchObject({
+                paidAmount: 10000,
+                status: "PARTIALLY_PAID",
+            });
+        });
+
+        it("takes a link written without moving the person's stamp", async () => {
+            // Linking does not change `updatedAt`, so it never beats an edit.
+            const contact = await createContact(user.id, { name: "Pauly" });
+            await db.outbox.clear();
+            inCloud(
+                "contacts",
+                { ...contact, linkedUserId: "user-pauly", status: "ACCEPTED" },
+                "2026-10-14T10:00:00.000000+00:00",
+            );
+
+            const result = await pullChanges();
+
+            expect(result.applied).toBe(1);
+            expect(await db.contacts.get(contact.id)).toMatchObject({
+                linkedUserId: "user-pauly",
+                status: "ACCEPTED",
+            });
+            expect(await db.outbox.count()).toBe(0);
+        });
     });
 
     describe("statements", () => {

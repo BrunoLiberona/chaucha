@@ -8,12 +8,14 @@ import { useContacts } from "../stores/contacts";
 import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
+import { useTransactionTypes } from "../stores/transactionTypes";
 import type {
     Contact,
     Debt,
     RecurringSplit,
     RecurringTransaction,
     ScheduledOccurrence,
+    SharedSeries,
     User,
 } from "../types";
 
@@ -27,6 +29,7 @@ const initialContacts = useContacts.getState();
 const initialRecurring = useRecurring.getState();
 const initialDebts = useDebts.getState();
 const initialSession = useSession.getState();
+const initialTypes = useTransactionTypes.getState();
 
 const stamps = {
     createdAt: "2026-01-01T12:00:00.000Z",
@@ -140,6 +143,12 @@ beforeEach(() => {
     });
     useDebts.setState(initialDebts, true);
     useDebts.setState({ status: "ready", debts: [], load: vi.fn().mockResolvedValue(undefined) });
+    useTransactionTypes.setState(initialTypes, true);
+    useTransactionTypes.setState({
+        status: "ready",
+        types: [],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
     useRecurring.setState(initialRecurring, true);
     useRecurring.setState({
         status: "ready",
@@ -208,6 +217,24 @@ describe("the circle", () => {
         if (!confirmation) throw new Error("No confirmation");
         await events.click(within(confirmation).getByRole("button", { name: "Purgar" }));
         expect(actions.purge).toHaveBeenCalledWith("carla");
+    });
+
+    it("warns that purging a linked person breaks the connection and tells them", async () => {
+        const events = userEvent.setup();
+        useContacts.setState({
+            contacts: [
+                aContact("carla", "Carla", {
+                    deletedAt: "2026-10-01T12:00:00.000Z",
+                    linkedUserId: "user-carla",
+                    status: "ACCEPTED",
+                }),
+            ],
+        });
+        renderAt("/personas");
+
+        await events.click(screen.getByRole("button", { name: "Purgar" }));
+
+        expect(await screen.findByText(/Se rompe la conexión con su cuenta/)).toBeInTheDocument();
     });
 
     it("restores a deleted person", async () => {
@@ -344,5 +371,187 @@ describe("a person", () => {
         renderAt("/personas/carla");
 
         expect(screen.getByText(/no existe o fue eliminada/)).toBeInTheDocument();
+    });
+});
+
+describe("a person's account in the App", () => {
+    beforeEach(() => {
+        useSession.setState({ user: { ...user, uid: "auth-uid", email: "bruno@correo.com" } });
+    });
+
+    it("asks for an account of one's own before connecting", () => {
+        useSession.setState({ user });
+        renderAt("/personas/ana");
+
+        expect(screen.getByText(/necesitas una cuenta tuya/)).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Invitar a la App" })).not.toBeInTheDocument();
+    });
+
+    it("invites with what the person may do and shows the link to send", async () => {
+        const events = userEvent.setup();
+        const invite = vi.fn().mockResolvedValue("http://localhost/conectar#abc");
+        useContacts.setState({ invite });
+        renderAt("/personas/ana");
+
+        await events.selectOptions(
+            screen.getByLabelText(/Lo que puede hacerte/),
+            "Sus deudas te llegan y cuentan sin revisarlas",
+        );
+        await events.click(screen.getByRole("button", { name: "Invitar a la App" }));
+
+        expect(invite).toHaveBeenCalledWith("ana", "AUTOMATIC");
+        expect(screen.getByText("http://localhost/conectar#abc")).toBeInTheDocument();
+    });
+
+    it("says why the invitation could not be made", async () => {
+        const events = userEvent.setup();
+        useContacts.setState({
+            invite: vi.fn().mockRejectedValue(new Error("No se pudo conectar con la nube.")),
+        });
+        renderAt("/personas/ana");
+
+        await events.click(screen.getByRole("button", { name: "Invitar a la App" }));
+
+        expect(screen.getByRole("alert")).toHaveTextContent("No se pudo conectar con la nube.");
+    });
+
+    it("offers to cancel an invitation still waiting for an answer", async () => {
+        const events = userEvent.setup();
+        const cancelInvite = vi.fn().mockResolvedValue(undefined);
+        useContacts.setState({
+            contacts: [aContact("ana", "Ana", { status: "PENDING" })],
+            cancelInvite,
+        });
+        renderAt("/personas/ana");
+
+        expect(screen.getByText(/esperando que la acepte/)).toBeInTheDocument();
+        await events.click(screen.getByRole("button", { name: "Cancelar invitación" }));
+
+        expect(cancelInvite).toHaveBeenCalledWith("ana");
+    });
+
+    it("changes what a linked person may do, and unlinks them after a word on their debts", async () => {
+        const events = userEvent.setup();
+        const setPermission = vi.fn().mockResolvedValue(undefined);
+        const unlink = vi.fn().mockResolvedValue(undefined);
+        useContacts.setState({
+            contacts: [
+                aContact("ana", "Ana", {
+                    status: "ACCEPTED",
+                    linkedUserId: "user-ana",
+                    debtPermission: "AUTOMATIC",
+                }),
+            ],
+            setPermission,
+            unlink,
+        });
+        renderAt("/personas/ana");
+
+        expect(screen.getByLabelText(/Lo que puede hacerte/)).toHaveValue("AUTOMATIC");
+        await events.selectOptions(screen.getByLabelText(/Lo que puede hacerte/), "NONE");
+        expect(setPermission).toHaveBeenCalledWith("ana", "NONE");
+
+        await events.click(screen.getByRole("button", { name: "Desvincular" }));
+        expect(screen.getByText(/Las deudas que ya tienen se quedan/)).toBeInTheDocument();
+        await events.click(screen.getByRole("button", { name: "Desvincular" }));
+        expect(unlink).toHaveBeenCalledWith("ana");
+    });
+});
+
+describe("what a linked person splits with the user", () => {
+    const spotify: SharedSeries = {
+        ...stamps,
+        id: "spotify",
+        userId: "user-1",
+        contactId: "ana",
+        sourceId: "recurrence-of-ana",
+        name: "Spotify",
+        currency: "CLP",
+        typeId: "salud",
+        exchangeRate: 1,
+        approvalStatus: "PENDING",
+        decisionAt: null,
+        overlapDismissed: false,
+    };
+    let answerSeries: Mock;
+    let dismissOverlap: Mock;
+
+    beforeEach(() => {
+        answerSeries = vi.fn().mockResolvedValue(undefined);
+        dismissOverlap = vi.fn().mockResolvedValue(undefined);
+        useSession.setState({ user: { ...user, uid: "auth-uid", email: "bruno@correo.com" } });
+        useContacts.setState({
+            contacts: [aContact("ana", "Ana", { status: "ACCEPTED", linkedUserId: "user-ana" })],
+        });
+        useTransactionTypes.setState({
+            status: "ready",
+            types: [
+                {
+                    ...stamps,
+                    id: "salud",
+                    userId: "user-1",
+                    parentId: null,
+                    name: "Salud",
+                    icon: "💊",
+                    color: "#64748b",
+                    kind: "EXPENSE",
+                    isSystem: false,
+                },
+            ],
+            load: vi.fn().mockResolvedValue(undefined),
+        });
+        useDebts.setState({
+            series: [spotify],
+            sharedOccurrences: [
+                {
+                    ...stamps,
+                    id: "part-1",
+                    userId: "user-1",
+                    seriesId: "spotify",
+                    sourceId: "occurrence-of-ana",
+                    date: "2026-11-28",
+                    amount: 40000,
+                    status: "PENDING",
+                },
+            ],
+            answerSeries,
+            dismissOverlap,
+        });
+    });
+
+    it("shows the user's part of each payment, and is accepted", async () => {
+        const events = userEvent.setup();
+        renderAt("/personas/ana");
+
+        expect(screen.getByRole("heading", { name: "Te comparte «Spotify»" })).toBeInTheDocument();
+        expect(screen.getByRole("list", { name: "Tus partes" })).toHaveTextContent("28/11/2026");
+        await events.click(screen.getByRole("button", { name: "Aceptar" }));
+
+        expect(answerSeries).toHaveBeenCalledWith("spotify", "ACCEPTED", 1);
+    });
+
+    it("points at a recurrence of the user's own that looks like it, which can be set aside", async () => {
+        // The Isapre of the fixtures is due the same month for twice the part.
+        const events = userEvent.setup();
+        useDebts.setState({
+            sharedOccurrences: [
+                {
+                    ...stamps,
+                    id: "part-1",
+                    userId: "user-1",
+                    seriesId: "spotify",
+                    sourceId: "occurrence-of-ana",
+                    date: "2026-10-05",
+                    amount: 80000,
+                    status: "PENDING",
+                },
+            ],
+        });
+        renderAt("/personas/ana");
+
+        expect(screen.getByText(/ya lo tengas como tu recurrencia «Isapre»/)).toBeInTheDocument();
+        await events.click(screen.getByRole("button", { name: "No es lo mismo" }));
+
+        expect(dismissOverlap).toHaveBeenCalledWith("spotify");
     });
 });

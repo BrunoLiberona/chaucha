@@ -20,6 +20,57 @@ export const REMOTE_TABLES: Record<SyncedTable, string> = {
     transactions: "transactions",
     transactionItems: "transaction_items",
     debts: "debts",
+    notifications: "notifications",
+    debtPaymentNotices: "debt_payment_notices",
+    sharedSeries: "shared_series",
+    sharedOccurrences: "shared_occurrences",
+};
+
+/**
+ * RF12b. Columns of a synced row that another writer owns, so they do not
+ * follow the row's `updatedAt` (decision 111). A group with a `stamp` follows
+ * its own stamp instead; one without is the server's, and the cloud's value
+ * always stands, as the cloud keeps it whatever a device uploads.
+ */
+export const OWNED_COLUMNS: Partial<
+    Record<SyncedTable, { columns: string[]; stamp: string | null }[]>
+> = {
+    contacts: [{ columns: ["linkedUserId", "status"], stamp: null }],
+    // A shared debt (decision 114): who created it and what it mirrors are
+    // the server's, its terms the creator's, and its answer the other side's.
+    // Neither moves the row's `updatedAt` when the server writes it onto the
+    // other side's row.
+    debts: [
+        { columns: ["createdByUserId", "sharedId"], stamp: null },
+        {
+            columns: ["name", "amount", "currency", "dueDate", "direction", "deletedAt", "status"],
+            stamp: "termsAt",
+        },
+        { columns: ["approvalStatus"], stamp: "decisionAt" },
+    ],
+    // A notice is the server's but for the transaction that records it
+    // (decision 118).
+    debtPaymentNotices: [
+        {
+            columns: ["debtId", "sourceId", "amount", "paidAt", "deletedAt", "createdAt"],
+            stamp: null,
+        },
+    ],
+    // A shared series is the creator's but for what the user decides of it,
+    // and its parts only the server's (decision 119).
+    sharedSeries: [
+        {
+            columns: ["contactId", "sourceId", "name", "currency", "deletedAt", "createdAt"],
+            stamp: null,
+        },
+        { columns: ["approvalStatus", "exchangeRate"], stamp: "decisionAt" },
+    ],
+    sharedOccurrences: [
+        {
+            columns: ["seriesId", "sourceId", "date", "amount", "status", "deletedAt", "createdAt"],
+            stamp: null,
+        },
+    ],
 };
 
 /**

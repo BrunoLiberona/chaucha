@@ -114,6 +114,8 @@ export default function TransferEditor(): JSX.Element | null {
     const loadRecurring = useRecurring((s) => s.load);
     const debtsStatus = useDebts((s) => s.status);
     const debts = useDebts((s) => s.debts);
+    const sharedSeries = useDebts((s) => s.series);
+    const sharedOccurrences = useDebts((s) => s.sharedOccurrences);
     const loadDebts = useDebts((s) => s.load);
     const statementsStatus = useStatements((s) => s.status);
     const statements = useStatements((s) => s.statements);
@@ -186,6 +188,7 @@ export default function TransferEditor(): JSX.Element | null {
                 purchases,
                 occurrences: [...occurrences, ...cuotas],
                 splits: [...splits, ...installmentSplits],
+                shared: { series: sharedSeries, occurrences: sharedOccurrences },
             },
             debts,
             accounts,

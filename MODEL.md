@@ -129,6 +129,17 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 107 | Una compra en cuotas va en una tarjeta en la moneda base | Las cuotas en Chile se pactan en pesos, y una tarjeta en otra moneda pediría una tasa para proyectarlas como la de la decisión 44, sin un caso que lo justifique. Lo valida el cliente, porque cruza la tarjeta y el usuario |
 | 108 | Un movimiento anclado a una facturación ya cerrada cuenta para lo que muestra el banco aunque su fecha sea posterior | La fecha de un movimiento decide su presupuesto, y el usuario mueve una cuota al mes siguiente para que pese ahí (decisión 98); el banco, en cambio, la cobró al cierre de su facturación. Al despejar el saldo inicial (decisión 95), una cuota confirmada ya libera su amortización de la reserva, y si su cargo quedaba fuera del saldo de ese día por la fecha, la deuda inicial lo absorbía y la lista lo contaba dos veces. Un movimiento con `statementId` de una facturación que cerró hasta el día escrito se cuenta en ese día; uno movido a una facturación posterior sigue en su propia fecha, que es cuando el banco lo muestra |
 | 109 | Una cuota vence el día en que se paga su facturación, no el de su cierre | Una cuota se paga con la plata del mes en que se paga la facturación, y el usuario movía a mano la fecha de cada una al mes siguiente para que pesara ahí, lo que solo podía hacer con las que ya se podían confirmar: las otras seguían pesando en el mes del cierre. Ahora `date` es el `dueDate` de su facturación, el que el usuario le haya dado o el que propone el día de pago para una que todavía no existe, y lo sigue cuando se mueve. El mes no queda fijo: una tarjeta que cierra el 25 y se paga el 5 la lleva al mes siguiente, una que cierra el 5 y se paga el 20 la deja en el mismo, y una sin día de pago la deja en el cierre. `scheduledDate` sigue diciendo qué facturación la cobra, y es por él, no por `date`, que se la busca en una facturación; confirmarla precarga el día de pago, la transacción queda anclada a su facturación por `statementId` (decisión 98) y cuenta en el saldo desde el cierre (decisión 108). Las deudas de su reparto vencen también ese día. Una compra normal con tarjeta sigue pesando el día en que se hizo: la cuota es un cobro mensual, no el consumo |
+| 110 | Una conexión se pide con un enlace de un solo uso, no por correo | Quien invita genera desde la persona un enlace `/conectar#<token>` que vale 7 días y se comparte por fuera de la App; solo se guarda el hash del token, y el token viaja en el `#`, que no llega a ningún servidor. Quien lo abre ve el nombre de quien invita y nada más, elige qué persona de su círculo es o la crea, y qué le permite, y acepta o rechaza. Nadie busca cuentas por correo, no hace falta SMTP, y ninguna tabla queda legible entre usuarios: lo que un lado sabe del otro pasa por funciones `security definer` (`0019_connections.sql`) que revisan cada id contra quien llama, y lo compartido llega como filas propias del otro lado |
+| 111 | El vínculo de una persona lo escribe el servidor | `Contact.linkedUserId` y `status` no siguen `updatedAt`: un trigger conserva lo guardado cuando sube una persona, y la bajada siempre toma los de la nube, también cuando una edición local de la persona se queda. Si no, cualquiera se conectaría con otra cuenta escribiendo su id en su propia persona. El servidor los escribe sin mover `updatedAt`, para no ganarle a un cambio de nombre. `debtPermission` sí es del dueño: lo que le permite hacer a esa persona |
+| 112 | Desvincular, purgar a la persona o borrar la cuenta rompe la conexión de los dos lados, y se avisa | Las dos personas quedan sin cuenta detrás, y lo que compartían deja de estarlo (decisiones 116 y 119). Borrar un usuario rompe sus conexiones antes de que nada se borre en cascada. Eliminar la persona, que es lógico, no rompe nada |
+| 113 | Lo que pasa del otro lado de una conexión se avisa con filas que escribe el servidor | Tabla `notifications`, sincronizada como las demás y sin Realtime: llega con la siguiente bajada, al arrancar, al volver el foco y cada minuto. "Entendido" la deja como lápida, que llega a todos los dispositivos. `name` es como el usuario llama a la otra persona, guardado para cuando se purgue. Lo que es un estado y no un hecho, como una deuda por responder, se cuenta de las filas y no se avisa aparte |
+| 114 | Una deuda compartida tiene tres grupos de columnas, cada uno con un solo escritor | Las condiciones (nombre, monto, moneda, fecha límite, dirección, anulada y eliminada) son de quien la creó y las sella `termsAt`; la respuesta (`approvalStatus`) es de la contraparte y la sella `decisionAt`; lo demás es de cada lado sobre su propia fila. El servidor escribe un grupo en la fila del otro sin mover su `updatedAt`, y tanto la subida como la bajada deciden cada grupo por su marca, así que una aceptación hecha sin conexión no se pierde contra un cambio de monto. `createdByUserId` y `sharedId` son solo del servidor: una fila nueva es siempre del dueño y no está compartida. Revisa la decisión 17 para estas filas |
+| 115 | Cada lado clasifica una deuda compartida en su propio presupuesto | La fila espejo llega en el comodín de gasto de la contraparte, con su persona y, si comparten moneda base, la tasa de quien la creó; si no, llega pendiente aunque el permiso sea automático, porque falta la tasa de ese lado. La categoría deja de ser un campo definitorio. Revisa las decisiones 7 y 10 |
+| 116 | El servidor propaga los cambios de una deuda compartida | `0020_shared_debts.sql`. Una deuda nueva con una persona conectada crea su espejo si la contraparte se lo permite; sin permiso no se comparte. Con revisión manual, subir el monto, invertir la dirección o pasarla a una moneda sin tasa la deja pendiente de nuevo, y una respuesta dada antes del cambio no acepta las condiciones nuevas. Eliminarla la elimina para los dos y se avisa; rechazarla se le avisa a quien la creó. Rota la conexión, cada lado se queda con la suya como deuda propia, que edita entera; una del creador que esperaba respuesta queda como si nunca se hubiera pedido |
+| 117 | Solo las deudas nuevas se comparten solas | Las abiertas de antes de conectarse se comparten a pedido, con "Compartir con", y llevan los pagos que ya tenían; las saldadas no. Compartir todo al conectarse le mandaría a la otra persona historia que nunca acordó, con nombres que el usuario escribió para sí |
+| 118 | Un pago de una deuda compartida llega al otro lado como aviso de pago | `DebtPaymentNotice` (`0021_payment_notices.sql`): lo escribe el servidor en la fila del otro lado y cuenta en lo pagado de los dos. Anotarlo en una cuenta propia crea una transacción enlazada que nunca cuenta por sí sola ni se avisa de vuelta; si el pago de origen se elimina, el aviso se va y esa transacción queda sin pago detrás, a la vista para eliminarla. Sumar los pagos de los dos lados sin enlazarlos contaría dos veces el mismo pago, y contar solo los propios dejaría a cada lado con un saldo distinto de la misma deuda |
+| 119 | Lo que otro usuario reparte con uno se proyecta mes a mes, no solo al pagarse | `SharedSeries` y `SharedOccurrence` (`0022_shared_series.sql`): por cada recurrencia o compra en cuotas que alguien conectado reparte con el usuario, el servidor escribe la serie y la parte de cada instancia, con los repartos que se pasan reducidos en proporción (decisión 49). Aceptada, cada parte pendiente compromete su mes en la categoría que el usuario eligió, hasta que se paga y llega la deuda en su lugar, aceptada y en esa categoría mientras no pida más que lo proyectado. Al conectarse se proyecta lo que ya se repartía. Revisa la decisión 14: siguen sin crearse deudas futuras, pero quien recibe ve lo que le va a tocar antes de que el otro pague, y quien reparte sigue viendo solo su parte |
+| 120 | Una recurrencia propia que se parece a lo compartido se avisa, no se descuenta sola | Una recurrencia propia no dice con quién se comparte, así que la señal es una instancia pendiente en el mismo mes por un monto a ±10 % de una parte. El aviso ofrece quitar la recurrencia propia, que se lleva sus pendientes y deja las pagadas, o dejarla ("No es lo mismo"), recordado en la serie. Omitir sola la instancia propia se equivocaría con cualquier parecido de monto |
 
 ---
 
@@ -170,7 +181,35 @@ RF8 permite añadir personas *"pudiendo"* asociarlas a una cuenta existente: el 
 
 `debtPermission` tiene tres estados y no dos, porque RF8 distingue entre no tener permiso, requerir revisión manual, y adjudicar automáticamente.
 
-Hasta RF12 una persona es solo un nombre: `linkedUserId` es null y `status` y `debtPermission` valen `NONE`. Vincularla, las solicitudes y los permisos necesitan que la otra persona vea algo en la nube.
+**Conexiones** (RF12b). Una persona se vincula a una cuenta de la App con un enlace de invitación (decisión 110); al aceptarlo, la persona de cada lado queda con `linkedUserId` apuntando a la cuenta del otro y `status = ACCEPTED`. `status` es `PENDING` mientras el enlace espera, `REJECTED` si lo rechazaron y `NONE` sin cuenta detrás. Los dos los escribe solo el servidor (decisión 111). `debtPermission` es lo que el dueño le permite a esa persona: con `NONE` sus deudas no le llegan; con `MANUAL_REVIEW` le llegan pendientes; con `AUTOMATIC`, aceptadas. Romper la conexión deja a las dos sin vínculo y avisa al otro lado (decisión 112).
+
+### ConnectionInvite
+
+```
+ConnectionInvite
+  userId: User [FK]          // quien invita
+  contactId: Contact [FK]    // su persona para el invitado
+  tokenHash: Bytes           // SHA-256 del token; el token no se guarda
+  status: PENDING | ACCEPTED | REJECTED | REVOKED
+  expiresAt: Date            // 7 días
+  answeredBy: User? [FK]
+```
+
+Solo en Postgres: no se sincroniza ni la escribe ningún cliente. La crean y la responden las funciones de `0019_connections.sql` (`create_invite`, `preview_invite`, `accept_invite`, `reject_invite`, `cancel_invite`), y quien invita solo la puede leer. Un enlace nuevo para la misma persona revoca el anterior.
+
+### Notification
+
+```
+Notification
+  userId: User [FK]
+  kind: NotificationKind
+  contactId: Contact? [FK]   // la persona del usuario para el otro lado
+  name: String               // cómo la llamaba el usuario
+  debtId: Debt? [FK]         // la deuda de la que se avisa, si es de una
+  subject: String?           // su nombre
+```
+
+Lo que pasó del otro lado de una conexión (decisión 113). La escribe el servidor; el usuario solo la deja como lápida al leerla.
 
 Eliminarla es un borrado lógico (decisión 6) que deja vigentes sus repartos; purgarla se los lleva (decisión 46).
 
@@ -437,7 +476,7 @@ Cómo pesa en el presupuesto depende de la dirección (decisión 15). Una deuda 
 
 El costo (decisión 5) es que una deuda entre dos usuarios conectados existe como **dos filas espejo**, una por dueño, que hay que mantener sincronizadas. `sharedId` es lo que permite encontrar la fila espejo para propagarle un cambio; lo genera quien crea la deuda y queda idéntico en ambas.
 
-**Quién puede editar (decisión 10).** Solo la parte que creó la deuda, es decir, la fila donde `userId = createdByUserId`. Con eso desaparece el escenario de ediciones simultáneas. La restricción alcanza únicamente a los **campos definitorios** —`amount`, `dueDate`, `name`, `typeId`, `direction`—; cada lado sigue siendo dueño de lo suyo:
+**Quién puede editar (decisión 10).** Solo la parte que creó la deuda, es decir, la fila donde `userId = createdByUserId`. Con eso desaparece el escenario de ediciones simultáneas. La restricción alcanza únicamente a los **campos definitorios** —`amount`, `currency`, `dueDate`, `name`, `direction`, anularla y eliminarla—; cada lado sigue siendo dueño de lo suyo, también de su categoría y su tasa (decisión 115):
 
 | Acción | Creador | Contraparte |
 |---|---|---|
@@ -451,7 +490,7 @@ Que la contraparte pueda registrar pagos sin poder editar es lo que hace usable 
 
 Si la conexión se rompe —por ejemplo al purgar el contacto— la fila deja de tener espejo y su dueño recupera la edición completa, para que nadie quede con una deuda inmutable para siempre.
 
-**Propagación (decisión 7).** Las ediciones del creador se aplican directamente en la fila espejo, con una excepción: cuando el `debtPermission` de la contraparte es `MANUAL_REVIEW`, todo cambio que **aumente** lo que ella debe —subir `amount` o invertir `direction`— vuelve a `approvalStatus = PENDING`. Sin esa excepción el permiso no significaría nada: bastaría crear una deuda pequeña, esperar la aprobación y después editarla al monto real. Bajar el monto, o cambiar nombre, tipo o fecha límite, se aplica directo porque nunca perjudica a la contraparte.
+**Propagación (decisión 7).** Las ediciones del creador se aplican directamente en la fila espejo, con una excepción: cuando el `debtPermission` de la contraparte es `MANUAL_REVIEW`, todo cambio que **aumente** lo que ella debe —subir `amount` o invertir `direction`— vuelve a `approvalStatus = PENDING`. Sin esa excepción el permiso no significaría nada: bastaría crear una deuda pequeña, esperar la aprobación y después editarla al monto real. Bajar el monto, o cambiar el nombre o la fecha límite, se aplica directo porque nunca perjudica a la contraparte. Pasarla a una moneda en la que la contraparte no tiene tasa también la deja pendiente (decisión 116).
 
 **Pago en exceso.** Si una edición deja `paidAmount > amount`, la deuda queda sobrepagada. No se corrige automáticamente: la interfaz muestra el excedente y ofrece generar una **deuda inversa** por la diferencia, con `direction` invertida y `originDebtId` apuntando a la original. Es una acción explícita del usuario — que una edición de la contraparte haga aparecer sola una deuda nueva sería sorprendente.
 
@@ -463,7 +502,25 @@ Las transacciones de pago ya registradas **no se tocan** en ninguno de estos cas
 
 **Pagos.** Un pago es una transacción con `paidDebtId`: sale de la cuenta en una deuda en contra y entra en una a favor, va en la moneda de la deuda desde cualquier cuenta, diciendo lo cargado si la cuenta está en otra (decisión 56). El pago de una deuda en contra se adjudica a otras personas como cualquier gasto que sale de la cuenta (decisión 80); el cobro de una a favor no, porque entra. Una deuda sin persona no se paga hasta que se le asigne una. En Postgres, un trigger deriva `paidAmount` y el estado en cada escritura de la deuda, y otro diferido al commit los recalcula cuando cambia un pago o uno de sus ítems, así que lo que mande el cliente en `paidAmount` no cuenta.
 
-Hasta RF12 ninguna deuda es compartida: `createdByUserId` es siempre el dueño, `sharedId` es null y `approvalStatus` vale `AUTO`.
+**Compartida** (RF12b). Una deuda con una persona conectada, que se lo permite, se comparte: el servidor escribe su espejo en la cuenta de la otra persona, con la dirección invertida, la persona de ese lado y su comodín de gasto (decisiones 115 y 116). `sharedId` es el id de la fila de quien la creó, en las dos filas, y es null en una deuda que no se comparte. Cada grupo de columnas tiene un solo escritor: las condiciones son del creador y las sella `termsAt`, la respuesta es de la contraparte y la sella `decisionAt`, y lo demás es de cada lado (decisión 114). Una deuda que no se comparte vale `AUTO`. Las de antes de conectarse se comparten a pedido (decisión 117).
+
+Lo pagado de una deuda compartida suma también los avisos de lo que pagó el otro lado, y deja fuera las transacciones que los anotan (decisión 118).
+
+### DebtPaymentNotice
+
+```
+DebtPaymentNotice
+  userId: User [FK]
+  debtId: Debt [FK]               // la fila propia de la deuda compartida
+  sourceId: ID                    // el pago del otro lado; solo el id
+  amount: Number                  // lo que pagó, en la moneda de la deuda
+  paidAt: Date
+  transactionId: Transaction? [FK] // la transacción propia que lo anota
+```
+
+`UNIQUE (userId, sourceId)`
+
+Un pago que registró el otro lado de una deuda compartida (decisión 118). Lo escribe el servidor y sigue al pago: editarlo cambia el aviso y eliminarlo lo deja como lápida. Lo único del usuario es `transactionId`: anotarlo en una cuenta propia, en la moneda de la deuda, mueve el saldo de esa cuenta sin contar dos veces.
 
 ### Transfer
 
@@ -623,6 +680,42 @@ Ejecutar una instancia es un traspaso (RF5) de la cuenta de origen a la de desti
 
 Restricción: los modos calculados (`REMAINING_BUDGET`, `REMAINING_INCOME`) exigen `currency = User.baseCurrency`, y con ellos `minAmount` y `maxAmount` van también en moneda base. Se resuelven a partir de cifras del mes que solo existen en moneda base, así que *"ahorra lo que sobre del presupuesto, pero en dólares"* no tiene un monto bien definido: dependería de la tasa del día de ejecución y el ahorro cambiaría de tamaño según cuándo se resuelva. `FIXED` sí funciona en cualquier moneda.
 
+### SharedSeries
+
+```
+SharedSeries
+  userId: User [FK]
+  contactId: Contact? [FK]   // la persona del usuario para quien reparte
+  sourceId: ID               // la recurrencia o la compra de quien reparte; solo el id
+  name: String
+  currency: Currency
+  typeId: TransactionType [FK]
+  exchangeRate: Number
+  approvalStatus: PENDING | ACCEPTED | REJECTED
+  decisionAt: Date?
+  overlapDismissed: Boolean
+```
+
+`UNIQUE (userId, sourceId)`
+
+Una recurrencia o una compra en cuotas que alguien conectado reparte con el usuario (decisión 119). El nombre, la moneda y si sigue existiendo son de quien reparte; la categoría, la tasa y la respuesta, del usuario. Llega en el comodín de gasto, pendiente con revisión manual y aceptada con el permiso automático. `overlapDismissed` dice que el usuario dejó el aviso de una recurrencia propia parecida (decisión 120). Se va si se deja de repartir, si se elimina lo repartido o si se rompe la conexión, y vuelve, con su respuesta, si se reparte otra vez.
+
+### SharedOccurrence
+
+```
+SharedOccurrence
+  userId: User [FK]
+  seriesId: SharedSeries [FK]
+  sourceId: ID        // la instancia de quien reparte; solo el id
+  date: Date
+  amount: Number      // la parte del usuario, en la moneda de la serie
+  status: OccurrenceStatus
+```
+
+`UNIQUE (userId, sourceId)`
+
+La parte del usuario en una instancia de una serie compartida, tal como está la instancia de quien reparte: la fecha, la parte con los repartos reducidos en proporción (decisión 49) y si se pagó o se omitió. La escribe solo el servidor. Pendiente y con la serie aceptada, compromete su mes; pagada, cuenta su deuda en su lugar.
+
 ### ScheduledOccurrence
 
 ```
@@ -704,6 +797,12 @@ erDiagram
     TransactionItem      ||--o| Debt : origina
     Debt                 }o--|| TransactionType : clasifica
     Debt                 }o--|| Contact : "contraparte"
+    Contact              ||--o{ ConnectionInvite : "invitada por"
+    User                 ||--o{ Notification : recibe
+    Debt                 ||--o{ DebtPaymentNotice : "pagada por el otro lado"
+    DebtPaymentNotice    |o--o| Transaction : "anotado en"
+    Contact              ||--o{ SharedSeries : "te comparte"
+    SharedSeries         ||--o{ SharedOccurrence : "tu parte"
 ```
 
 ---
@@ -718,6 +817,7 @@ erDiagram
 | `DebtDirection` | RECEIVABLE (a favor), PAYABLE (en contra) |
 | `DebtStatus` | OPEN, PARTIALLY_PAID, PAID, CANCELLED |
 | `ApprovalStatus` | AUTO, PENDING, ACCEPTED, REJECTED |
+| `NotificationKind` | CONNECTION_ACCEPTED, CONNECTION_REJECTED, CONNECTION_BROKEN, DEBT_REJECTED, DEBT_DELETED |
 | `ScheduleStatus` | ACTIVE, PAUSED, FINISHED |
 | `OccurrenceStatus` | PENDING, PAID, SKIPPED |
 | `SavingAmountMode` | FIXED, REMAINING_BUDGET, REMAINING_INCOME |
@@ -783,7 +883,7 @@ Los comodines no se pueden purgar, porque no habría a dónde reasignar sus prop
 | `Debt` (saldada) | `contactId` | `SET NULL` |
 | `RecurringSplit` | `contactId` | `CASCADE` — una parte de nadie no significa nada (decisión 46) |
 
-Si el contacto tenía `linkedUserId`, purgarlo rompe la conexión, lo que hay que propagar al otro lado: la fila espejo de la contraparte queda sin vínculo y debe notificarse.
+Si el contacto tenía `linkedUserId`, purgarlo rompe la conexión de los dos lados y se le avisa a la contraparte (decisión 112): las deudas compartidas quedan cada una como deuda propia de su lado, y las series que se compartían se van.
 
 ---
 
@@ -838,6 +938,15 @@ En cada vuelta, antes de subir (decisión 64), la aplicación pide a cada tabla 
 - **Un purgado** se repite con las reglas de su entidad: las referencias a una cuenta o a una persona quedan en null, y las de un tipo pasan al comodín. Una deuda abierta de este dispositivo para una persona purgada queda sin persona (decisión 47).
 - Después se recalcula `paidAmount` de las deudas que la bajada tocó, con los pagos de este dispositivo que todavía no subieron (decisión 17), y se recargan las pantallas abiertas, que regeneran las instancias.
 
+### Lo compartido entre usuarios
+
+RF12b. Ninguna tabla se lee entre usuarios: lo que una persona conectada comparte con el usuario llega como filas propias, que el servidor escribe en su cuenta con funciones `security definer`, y que suben y bajan como cualquier otra (decisión 110). Esas filas tienen columnas que no escribe su dueño:
+
+- **Del servidor**, que siempre manda: el vínculo de una persona (decisión 111), quién creó una deuda y qué fila refleja, y todo lo de un aviso de pago, una serie o una parte, salvo lo que el usuario decide de ellas.
+- **De otro usuario**, con su propia marca: las condiciones de una deuda compartida, selladas por `termsAt`, y la respuesta, por `decisionAt` (decisión 114). Gana la marca más nueva del grupo, no la de la fila.
+
+El servidor escribe sobre la fila del otro lado sin mover su `updatedAt`, así que lo que ese lado edite después sigue ganando por la regla base. Un trigger en cada tabla impide que una subida cambie lo que no es de quien sube, y la bajada mezcla con `OWNED_COLUMNS` de `src/services/rows.ts`. Como una subida es un upsert y el trigger de inserción ve la fila primero, ese trigger deja pasar una fila que ya existe para que la decida el de actualización.
+
 ### Qué se le avisa al usuario
 
 RF12 pide notificar cuando la resolución descarta cambios propios. Con la regla base eso es detectable: si al sincronizar la versión remota gana sobre una edición local que todavía no se había enviado, hubo una pérdida real y hay que decirlo. Las tres excepciones de arriba, en cambio, no descartan nada —suman, o eligen la única opción coherente— y no necesitan aviso.
@@ -872,8 +981,11 @@ gastado(T, M)       = − Σ TransactionItem.baseAmount                       //
 
 comprometido(T, M)  = Σ MAX(0, Debt.baseAmount - Debt.paidBaseAmount)
                         donde typeId = T, direction = PAYABLE,
-                              status abierto, approvalStatus ≠ PENDING,
+                              status abierto, approvalStatus ∉ {PENDING, REJECTED},
                               y dueDate cae en M
+                    + Σ SharedOccurrence.amount × SharedSeries.exchangeRate
+                        donde su serie tiene typeId = T y approvalStatus = ACCEPTED,
+                              status = PENDING, y date cae en M (decisión 119)
                     + Σ MAX(0, ScheduledOccurrence.baseAmount - reparto(o))
                         donde recurringTransactionId ≠ null o installmentPurchaseId ≠ null,
                               status = PENDING,
@@ -948,7 +1060,8 @@ Los ahorros de un mismo mes se resuelven en orden de `scheduledDate`, y cada uno
 - Los ingresos no entran en las fórmulas por categoría: los presupuestos son solo de tipos `EXPENSE`.
 - `adjudicado` usa el monto total de la deuda, no el saldo pendiente: lo que fija cuánto del gasto fue propio es el reparto acordado, no cuánto se ha cobrado. Si usara el saldo, cobrar en agosto una deuda de junio cambiaría las cifras de junio.
 - Una deuda a favor anulada o eliminada deja en `adjudicado` solo lo que ya se cobró, y el resto del gasto vuelve a ser del usuario (decisión 50). Es correcto —nadie va a pagar esa parte— pero mueve las cifras de un mes pasado, así que la interfaz lo advierte al anular o eliminar. Una rechazada (RF12) sigue la misma regla.
-- Las deudas pendientes de aprobación no entran en `adjudicado`, por el mismo criterio de RF8 que las mantiene fuera de `comprometido` hasta ser aceptadas.
+- Las deudas pendientes de aprobación no entran en `adjudicado`, por el mismo criterio de RF8 que las mantiene fuera de `comprometido` hasta ser aceptadas. Las rechazadas tampoco.
+- Lo que otro usuario reparte con el usuario compromete su parte de cada instancia pendiente mientras la serie esté aceptada, en la categoría elegida para ella; pagada la instancia, la deuda que llega toma su lugar en el mismo mes (decisión 119).
 - Toda la agregación opera sobre columnas en moneda base congeladas al registrar —`TransactionItem.baseAmount` y `Debt.baseAmount` / `paidBaseAmount`—, nunca sobre los montos en su moneda original.
 - Las ocurrencias son la excepción a lo anterior: su `baseAmount` es una proyección con la última tasa conocida y se re-resuelve mientras la ocurrencia siga `PENDING` (decisión 16). Solo alimenta cifras que ya son proyecciones —`comprometido`, `ahorroProgramado`, `ingresoEsperado`—, nunca `gastado`.
 - Las patas de traspaso se excluyen de `gastado` por dos vías redundantes: su tipo es `kind = TRANSFER` y tienen `transferId`.

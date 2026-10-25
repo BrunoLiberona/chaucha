@@ -3,6 +3,7 @@ import { useEffect, useId, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { MonthPicker } from "../components/monthPicker";
 import { monthFigures, type CategoryFigures } from "../lib/budget";
+import { isMirror } from "../lib/debts";
 import { useRememberSearch } from "../lib/listSearch";
 import { formatMoney } from "../lib/money";
 import { addDays, addMonths } from "../lib/recurrence";
@@ -15,6 +16,7 @@ import { useInstallments } from "../stores/installments";
 import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
+import { useNotifications } from "../stores/notifications";
 import { useSync } from "../stores/sync";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
@@ -34,6 +36,8 @@ import type { YearMonth } from "../types";
 export default function Dashboard(): JSX.Element | null {
     const user = useSession((s) => s.user);
     const sync = useSync();
+    const notices = useNotifications((s) => s.notifications.length);
+    const loadNotifications = useNotifications((s) => s.load);
     const accountsStatus = useAccounts((s) => s.status);
     const accounts = useAccounts((s) => s.accounts);
     const loadAccounts = useAccounts((s) => s.load);
@@ -57,6 +61,20 @@ export default function Dashboard(): JSX.Element | null {
     const loadInstallments = useInstallments((s) => s.load);
     const debtsStatus = useDebts((s) => s.status);
     const debts = useDebts((s) => s.debts);
+    const sharedSeries = useDebts((s) => s.series);
+    const sharedOccurrences = useDebts((s) => s.sharedOccurrences);
+    // Debts another user adjudicated and the user has not answered (RF8).
+    const awaiting = debts.filter(
+        (debt) =>
+            !debt.deletedAt &&
+            debt.approvalStatus === "PENDING" &&
+            (isMirror(debt) || debt.sharedId === null) &&
+            (debt.status === "OPEN" || debt.status === "PARTIALLY_PAID"),
+    ).length;
+    // What another user splits with this one, not answered yet (decision 119).
+    const unanswered = sharedSeries.filter(
+        (series) => !series.deletedAt && series.approvalStatus === "PENDING",
+    );
     const loadDebts = useDebts((s) => s.load);
     const savingsStatus = useSavings((s) => s.status);
     const savings = useSavings((s) => s.savings);
@@ -64,6 +82,10 @@ export default function Dashboard(): JSX.Element | null {
     const loadSavings = useSavings((s) => s.load);
     const [searchParams, setSearchParams] = useSearchParams();
     useRememberSearch("/dashboard", searchParams);
+
+    useEffect(() => {
+        void loadNotifications();
+    }, [loadNotifications]);
 
     useEffect(() => {
         void loadAccounts();
@@ -110,6 +132,7 @@ export default function Dashboard(): JSX.Element | null {
             purchases,
             occurrences: [...occurrences, ...cuotas],
             splits: [...splits, ...installmentSplits],
+            shared: { series: sharedSeries, occurrences: sharedOccurrences },
         },
         debts,
         accounts,
@@ -155,6 +178,40 @@ export default function Dashboard(): JSX.Element | null {
                             <p className="text-sm text-slate-600">
                                 Modo local — solo en este dispositivo
                             </p>
+                        )}
+                        {notices > 0 && (
+                            <Link
+                                to="/avisos"
+                                className="block text-sm font-medium text-amber-700 underline-offset-2 hover:underline"
+                            >
+                                {notices === 1
+                                    ? "1 aviso de tus conexiones"
+                                    : `${String(notices)} avisos de tus conexiones`}
+                            </Link>
+                        )}
+                        {awaiting > 0 && (
+                            <Link
+                                to="/deudas"
+                                className="block text-sm font-medium text-amber-700 underline-offset-2 hover:underline"
+                            >
+                                {awaiting === 1
+                                    ? "1 deuda espera tu respuesta"
+                                    : `${String(awaiting)} deudas esperan tu respuesta`}
+                            </Link>
+                        )}
+                        {unanswered.length > 0 && (
+                            <Link
+                                to={
+                                    unanswered[0].contactId
+                                        ? `/personas/${unanswered[0].contactId}`
+                                        : "/personas"
+                                }
+                                className="block text-sm font-medium text-amber-700 underline-offset-2 hover:underline"
+                            >
+                                {unanswered.length === 1
+                                    ? "1 gasto compartido espera tu respuesta"
+                                    : `${String(unanswered.length)} gastos compartidos esperan tu respuesta`}
+                            </Link>
                         )}
                     </div>
                     <nav className="flex flex-wrap gap-1">
@@ -520,10 +577,11 @@ function CategoryRow({
         committed,
         committedDebts,
         committedCuotas,
+        committedShared,
         over,
     } = category;
     const excess = spent + committed - (planned ?? 0);
-    const committedOccurrences = committed - committedDebts - committedCuotas;
+    const committedOccurrences = committed - committedDebts - committedCuotas - committedShared;
 
     return (
         <li className="px-6 py-4">
@@ -555,6 +613,7 @@ function CategoryRow({
             {(committedOccurrences > 0 ||
                 committedDebts > 0 ||
                 committedCuotas > 0 ||
+                committedShared > 0 ||
                 adjudicated > 0) && (
                 <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-slate-600">
                     {committedOccurrences > 0 && (
@@ -579,6 +638,14 @@ function CategoryRow({
                             className="underline underline-offset-2 hover:text-slate-900"
                         >
                             {money(committedDebts)} en deudas por pagar
+                        </Link>
+                    )}
+                    {committedShared > 0 && (
+                        <Link
+                            to="/personas"
+                            className="underline underline-offset-2 hover:text-slate-900"
+                        >
+                            {money(committedShared)} que te comparten
                         </Link>
                     )}
                     {adjudicated > 0 && (

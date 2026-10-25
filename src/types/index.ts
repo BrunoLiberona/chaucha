@@ -33,6 +33,9 @@ export type ConnectionStatus = "NONE" | "PENDING" | "ACCEPTED" | "REJECTED";
 
 export type DebtPermission = "NONE" | "MANUAL_REVIEW" | "AUTOMATIC";
 
+/** What happened on the other side of a connection (RF12b, decision 113). */
+export type NotificationKind = "CONNECTION_ACCEPTED" | "CONNECTION_REJECTED" | "CONNECTION_BROKEN";
+
 /** RECEIVABLE = owed to the user, PAYABLE = owed by the user. */
 export type DebtDirection = "RECEIVABLE" | "PAYABLE";
 
@@ -404,9 +407,11 @@ export interface ScheduledOccurrence extends Entity {
 
 /**
  * RF8. A person of the user's circle. `name` is the user's own name for them
- * and is always there; `linkedUserId` ties them to an account of the App, and
- * stays null until connections arrive with RF12, as do `status` and
- * `debtPermission`, which start at `NONE`.
+ * and is always there; `linkedUserId` ties them to an account of the App once
+ * that account accepted an invitation (RF12b). `linkedUserId` and `status`
+ * are the server's to say (decision 111): a device writes them as they came
+ * down, and the cloud keeps its own whatever is uploaded. `debtPermission` is
+ * what the user lets that person do to them, and is the user's.
  *
  * The owner is `userId`, as in every other entity, rather than MODEL.md's
  * original `ownerId` (decision 45).
@@ -417,6 +422,19 @@ export interface Contact extends Entity {
     name: string;
     status: ConnectionStatus;
     debtPermission: DebtPermission;
+}
+
+/**
+ * RF12b. Something that happened on the other side of a connection, written by
+ * the server and pulled like any row (decision 113). `name` is what the user
+ * calls the other person, kept for when that person is purged. Reading it
+ * tombstones it, which reaches every device.
+ */
+export interface Notification extends Entity {
+    userId: string;
+    kind: NotificationKind;
+    contactId: string | null;
+    name: string;
 }
 
 /**
@@ -452,9 +470,15 @@ export interface RecurringSplit extends Entity {
  * item it was adjudicated from (RF4, RF7), and `originDebtId` the overpaid
  * debt it reverses.
  *
- * `createdByUserId`, `sharedId` and `approvalStatus` describe debts shared
- * with a linked person, which arrive with RF12: until then the user created
- * every debt, none is shared, and all are `AUTO`.
+ * A debt with a linked person is shared (RF12b): each side has its own row,
+ * and the other side's is its mirror (decision 5). `sharedId` is the id of
+ * the creator's row on both, null on a debt shared with nobody, and
+ * `createdByUserId` who created it. The server writes both (decision 114).
+ * The creator owns the terms (name, amount, currency, due date, direction,
+ * cancelling and deleting), stamped by `termsAt`; the other side owns the
+ * answer, `approvalStatus`, stamped by `decisionAt`; each side owns the rest
+ * of its own row, such as its category and rate (decision 115). A debt shared
+ * with nobody is `AUTO`.
  */
 export interface Debt extends Entity {
     userId: string;
@@ -476,6 +500,60 @@ export interface Debt extends Entity {
     paidAt: string | null;
     originId: string | null;
     originDebtId: string | null;
+    termsAt?: string | null;
+    decisionAt?: string | null;
+}
+
+/**
+ * RF12b. A payment the other side of a shared debt registered, written by the
+ * server on the user's own row of that debt (decision 118). It counts in what
+ * was paid, and `transactionId` is the user's own transaction that records
+ * it in an account, if any, which never counts by itself. `sourceId` is the
+ * other side's payment, an id only; `deletedAt`, that they deleted it.
+ */
+export interface DebtPaymentNotice extends Entity {
+    userId: string;
+    debtId: string;
+    sourceId: string;
+    amount: number;
+    paidAt: string;
+    transactionId: string | null;
+}
+
+/**
+ * RF12b. A recurrence or a purchase in installments another user splits with
+ * this one, written by the server (decision 119). Its name, currency and
+ * existence are the creator's; `typeId`, `exchangeRate` and the answer are
+ * the user's, the answer stamped by `decisionAt`. Accepted, the user's part of
+ * each pending occurrence commits the month it is due. `overlapDismissed` says
+ * the user set aside the warning that a recurrence of their own looks like it.
+ */
+export interface SharedSeries extends Entity {
+    userId: string;
+    contactId: string | null;
+    sourceId: string;
+    name: string;
+    currency: Currency;
+    typeId: string;
+    exchangeRate: number;
+    approvalStatus: "PENDING" | "ACCEPTED" | "REJECTED";
+    decisionAt: string | null;
+    overlapDismissed: boolean;
+}
+
+/**
+ * RF12b. The user's part of one occurrence of a shared series, as the
+ * creator's occurrence stands: due on `date`, for `amount` in the series'
+ * currency, and paid once the creator paid it, when its debt arrives instead.
+ * Only the server writes it.
+ */
+export interface SharedOccurrence extends Entity {
+    userId: string;
+    seriesId: string;
+    sourceId: string;
+    date: string;
+    amount: number;
+    status: OccurrenceStatus;
 }
 
 /** Where a transaction came from (RF4); derived from its references, never stored. */

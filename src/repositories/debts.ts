@@ -1,3 +1,4 @@
+import { isMirror } from "../lib/debts";
 import { db } from "../lib/db";
 import { newId, now } from "../lib/id";
 import type { Debt, DebtStatus, Transaction, TransactionItem } from "../types";
@@ -167,9 +168,11 @@ export async function updateDebt(id: string, input: DebtInput): Promise<Debt> {
         db.users,
         db.transactions,
         db.transactionItems,
+        db.debtPaymentNotices,
     ];
     return db.transaction("rw", tables, async () => {
         const current = await requireDebt(id);
+        if (isMirror(current)) throw new Error(MIRROR_LOCKED);
         await checkInput(current.userId, input, current);
         if (current.status === "CANCELLED") throw new Error("La deuda está anulada");
 
@@ -205,8 +208,91 @@ export async function updateDebt(id: string, input: DebtInput): Promise<Debt> {
             baseAmount: input.amount * input.exchangeRate,
             updatedAt: now(),
         };
-        await db.debts.put(updated);
+        await db.debts.put(withTerms(current, updated));
         return refreshPaid(id, updated.updatedAt);
+    });
+}
+
+/**
+ * Why a mirror is not edited here: its terms are its creator's (RF9).
+ */
+const MIRROR_LOCKED =
+    "Solo quien la creó puede cambiarla. Tú puedes aceptarla o rechazarla, pagarla y elegir su categoría.";
+
+/**
+ * A shared debt as its creator writes it, with `termsAt` stamped when its
+ * terms changed (decision 114), so every device of either side tells the
+ * newer terms apart. The server stamps them too; this keeps the replica
+ * agreeing with it before the next pull.
+ */
+function withTerms(current: Debt, next: Debt): Debt {
+    if (current.sharedId === null) return next;
+    const terms = (debt: Debt): unknown[] => [
+        debt.name,
+        debt.amount,
+        debt.currency,
+        debt.dueDate,
+        debt.direction,
+        debt.deletedAt,
+        debt.status === "CANCELLED",
+    ];
+    const changed = terms(current).some((value, index) => value !== terms(next)[index]);
+    return changed ? { ...next, termsAt: next.updatedAt } : next;
+}
+
+/**
+ * Moves a debt to another category of the user's, the one thing about a
+ * mirror this side decides besides answering it (decision 115).
+ */
+export async function setDebtType(id: string, typeId: string): Promise<Debt> {
+    return db.transaction("rw", [db.debts, db.transactionTypes], async () => {
+        const current = await requireDebt(id);
+        await checkType(current.userId, typeId, current.typeId);
+        if (typeId === current.typeId) return current;
+
+        const updated: Debt = { ...current, typeId, updatedAt: now() };
+        await db.debts.put(updated);
+        return updated;
+    });
+}
+
+/**
+ * Accepts or rejects a debt another user adjudicated to this one (RF8, RF9).
+ * Until accepted it weighs on no budget; rejected, it never does. A debt in
+ * another currency than the user's base one takes the user's rate here, which
+ * its creator's, in their own base currency, could not give. Stamped by
+ * `decisionAt`, which the cloud compares with the terms it answers: an answer
+ * given before the creator changed them does not accept the new ones.
+ */
+export async function answerDebt(
+    id: string,
+    answer: "ACCEPTED" | "REJECTED",
+    exchangeRate: number,
+): Promise<Debt> {
+    return db.transaction("rw", [db.debts, db.users], async () => {
+        const current = await requireDebt(id);
+        if (!isMirror(current) && current.approvalStatus !== "PENDING") {
+            throw new Error("Esta deuda no espera tu respuesta");
+        }
+        const user = await db.users.get(current.userId);
+        if (!user) throw new Error("No existe el usuario");
+        const rate = current.currency === user.baseCurrency ? 1 : exchangeRate;
+        if (!Number.isFinite(rate) || rate <= 0) {
+            throw new Error("El tipo de cambio tiene que ser mayor que cero");
+        }
+
+        const timestamp = now();
+        const answered: Debt = {
+            ...current,
+            approvalStatus: answer,
+            decisionAt: timestamp,
+            exchangeRate: rate,
+            baseAmount: current.amount * rate,
+            paidBaseAmount: current.paidAmount * rate,
+            updatedAt: timestamp,
+        };
+        await db.debts.put(answered);
+        return answered;
     });
 }
 
@@ -251,6 +337,8 @@ async function paymentsOf(
  * status that follows (decision 17): the sum is recomputed, never added to,
  * so two payments made offline on two devices both count. A payment leaves
  * the account on a debt the user owes and enters it on one owed to them.
+ * On a shared debt, what the other side paid counts too, by its notices, and
+ * a transaction that records a notice does not count again (decision 118).
  * `paidAt` is the day of the last payment once the debt is covered. A
  * cancelled debt stays cancelled. Runs inside the caller's transaction.
  */
@@ -259,13 +347,20 @@ export async function refreshPaid(debtId: string, timestamp: string): Promise<De
     if (!debt) throw new Error(`No existe la deuda ${debtId}`);
 
     const sign = debt.direction === "PAYABLE" ? -1 : 1;
-    const payments = await paymentsOf(debtId);
+    const notices = await db.debtPaymentNotices.where("debtId").equals(debtId).toArray();
+    const recorded = new Set(notices.map((notice) => notice.transactionId));
+    const payments = (await paymentsOf(debtId)).filter(
+        ({ transaction }) => !recorded.has(transaction.id),
+    );
+    const told = notices.filter((notice) => !notice.deletedAt);
     const paidAmount = payments.reduce(
         (sum, { items }) => items.reduce((total, item) => total + sign * item.amount, sum),
-        0,
+        told.reduce((sum, notice) => sum + notice.amount, 0),
     );
-    const last = payments
-        .map(({ transaction }) => transaction.timestamp)
+    const last = [
+        ...payments.map(({ transaction }) => transaction.timestamp),
+        ...told.map((notice) => notice.paidAt),
+    ]
         .sort()
         .at(-1);
     const status = statusOf(debt.status, debt.amount, paidAmount);
@@ -310,10 +405,15 @@ export function statusOf(current: DebtStatus, amount: number, paidAmount: number
 export async function cancelDebt(id: string): Promise<Debt> {
     return db.transaction("rw", db.debts, async () => {
         const current = await requireDebt(id);
+        if (isMirror(current)) throw new Error(MIRROR_LOCKED);
         if (current.status === "CANCELLED") return current;
         if (current.status === "PAID") throw new Error("La deuda ya está pagada");
 
-        const cancelled: Debt = { ...current, status: "CANCELLED", updatedAt: now() };
+        const cancelled = withTerms(current, {
+            ...current,
+            status: "CANCELLED",
+            updatedAt: now(),
+        });
         await db.debts.put(cancelled);
         return cancelled;
     });
@@ -328,8 +428,11 @@ export async function cancelDebt(id: string): Promise<Debt> {
 export async function deleteDebt(id: string): Promise<void> {
     await db.transaction("rw", db.debts, async () => {
         const current = await requireDebt(id);
+        if (isMirror(current)) throw new Error(MIRROR_LOCKED);
         const timestamp = now();
-        await db.debts.put({ ...current, deletedAt: timestamp, updatedAt: timestamp });
+        await db.debts.put(
+            withTerms(current, { ...current, deletedAt: timestamp, updatedAt: timestamp }),
+        );
     });
 }
 
@@ -348,10 +451,15 @@ export async function createInverseDebt(id: string): Promise<Debt> {
         }
 
         const timestamp = now();
+        // Whoever generates it creates it, also on a mirror (MODEL.md § Debt),
+        // and the cloud shares it again like any new debt.
         const inverse: Debt = {
             ...current,
             id: newId(),
+            createdByUserId: current.userId,
             sharedId: null,
+            termsAt: null,
+            decisionAt: null,
             direction: current.direction === "PAYABLE" ? "RECEIVABLE" : "PAYABLE",
             name: `${current.name} (excedente)`,
             amount: surplus,

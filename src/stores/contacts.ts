@@ -1,14 +1,14 @@
 import { create } from "zustand";
 import * as repository from "../repositories/contacts";
 import type { ContactInput, ContactPurgePreview } from "../repositories/contacts";
-import type { Contact } from "../types";
+import * as connections from "../services/connections";
+import type { Contact, DebtPermission } from "../types";
 import { useSession } from "./session";
 
 /**
- * The people of the user's circle (RF8), and the actions that change them.
- *
- * They live only on this device until RF12 brings the sync queue: the table
- * and its RLS already exist in Supabase, but nothing uploads to it yet.
+ * The people of the user's circle (RF8), the actions that change them, and
+ * their connections to accounts of the App (RF12b), which go to the cloud
+ * right away and come back down with the next pull.
  */
 interface ContactsState {
     /** `loading` while the list is being read from the local replica. */
@@ -27,6 +27,25 @@ interface ContactsState {
     countSplits: (id: string) => Promise<number>;
     purgePreview: (id: string) => Promise<ContactPurgePreview>;
     purge: (id: string) => Promise<void>;
+    /** What the person may do to the user once linked. */
+    setPermission: (id: string, permission: DebtPermission) => Promise<void>;
+    /** A new invitation link for the person, with what they may do to the user. */
+    invite: (id: string, permission: DebtPermission) => Promise<string>;
+    cancelInvite: (id: string) => Promise<void>;
+    unlink: (id: string) => Promise<void>;
+    /**
+     * Accepts an invitation as an existing person of the circle, or as a new
+     * one with the name given. Returns that person.
+     */
+    accept: (token: string, answer: InviteAnswer) => Promise<Contact>;
+    reject: (token: string) => Promise<void>;
+}
+
+/** Who accepts an invitation on the user's side, and what they may do. */
+export interface InviteAnswer {
+    contactId: string | null;
+    name: string;
+    permission: DebtPermission;
 }
 
 export const useContacts = create<ContactsState>((set, get) => {
@@ -96,6 +115,39 @@ export const useContacts = create<ContactsState>((set, get) => {
         async purge(id) {
             await repository.purgeContact(id);
             await refresh();
+        },
+
+        async setPermission(id, permission) {
+            await repository.setDebtPermission(id, permission);
+            await refresh();
+        },
+
+        async invite(id, permission) {
+            const contact = await repository.setDebtPermission(id, permission);
+            const link = await connections.createInvite(contact);
+            await refresh();
+            return link;
+        },
+
+        async cancelInvite(id) {
+            await connections.cancelInvite(id);
+        },
+
+        async unlink(id) {
+            await connections.unlinkContact(id);
+        },
+
+        async accept(token, { contactId, name, permission }) {
+            const person =
+                contactId ?? (await repository.createContact(currentUserId(), { name })).id;
+            const contact = await repository.setDebtPermission(person, permission);
+            await refresh();
+            await connections.acceptInvite(token, contact);
+            return contact;
+        },
+
+        async reject(token) {
+            await connections.rejectInvite(token);
         },
     };
 });

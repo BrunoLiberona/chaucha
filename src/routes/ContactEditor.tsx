@@ -1,21 +1,32 @@
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Alert, Button, Card, Field, Input } from "../components/form";
+import { Alert, Button, Card, Field, Input, Select } from "../components/form";
 import { dayToText } from "../lib/dates";
-import { DEBT_DIRECTION_LABELS, remaining } from "../lib/debts";
-import { formatMoney } from "../lib/money";
-import { projectedShares } from "../lib/recurrence";
+import { DEBT_DIRECTION_LABELS, DEBT_PERMISSION_LABELS, remaining } from "../lib/debts";
+import { formatMoney, parseRate } from "../lib/money";
+import { overlappingRecurrence, projectedShares } from "../lib/recurrence";
 import { BACK } from "../lib/scroll";
+import { selectableTypes, typeLabel } from "../lib/transactionTypes";
 import { useContacts } from "../stores/contacts";
 import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
-import type { Contact, Debt } from "../types";
+import { useTransactionTypes } from "../stores/transactionTypes";
+import {
+    isLocalOnly,
+    type Contact,
+    type Debt,
+    type DebtPermission,
+    type SharedSeries,
+    type User,
+} from "../types";
 
 /**
- * RF8: one person of the circle (`/personas/:id`). Their name, the debts with
- * them still open (RF9), what the recurrences shared with them will owe them
+ * RF8: one person of the circle (`/personas/:id`). Their name, their
+ * connection to an account of the App (RF12b), what they split with the user
+ * from their own recurrences and purchases (decision 119), the debts with them
+ * still open (RF9), what the recurrences shared with them will owe them
  * occurrence by occurrence (RF7), and deleting them.
  */
 export default function ContactEditor(): JSX.Element | null {
@@ -31,13 +42,16 @@ export default function ContactEditor(): JSX.Element | null {
     const loadRecurring = useRecurring((s) => s.load);
     const debtsStatus = useDebts((s) => s.status);
     const debts = useDebts((s) => s.debts);
+    const series = useDebts((s) => s.series);
     const loadDebts = useDebts((s) => s.load);
+    const loadTypes = useTransactionTypes((s) => s.load);
 
     useEffect(() => {
         void load();
         void loadRecurring();
         void loadDebts();
-    }, [load, loadRecurring, loadDebts]);
+        void loadTypes();
+    }, [load, loadRecurring, loadDebts, loadTypes]);
 
     if (!user) return null;
 
@@ -82,6 +96,23 @@ export default function ContactEditor(): JSX.Element | null {
                     <>
                         {/* Keyed so that moving between people starts a fresh form. */}
                         <RenameContact key={contact.id} contact={contact} />
+
+                        <ContactConnection
+                            key={`${contact.id}-connection`}
+                            contact={contact}
+                            localOnly={isLocalOnly(user)}
+                        />
+
+                        {series
+                            .filter((one) => one.contactId === contact.id && !one.deletedAt)
+                            .map((one) => (
+                                <SharedWithYou
+                                    key={one.id}
+                                    series={one}
+                                    who={contact.name}
+                                    user={user}
+                                />
+                            ))}
 
                         <ContactDebts
                             contact={contact}
@@ -139,6 +170,201 @@ export default function ContactEditor(): JSX.Element | null {
                 )}
             </div>
         </div>
+    );
+}
+
+/**
+ * A recurrence or purchase the person splits with the user (decision 119):
+ * the user's part of each occurrence still to pay, the answer, the category
+ * it counts in, and the rate when it is in another currency. Accepted, those
+ * parts commit their months until each is paid and its debt arrives. A
+ * recurrence of the user's own that looks like it is pointed out (decision
+ * 120), to remove it or set the warning aside.
+ */
+function SharedWithYou({
+    series,
+    who,
+    user,
+}: {
+    series: SharedSeries;
+    who: string;
+    user: User;
+}): JSX.Element {
+    const parts = useDebts((s) => s.sharedOccurrences);
+    const answerSeries = useDebts((s) => s.answerSeries);
+    const setSeriesType = useDebts((s) => s.setSeriesType);
+    const dismissOverlap = useDebts((s) => s.dismissOverlap);
+    const types = useTransactionTypes((s) => s.types);
+    const recurring = useRecurring((s) => s.recurring);
+    const occurrences = useRecurring((s) => s.occurrences);
+    const removeRecurring = useRecurring((s) => s.remove);
+    const [rate, setRate] = useState(
+        series.currency === user.baseCurrency ? "" : String(series.exchangeRate).replace(".", ","),
+    );
+    const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(
+        null,
+    );
+    const pending = parts.filter(
+        (part) => part.seriesId === series.id && !part.deletedAt && part.status === "PENDING",
+    );
+    const lookalike = overlappingRecurrence(series, parts, recurring, occurrences, types);
+    const categories = selectableTypes(types).filter((type) => type.kind === "EXPENSE");
+
+    /**
+     * Runs a step, saying why it failed.
+     */
+    async function run(step: () => Promise<void>): Promise<void> {
+        setMessage(null);
+        try {
+            await step();
+        } catch (error) {
+            setMessage({
+                tone: "error",
+                text: error instanceof Error ? error.message : "No se pudo completar",
+            });
+        }
+    }
+
+    /**
+     * Gives the user's answer, reading their rate when the series needs one.
+     */
+    function reply(answer: "ACCEPTED" | "REJECTED"): void {
+        void run(async () => {
+            let exchangeRate = 1;
+            if (series.currency !== user.baseCurrency) {
+                const parsed = parseRate(rate);
+                if ("error" in parsed) throw new Error(parsed.error);
+                exchangeRate = parsed.value;
+            }
+            await answerSeries(series.id, answer, exchangeRate);
+        });
+    }
+
+    return (
+        <Card
+            title={`Te comparte «${series.name}»`}
+            description={`Tu parte de cada pago. Cuando ${who} lo pague, te llega como deuda.`}
+        >
+            <div className="space-y-3">
+                <p className="text-sm text-slate-700">
+                    {
+                        {
+                            PENDING:
+                                "Espera tu respuesta. Mientras tanto no cuenta en tu presupuesto.",
+                            ACCEPTED: "La aceptaste: cada parte cuenta en el mes en que vence.",
+                            REJECTED: "La rechazaste: no cuenta en tu presupuesto.",
+                        }[series.approvalStatus]
+                    }
+                </p>
+
+                {pending.length > 0 && (
+                    <ul aria-label="Tus partes" className="divide-y divide-slate-100 text-sm">
+                        {pending.slice(0, 6).map((part) => (
+                            <li key={part.id} className="flex justify-between gap-3 py-2">
+                                <span className="text-slate-700">{dayToText(part.date)}</span>
+                                <span className="shrink-0 text-slate-900 tabular-nums">
+                                    {formatMoney(part.amount, series.currency)}
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+
+                {lookalike && (
+                    <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                        <p>
+                            Puede que ya lo tengas como tu recurrencia «{lookalike.name}». Si es lo
+                            mismo, contaría dos veces.
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                            <Button
+                                variant="secondary"
+                                onClick={() =>
+                                    void run(async () => {
+                                        await removeRecurring(lookalike.id);
+                                        setMessage({
+                                            tone: "success",
+                                            text: `Quitaste «${lookalike.name}»: sus pendientes se fueron y las pagadas se quedan.`,
+                                        });
+                                    })
+                                }
+                            >
+                                Quitar mi recurrencia
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                onClick={() => void run(() => dismissOverlap(series.id))}
+                            >
+                                No es lo mismo
+                            </Button>
+                        </div>
+                    </div>
+                )}
+
+                <Field label="Categoría">
+                    <Select
+                        value={series.typeId}
+                        onChange={(event) => {
+                            const typeId = event.target.value;
+                            void run(async () => {
+                                await setSeriesType(series.id, typeId);
+                            });
+                        }}
+                    >
+                        {[
+                            ...categories,
+                            ...types.filter(
+                                (type) => type.id === series.typeId && !categories.includes(type),
+                            ),
+                        ].map((type) => (
+                            <option key={type.id} value={type.id}>
+                                {type.icon} {typeLabel(type, types)}
+                            </option>
+                        ))}
+                    </Select>
+                </Field>
+
+                {series.currency !== user.baseCurrency && series.approvalStatus !== "ACCEPTED" && (
+                    <Field
+                        label="Tipo de cambio"
+                        hint={`Cuántos ${user.baseCurrency} vale 1 ${series.currency}.`}
+                    >
+                        <Input
+                            value={rate}
+                            inputMode="decimal"
+                            autoComplete="off"
+                            onChange={(event) => {
+                                setRate(event.target.value);
+                            }}
+                        />
+                    </Field>
+                )}
+
+                {message && <Alert tone={message.tone}>{message.text}</Alert>}
+
+                <div className="flex flex-wrap gap-2">
+                    {series.approvalStatus !== "ACCEPTED" && (
+                        <Button
+                            onClick={() => {
+                                reply("ACCEPTED");
+                            }}
+                        >
+                            Aceptar
+                        </Button>
+                    )}
+                    {series.approvalStatus !== "REJECTED" && (
+                        <Button
+                            variant="secondary"
+                            onClick={() => {
+                                reply("REJECTED");
+                            }}
+                        >
+                            Rechazar
+                        </Button>
+                    )}
+                </div>
+            </div>
+        </Card>
     );
 }
 
@@ -215,7 +441,196 @@ function ContactDebts({
 }
 
 /**
- * The person's name, which is the only thing about them until RF12.
+ * The person's connection to an account of the App (RF8, RF12b): inviting
+ * them with a one-time link (decision 110), the invitation waiting for an
+ * answer, what they may do to the user once linked, and unlinking them. All of
+ * it needs the cloud; the link comes back down with the next pull.
+ */
+function ContactConnection({
+    contact,
+    localOnly,
+}: {
+    contact: Contact;
+    localOnly: boolean;
+}): JSX.Element {
+    const setPermission = useContacts((s) => s.setPermission);
+    const invite = useContacts((s) => s.invite);
+    const cancelInvite = useContacts((s) => s.cancelInvite);
+    const unlink = useContacts((s) => s.unlink);
+    const [permission, setChosen] = useState<DebtPermission>(
+        contact.status === "ACCEPTED" ? contact.debtPermission : "MANUAL_REVIEW",
+    );
+    const [link, setLink] = useState<string | null>(null);
+    const [copied, setCopied] = useState(false);
+    const [confirming, setConfirming] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(
+        null,
+    );
+
+    /**
+     * Runs a step against the cloud, saying why it failed.
+     */
+    async function run(step: () => Promise<void>): Promise<void> {
+        setBusy(true);
+        setMessage(null);
+        try {
+            await step();
+        } catch (error) {
+            setMessage({
+                tone: "error",
+                text: error instanceof Error ? error.message : "No se pudo completar",
+            });
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    if (localOnly) {
+        return (
+            <Card title="Cuenta en la App">
+                <p className="text-sm text-slate-600">
+                    Para conectarte con su cuenta de la App necesitas una cuenta tuya.{" "}
+                    <Link to="/ajustes" className="font-medium underline underline-offset-2">
+                        Crearla en Ajustes
+                    </Link>
+                </p>
+            </Card>
+        );
+    }
+
+    return (
+        <Card title="Cuenta en la App">
+            <div className="space-y-3">
+                <p className="text-sm text-slate-700">
+                    {
+                        {
+                            ACCEPTED:
+                                "Conectada con su cuenta de la App: las deudas que tengan se comparten.",
+                            PENDING: "Invitación enviada: esperando que la acepte.",
+                            REJECTED: "Rechazó la invitación.",
+                            NONE: "Si usa la App, invítala para compartir sus deudas. El enlace funciona una vez y vence en 7 días.",
+                        }[contact.status]
+                    }
+                </p>
+
+                <Field label="Lo que puede hacerte" hint="Cuando te adjudique una deuda">
+                    <Select
+                        value={permission}
+                        onChange={(event) => {
+                            const chosen = event.target.value as DebtPermission;
+                            setChosen(chosen);
+                            if (contact.status === "ACCEPTED") {
+                                void run(async () => {
+                                    await setPermission(contact.id, chosen);
+                                    setMessage({ tone: "success", text: "Guardado" });
+                                });
+                            }
+                        }}
+                    >
+                        {(Object.keys(DEBT_PERMISSION_LABELS) as DebtPermission[]).map((option) => (
+                            <option key={option} value={option}>
+                                {DEBT_PERMISSION_LABELS[option]}
+                            </option>
+                        ))}
+                    </Select>
+                </Field>
+
+                {link && (
+                    <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+                        <p className="text-slate-700">Mándale este enlace:</p>
+                        <p className="font-mono text-xs break-all text-slate-900">{link}</p>
+                        <Button
+                            variant="secondary"
+                            onClick={() =>
+                                void navigator.clipboard.writeText(link).then(() => {
+                                    setCopied(true);
+                                })
+                            }
+                        >
+                            {copied ? "Copiado" : "Copiar enlace"}
+                        </Button>
+                    </div>
+                )}
+
+                {message && <Alert tone={message.tone}>{message.text}</Alert>}
+
+                {contact.status === "ACCEPTED" && confirming && (
+                    <div className="space-y-2 text-sm text-slate-700">
+                        <p>
+                            ¿Desvincular a <strong>{contact.name}</strong>? Dejan de estar
+                            conectados y se le avisa. Las deudas que ya tienen se quedan, cada uno
+                            con la suya.
+                        </p>
+                        <div className="flex gap-2">
+                            <Button
+                                disabled={busy}
+                                onClick={() =>
+                                    void run(async () => {
+                                        await unlink(contact.id);
+                                        setConfirming(false);
+                                    })
+                                }
+                            >
+                                Desvincular
+                            </Button>
+                            <Button
+                                variant="secondary"
+                                onClick={() => {
+                                    setConfirming(false);
+                                }}
+                            >
+                                Cancelar
+                            </Button>
+                        </div>
+                    </div>
+                )}
+                {contact.status === "ACCEPTED" && !confirming && (
+                    <Button
+                        variant="secondary"
+                        onClick={() => {
+                            setConfirming(true);
+                        }}
+                    >
+                        Desvincular
+                    </Button>
+                )}
+                {contact.status !== "ACCEPTED" && (
+                    <div className="flex flex-wrap gap-2">
+                        <Button
+                            disabled={busy}
+                            onClick={() =>
+                                void run(async () => {
+                                    setLink(await invite(contact.id, permission));
+                                    setCopied(false);
+                                })
+                            }
+                        >
+                            {contact.status === "NONE" ? "Invitar a la App" : "Generar otro enlace"}
+                        </Button>
+                        {contact.status === "PENDING" && (
+                            <Button
+                                variant="secondary"
+                                disabled={busy}
+                                onClick={() =>
+                                    void run(async () => {
+                                        await cancelInvite(contact.id);
+                                        setLink(null);
+                                    })
+                                }
+                            >
+                                Cancelar invitación
+                            </Button>
+                        )}
+                    </div>
+                )}
+            </div>
+        </Card>
+    );
+}
+
+/**
+ * The person's name.
  */
 function RenameContact({ contact }: { contact: Contact }): JSX.Element {
     const update = useContacts((s) => s.update);

@@ -148,6 +148,7 @@ export function writeTables(): Dexie.Table[] {
         db.transactionTypes,
         db.users,
         db.debts,
+        db.debtPaymentNotices,
         db.contacts,
         db.creditStatements,
     ];

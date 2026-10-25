@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useContacts } from "./contacts";
+import { acceptInvite, createInvite } from "../services/connections";
 import { useSession } from "./session";
 import { createUser } from "../repositories/users";
 import { db } from "../lib/db";
@@ -7,8 +8,16 @@ import type { User } from "../types";
 
 /**
  * The contacts store over the real repository and replica: what the screens
- * see after each action has to match what is stored on the device.
+ * see after each action has to match what is stored on the device. The calls
+ * to the cloud's connection functions are spies.
  */
+vi.mock("../services/connections", () => ({
+    createInvite: vi.fn().mockResolvedValue("http://localhost/conectar#abc"),
+    acceptInvite: vi.fn().mockResolvedValue(undefined),
+    rejectInvite: vi.fn(),
+    cancelInvite: vi.fn(),
+    unlinkContact: vi.fn(),
+}));
 
 const initialContacts = useContacts.getState();
 const initialSession = useSession.getState();
@@ -72,5 +81,45 @@ describe("actions", () => {
         await expect(useContacts.getState().purge(ana.id)).rejects.toThrow("ya eliminada");
 
         expect(useContacts.getState().contacts).toEqual([ana]);
+    });
+});
+
+describe("connections", () => {
+    it("invites with the permission chosen already written on the person", async () => {
+        // The cloud reads what the person may do from the row it is sent.
+        const pauly = await useContacts.getState().create({ name: "Pauly" });
+
+        const link = await useContacts.getState().invite(pauly.id, "AUTOMATIC");
+
+        expect(link).toBe("http://localhost/conectar#abc");
+        expect(createInvite).toHaveBeenCalledWith(
+            expect.objectContaining({ id: pauly.id, debtPermission: "AUTOMATIC" }),
+        );
+        expect(useContacts.getState().contacts[0].debtPermission).toBe("AUTOMATIC");
+    });
+
+    it("accepts as a new person, created here first with what they may do", async () => {
+        const contact = await useContacts.getState().accept("abc", {
+            contactId: null,
+            name: "Pauly",
+            permission: "MANUAL_REVIEW",
+        });
+
+        expect(contact).toMatchObject({ name: "Pauly", debtPermission: "MANUAL_REVIEW" });
+        expect(await db.contacts.get(contact.id)).toEqual(contact);
+        expect(acceptInvite).toHaveBeenCalledWith("abc", contact);
+    });
+
+    it("accepts as a person already in the circle, without creating another", async () => {
+        const pauly = await useContacts.getState().create({ name: "Pauly" });
+
+        await useContacts.getState().accept("abc", {
+            contactId: pauly.id,
+            name: "",
+            permission: "NONE",
+        });
+
+        expect(await db.contacts.count()).toBe(1);
+        expect(acceptInvite).toHaveBeenCalledWith("abc", expect.objectContaining({ id: pauly.id }));
     });
 });

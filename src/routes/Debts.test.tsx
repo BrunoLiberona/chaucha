@@ -538,3 +538,146 @@ describe("closing a debt", () => {
         expect(screen.queryByRole("button", { name: "Anular deuda" })).not.toBeInTheDocument();
     });
 });
+
+describe("a shared debt", () => {
+    beforeEach(() => {
+        useContacts.setState({
+            contacts: [aContact("ana", "Ana", { linkedUserId: "user-ana", status: "ACCEPTED" })],
+        });
+    });
+
+    it("is only read on the other side, which answers it and picks its category", async () => {
+        const events = userEvent.setup();
+        const answer = vi.fn().mockResolvedValue(undefined);
+        const setType = vi.fn().mockResolvedValue(undefined);
+        useDebts.setState({
+            debts: [
+                aDebt("Spotify", {
+                    createdByUserId: "user-ana",
+                    sharedId: "ana-debt",
+                    approvalStatus: "PENDING",
+                }),
+            ],
+            answer,
+            setType,
+        });
+        renderAt("/deudas/Spotify");
+
+        expect(screen.getByText(/La creó Ana: solo esa persona la cambia/)).toBeInTheDocument();
+        expect(screen.getByText(/Espera tu respuesta/)).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Guardar cambios" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Eliminar deuda" })).not.toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Registrar pago" })).toBeInTheDocument();
+
+        await events.click(screen.getByRole("button", { name: "Aceptar" }));
+        expect(answer).toHaveBeenCalledWith("Spotify", "ACCEPTED", 1);
+
+        await events.click(screen.getByRole("button", { name: "Guardar categoría" }));
+        expect(setType).toHaveBeenCalledWith("Spotify", "salud");
+    });
+
+    it("asks for the user's rate before accepting one in another currency", async () => {
+        const events = userEvent.setup();
+        const answer = vi.fn().mockResolvedValue(undefined);
+        useDebts.setState({
+            debts: [
+                aDebt("Hotel", {
+                    createdByUserId: "user-ana",
+                    sharedId: "ana-debt",
+                    approvalStatus: "PENDING",
+                    currency: "USD",
+                    amount: 100,
+                }),
+            ],
+            answer,
+        });
+        renderAt("/deudas/Hotel");
+
+        await events.clear(screen.getByLabelText(/Tipo de cambio/));
+        await events.type(screen.getByLabelText(/Tipo de cambio/), "950,5");
+        await events.click(screen.getByRole("button", { name: "Aceptar" }));
+
+        expect(answer).toHaveBeenCalledWith("Hotel", "ACCEPTED", 950.5);
+    });
+
+    it("tells its creator how the other side answered", () => {
+        useDebts.setState({
+            debts: [aDebt("Préstamo", { sharedId: "Préstamo", approvalStatus: "REJECTED" })],
+        });
+        renderAt("/deudas/Préstamo");
+
+        expect(screen.getByRole("heading", { name: "Compartida con Ana" })).toBeInTheDocument();
+        expect(screen.getByText(/Ana la rechazó/)).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeInTheDocument();
+    });
+
+    it("offers to share an open debt from before the connection", async () => {
+        const events = userEvent.setup();
+        const share = vi.fn().mockResolvedValue(undefined);
+        useDebts.setState({ debts: [aDebt("Asado")], share });
+        renderAt("/deudas/Asado");
+
+        await events.click(screen.getByRole("button", { name: "Compartir con Ana" }));
+
+        expect(share).toHaveBeenCalledWith("Asado");
+        expect(screen.getByText(/Ana la verá al sincronizar/)).toBeInTheDocument();
+    });
+
+    it("shows what the other side paid, and records it in an account of the user's", async () => {
+        const events = userEvent.setup();
+        const recordNotice = vi.fn().mockResolvedValue(undefined);
+        useDebts.setState({
+            debts: [
+                aDebt("Asado", {
+                    direction: "RECEIVABLE",
+                    sharedId: "Asado",
+                    approvalStatus: "ACCEPTED",
+                    paidAmount: 10000,
+                    status: "PARTIALLY_PAID",
+                }),
+            ],
+            notices: [
+                {
+                    ...stamps,
+                    id: "notice-1",
+                    userId: "user-1",
+                    debtId: "Asado",
+                    sourceId: "payment-of-ana",
+                    amount: 10000,
+                    paidAt: "2026-10-12T15:00:00.000Z",
+                    transactionId: null,
+                },
+            ],
+            recordNotice,
+        });
+        renderAt("/deudas/Asado");
+
+        const list = screen.getByRole("list", { name: "Pagos registrados por la otra persona" });
+        expect(list).toHaveTextContent("12/10/2026 · Ana pagó");
+        expect(list).toHaveTextContent("$10.000");
+        await events.click(screen.getByRole("button", { name: "Anotar en Cuenta RUT" }));
+
+        expect(recordNotice).toHaveBeenCalledWith("notice-1", "rut");
+    });
+
+    it("says in the list which debts wait for an answer", () => {
+        useDebts.setState({
+            debts: [
+                aDebt("Spotify", {
+                    createdByUserId: "user-ana",
+                    sharedId: "ana-debt",
+                    approvalStatus: "PENDING",
+                }),
+                aDebt("Préstamo", { sharedId: "Préstamo", approvalStatus: "PENDING" }),
+            ],
+        });
+        renderAt("/deudas");
+
+        expect(screen.getByRole("link", { name: /Spotify/ })).toHaveTextContent(
+            "Espera tu respuesta",
+        );
+        expect(screen.getByRole("link", { name: /Préstamo/ })).toHaveTextContent(
+            "Espera su respuesta",
+        );
+    });
+});

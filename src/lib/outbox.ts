@@ -22,6 +22,10 @@ export const SYNCED_TABLES = [
     "transactions",
     "transactionItems",
     "debts",
+    "notifications",
+    "debtPaymentNotices",
+    "sharedSeries",
+    "sharedOccurrences",
 ] as const;
 
 export type SyncedTable = (typeof SYNCED_TABLES)[number];

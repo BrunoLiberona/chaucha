@@ -8,11 +8,15 @@ import type {
     Contact,
     CreditStatement,
     Debt,
+    DebtPaymentNotice,
     InstallmentPurchase,
+    Notification,
     RecurringSplit,
     RecurringTransaction,
     SavingSchedule,
     ScheduledOccurrence,
+    SharedOccurrence,
+    SharedSeries,
     Transaction,
     TransactionItem,
     TransactionType,
@@ -46,6 +50,10 @@ interface Rows {
     transactions: Transaction;
     transactionItems: TransactionItem;
     debts: Debt;
+    notifications: Notification;
+    debtPaymentNotices: DebtPaymentNotice;
+    sharedSeries: SharedSeries;
+    sharedOccurrences: SharedOccurrence;
 }
 
 const stamps = {
@@ -234,6 +242,46 @@ const rows: { [T in SyncedTable]: Required<Rows[T]> } = {
         paidAt: null,
         originId: "item-1",
         originDebtId: null,
+        termsAt: null,
+        decisionAt: null,
+    },
+    notifications: {
+        ...stamps,
+        userId: "user-1",
+        kind: "CONNECTION_ACCEPTED",
+        contactId: "contact-1",
+        name: "Pauly",
+    },
+    debtPaymentNotices: {
+        ...stamps,
+        userId: "user-1",
+        debtId: "debt-1",
+        sourceId: "payment-of-pauly",
+        amount: 3000,
+        paidAt: "2026-10-14T12:00:00.000Z",
+        transactionId: null,
+    },
+    sharedSeries: {
+        ...stamps,
+        userId: "user-1",
+        contactId: "contact-1",
+        sourceId: "recurrence-of-pauly",
+        name: "Spotify",
+        currency: "CLP",
+        typeId: "type-1",
+        exchangeRate: 1,
+        approvalStatus: "ACCEPTED",
+        decisionAt: null,
+        overlapDismissed: false,
+    },
+    sharedOccurrences: {
+        ...stamps,
+        userId: "user-1",
+        seriesId: "series-1",
+        sourceId: "occurrence-of-pauly",
+        date: "2026-11-05",
+        amount: 3000,
+        status: "PENDING",
     },
 };
 
@@ -361,6 +409,7 @@ const columns: Record<string, string[]> = {
         "contact_id",
         "created_by_user_id",
         "currency",
+        "decision_at",
         "direction",
         "due_date",
         "exchange_rate",
@@ -371,9 +420,32 @@ const columns: Record<string, string[]> = {
         "paid_at",
         "shared_id",
         "status",
+        "terms_at",
         "type_id",
         "user_id",
     ],
+    notifications: ["contact_id", "kind", "name", "user_id"],
+    debt_payment_notices: [
+        "amount",
+        "debt_id",
+        "paid_at",
+        "source_id",
+        "transaction_id",
+        "user_id",
+    ],
+    shared_series: [
+        "approval_status",
+        "contact_id",
+        "currency",
+        "decision_at",
+        "exchange_rate",
+        "name",
+        "overlap_dismissed",
+        "source_id",
+        "type_id",
+        "user_id",
+    ],
+    shared_occurrences: ["amount", "date", "series_id", "source_id", "status", "user_id"],
 };
 
 describe("toRemoteRow", () => {

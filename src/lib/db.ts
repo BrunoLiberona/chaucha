@@ -12,11 +12,15 @@ import type {
     Contact,
     CreditStatement,
     Debt,
+    DebtPaymentNotice,
     InstallmentPurchase,
+    Notification,
     RecurringSplit,
     RecurringTransaction,
     SavingSchedule,
     ScheduledOccurrence,
+    SharedOccurrence,
+    SharedSeries,
     Transaction,
     TransactionItem,
     TransactionType,
@@ -49,6 +53,10 @@ class AppDatabase extends Dexie {
     savingSchedules!: EntityTable<SavingSchedule, "id">;
     creditStatements!: EntityTable<CreditStatement, "id">;
     installmentPurchases!: EntityTable<InstallmentPurchase, "id">;
+    notifications!: EntityTable<Notification, "id">;
+    debtPaymentNotices!: EntityTable<DebtPaymentNotice, "id">;
+    sharedSeries!: EntityTable<SharedSeries, "id">;
+    sharedOccurrences!: EntityTable<SharedOccurrence, "id">;
     outbox!: EntityTable<OutboxEntry, "key">;
     syncState!: EntityTable<SyncStateEntry, "key">;
     discarded!: EntityTable<DiscardedEdit, "id">;
@@ -258,6 +266,27 @@ class AppDatabase extends Dexie {
                             account.type === "CREDIT_CARD" ? "GRADUAL" : null;
                     });
             });
+
+        // RF12b. What happened on the other side of a connection, which the
+        // server writes and the pull brings (decision 113).
+        this.version(17).stores({
+            notifications: "id, userId, updatedAt",
+        });
+
+        // RF12b. The payments the other side of a shared debt registered, by
+        // debt, to derive what was paid, and by the transaction that records
+        // one, which never counts by itself (decision 118).
+        this.version(18).stores({
+            debtPaymentNotices: "id, userId, debtId, transactionId, updatedAt",
+        });
+
+        // RF12b. What another user splits with this one, by category to move
+        // it when one is purged or nested, and its parts by series
+        // (decision 119).
+        this.version(19).stores({
+            sharedSeries: "id, userId, typeId, updatedAt",
+            sharedOccurrences: "id, userId, seriesId, updatedAt",
+        });
 
         this.use(
             outboxMiddleware(

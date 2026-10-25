@@ -184,6 +184,7 @@ export async function referencedNames(): Promise<Map<string, string>> {
     const names = new Map<string, string>();
     const tables = [
         db.accounts,
+        db.debts,
         db.transactionTypes,
         db.recurringTransactions,
         db.savingSchedules,

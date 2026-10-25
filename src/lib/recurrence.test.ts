@@ -3,13 +3,17 @@ import type {
     RecurringSplit,
     RecurringTransaction,
     ScheduledOccurrence,
+    SharedOccurrence,
+    SharedSeries,
     SplitMode,
+    TransactionType,
 } from "../types";
 import {
     addDays,
     addMonths,
     calendar,
     occurrenceShares,
+    overlappingRecurrence,
     projectedShares,
     type Schedule,
 } from "./recurrence";
@@ -221,5 +225,123 @@ describe("projectedShares", () => {
         expect(projectedShares("beto", [isapre], [on("2026-10-28", "PENDING")], [half])).toEqual(
             [],
         );
+    });
+});
+
+describe("overlappingRecurrence", () => {
+    const stamps = {
+        createdAt: "2026-10-01T12:00:00.000Z",
+        updatedAt: "2026-10-01T12:00:00.000Z",
+        deletedAt: null,
+    };
+    const series: SharedSeries = {
+        ...stamps,
+        id: "spotify-of-pauly",
+        userId: "user-1",
+        contactId: "pauly",
+        sourceId: "recurrence-of-pauly",
+        name: "Spotify",
+        currency: "CLP",
+        typeId: "otros",
+        exchangeRate: 1,
+        approvalStatus: "PENDING",
+        decisionAt: null,
+        overlapDismissed: false,
+    };
+    const part: SharedOccurrence = {
+        ...stamps,
+        id: "part-1",
+        userId: "user-1",
+        seriesId: "spotify-of-pauly",
+        sourceId: "occurrence-of-pauly",
+        date: "2026-11-05",
+        amount: 3000,
+        status: "PENDING",
+    };
+    const musica: TransactionType = {
+        ...stamps,
+        id: "musica",
+        userId: "user-1",
+        parentId: null,
+        name: "Música",
+        icon: "🎵",
+        color: "#64748b",
+        kind: "EXPENSE",
+        isSystem: false,
+    };
+    const mine: RecurringTransaction = {
+        ...stamps,
+        id: "mi-spotify",
+        userId: "user-1",
+        accountId: "rut",
+        typeId: "musica",
+        name: "Mi Spotify",
+        currency: "CLP",
+        amount: 3100,
+        recurrence: "MONTHLY",
+        startDate: "2026-01-20",
+        endDate: null,
+        totalRepetitions: null,
+        referenceRate: null,
+        status: "ACTIVE",
+        isInstallment: false,
+    };
+
+    /**
+     * An occurrence of the user's own Spotify.
+     */
+    function own(date: string, baseAmount: number): ScheduledOccurrence {
+        return {
+            ...stamps,
+            id: `mi-spotify-${date}`,
+            userId: "user-1",
+            recurringTransactionId: "mi-spotify",
+            savingScheduleId: null,
+            installmentPurchaseId: null,
+            scheduledDate: date,
+            date,
+            amount: baseAmount,
+            exchangeRate: 1,
+            baseAmount,
+            status: "PENDING",
+            edited: false,
+        };
+    }
+
+    it("points at a recurrence of the user's own due the same month for about the same", () => {
+        // Within 10 %: the user kept their share as a recurrence (decision 120).
+        expect(
+            overlappingRecurrence(series, [part], [mine], [own("2026-11-20", 3100)], [musica]),
+        ).toBe(mine);
+    });
+
+    it("ignores one for a clearly different amount, or in another month", () => {
+        expect(
+            overlappingRecurrence(series, [part], [mine], [own("2026-11-20", 4000)], [musica]),
+        ).toBeNull();
+        expect(
+            overlappingRecurrence(series, [part], [mine], [own("2026-12-20", 3000)], [musica]),
+        ).toBeNull();
+    });
+
+    it("says nothing once the user set the warning aside, or for a paused recurrence", () => {
+        expect(
+            overlappingRecurrence(
+                { ...series, overlapDismissed: true },
+                [part],
+                [mine],
+                [own("2026-11-20", 3000)],
+                [musica],
+            ),
+        ).toBeNull();
+        expect(
+            overlappingRecurrence(
+                series,
+                [part],
+                [{ ...mine, status: "PAUSED" }],
+                [own("2026-11-20", 3000)],
+                [musica],
+            ),
+        ).toBeNull();
     });
 });

@@ -89,6 +89,8 @@ export default function SavingEditor(): JSX.Element | null {
     const loadInstallments = useInstallments((s) => s.load);
     const debtsStatus = useDebts((s) => s.status);
     const debts = useDebts((s) => s.debts);
+    const sharedSeries = useDebts((s) => s.series);
+    const sharedOccurrences = useDebts((s) => s.sharedOccurrences);
     const loadDebts = useDebts((s) => s.load);
 
     // The transactions give the last rate of each currency, and with the
@@ -140,6 +142,7 @@ export default function SavingEditor(): JSX.Element | null {
                           purchases,
                           occurrences: [...occurrences, ...cuotas],
                           splits: [...splits, ...installmentSplits],
+                          shared: { series: sharedSeries, occurrences: sharedOccurrences },
                       },
                       debts,
                       accounts,
