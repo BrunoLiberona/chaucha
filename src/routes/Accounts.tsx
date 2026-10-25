@@ -56,14 +56,14 @@ export default function Accounts(): JSX.Element {
     const deleted = accounts.filter((account) => account.deletedAt);
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">Cuentas</h1>
+                    <h1 className="text-xl font-semibold text-ink">Cuentas</h1>
                     <Link
                         to={backTo("/dashboard")}
                         state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
                     >
                         Volver
                     </Link>
@@ -76,16 +76,16 @@ export default function Accounts(): JSX.Element {
                     recurringStatus,
                     installmentsStatus,
                 ].some((s) => s !== "ready") ? (
-                    <p className="text-sm text-slate-500">Cargando…</p>
+                    <p className="text-sm text-muted">Cargando…</p>
                 ) : (
                     <>
-                        <section className="rounded-2xl bg-white shadow-sm">
+                        <section className="rounded-2xl bg-surface shadow-sm">
                             {active.length === 0 ? (
-                                <p className="p-6 text-sm text-slate-600">
+                                <p className="p-6 text-sm text-ink-soft">
                                     Todavía no registras ninguna cuenta.
                                 </p>
                             ) : (
-                                <ul className="divide-y divide-slate-100">
+                                <ul className="divide-y divide-line">
                                     {active.map((account) => (
                                         <AccountRow
                                             key={account.id}
@@ -97,10 +97,10 @@ export default function Accounts(): JSX.Element {
                                     ))}
                                 </ul>
                             )}
-                            <div className="border-t border-slate-100 p-4">
+                            <div className="border-t border-line p-4">
                                 <Link
                                     to="/cuentas/nueva"
-                                    className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
+                                    className="inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary transition hover:bg-primary-hover"
                                 >
                                     Nueva cuenta
                                 </Link>
@@ -145,15 +145,15 @@ function AccountRow({
         <li>
             <Link
                 to={`/cuentas/${account.id}`}
-                className="flex items-start justify-between gap-4 p-4 transition hover:bg-slate-50"
+                className="flex items-start justify-between gap-4 p-4 transition hover:bg-subtle"
             >
                 <div className="min-w-0">
-                    <p className="truncate font-medium text-slate-900">{account.name}</p>
-                    <p className="text-sm text-slate-600">
+                    <p className="truncate font-medium text-ink">{account.name}</p>
+                    <p className="text-sm text-ink-soft">
                         {account.institution} · {ACCOUNT_TYPE_LABELS[account.type]}
                     </p>
                     {days.length > 0 && (
-                        <p className="mt-0.5 text-xs text-slate-500">
+                        <p className="mt-0.5 text-xs text-muted">
                             {days.join(" · ").replace(/^./, (c) => c.toUpperCase())}
                         </p>
                     )}
@@ -161,24 +161,24 @@ function AccountRow({
                 <div className="shrink-0 text-right">
                     {available !== null && account.creditLimit !== null ? (
                         <>
-                            <p className="font-medium text-slate-900 tabular-nums">
+                            <p className="font-medium text-ink tabular-nums">
                                 {formatMoney(available, account.currency)}
                             </p>
-                            <p className="text-xs text-slate-500">
+                            <p className="text-xs text-muted">
                                 disponible de {formatMoney(account.creditLimit, account.currency)}
                             </p>
                             {reserved > 0 && (
-                                <p className="text-xs text-slate-500">
+                                <p className="text-xs text-muted">
                                     deuda total {formatMoney(reserved - balance, account.currency)}
                                 </p>
                             )}
                         </>
                     ) : (
                         <>
-                            <p className="font-medium text-slate-900 tabular-nums">
+                            <p className="font-medium text-ink tabular-nums">
                                 {formatMoney(balance, account.currency)}
                             </p>
-                            <p className="text-xs text-slate-500">saldo</p>
+                            <p className="text-xs text-muted">saldo</p>
                         </>
                     )}
                 </div>
@@ -233,7 +233,7 @@ function StatementLine({ card }: { card: Account }): JSX.Element | null {
     return (
         <Link
             to={`/cuentas/${card.id}/facturaciones`}
-            className="block border-t border-slate-50 px-4 py-2 text-sm text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+            className="block border-t border-line px-4 py-2 text-sm text-ink-soft transition hover:bg-subtle hover:text-ink"
         >
             {text} ›
         </Link>
@@ -273,8 +273,8 @@ function DeletedAccounts({ deleted }: { deleted: Account[] }): JSX.Element {
                     <li key={account.id} className="space-y-2">
                         <div className="flex items-center justify-between gap-2">
                             <div className="min-w-0">
-                                <p className="truncate text-slate-900">{account.name}</p>
-                                <p className="text-sm text-slate-500">
+                                <p className="truncate text-ink">{account.name}</p>
+                                <p className="text-sm text-muted">
                                     {account.institution} · {ACCOUNT_TYPE_LABELS[account.type]}
                                 </p>
                             </div>
@@ -297,7 +297,7 @@ function DeletedAccounts({ deleted }: { deleted: Account[] }): JSX.Element {
                         </div>
 
                         {confirming === account.id && (
-                            <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                            <div className="rounded-lg border border-danger-line bg-danger-soft p-3 text-sm text-danger">
                                 <p>
                                     Purgar <strong>{account.name}</strong> la borra definitivamente.
                                     Sus transacciones se conservan sin cuenta asociada, y las

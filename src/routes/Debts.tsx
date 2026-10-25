@@ -100,21 +100,21 @@ export default function Debts(): JSX.Element | null {
     }
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <header className="flex items-center justify-between gap-2">
-                    <h1 className="text-xl font-semibold text-slate-900">Deudas</h1>
+                    <h1 className="text-xl font-semibold text-ink">Deudas</h1>
                     <div className="flex gap-1">
                         <Link
                             to="/deudas/nueva"
-                            className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
+                            className="rounded-lg bg-primary px-3 py-2 text-sm font-medium text-on-primary transition hover:bg-primary-hover"
                         >
                             Nueva deuda
                         </Link>
                         <Link
                             to={backTo("/dashboard")}
                             state={BACK}
-                            className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                            className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
                         >
                             Volver
                         </Link>
@@ -122,16 +122,16 @@ export default function Debts(): JSX.Element | null {
                 </header>
 
                 {!ready ? (
-                    <p className="text-sm text-slate-500">Cargando…</p>
+                    <p className="text-sm text-muted">Cargando…</p>
                 ) : (
                     <>
                         <section
                             aria-label="Saldo con tus personas"
-                            className="grid grid-cols-2 gap-4 rounded-2xl bg-white p-6 shadow-sm"
+                            className="grid grid-cols-2 gap-4 rounded-2xl bg-surface p-6 shadow-sm"
                         >
                             <div>
-                                <p className="text-sm text-slate-500">Te deben</p>
-                                <p className="text-lg font-semibold text-slate-900 tabular-nums">
+                                <p className="text-sm text-muted">Te deben</p>
+                                <p className="text-lg font-semibold text-ink tabular-nums">
                                     {formatMoney(
                                         outstanding(debts, "RECEIVABLE"),
                                         user.baseCurrency,
@@ -139,8 +139,8 @@ export default function Debts(): JSX.Element | null {
                                 </p>
                             </div>
                             <div>
-                                <p className="text-sm text-slate-500">Debes</p>
-                                <p className="text-lg font-semibold text-slate-900 tabular-nums">
+                                <p className="text-sm text-muted">Debes</p>
+                                <p className="text-lg font-semibold text-ink tabular-nums">
                                     {formatMoney(outstanding(debts, "PAYABLE"), user.baseCurrency)}
                                 </p>
                             </div>
@@ -148,7 +148,7 @@ export default function Debts(): JSX.Element | null {
 
                         <section
                             aria-label="Filtros"
-                            className="grid gap-3 rounded-2xl bg-white p-6 shadow-sm sm:grid-cols-2"
+                            className="grid gap-3 rounded-2xl bg-surface p-6 shadow-sm sm:grid-cols-2"
                         >
                             <Field label="Quién debe">
                                 <Select
@@ -250,7 +250,7 @@ export default function Debts(): JSX.Element | null {
                                 </Field>
                             </div>
                             {(filters.due ?? filters.origin) && (
-                                <p className="text-sm text-slate-600 sm:col-span-2">
+                                <p className="text-sm text-ink-soft sm:col-span-2">
                                     {filters.due && `Vencen en ${formatYearMonth(filters.due)}. `}
                                     {filters.origin &&
                                         `Adjudicadas en ${formatYearMonth(filters.origin)}. `}
@@ -270,7 +270,7 @@ export default function Debts(): JSX.Element | null {
                         {shown.length > 0 && (
                             <section
                                 aria-label="Total de lo mostrado"
-                                className="grid grid-cols-3 gap-4 rounded-2xl bg-white px-6 py-4 shadow-sm"
+                                className="grid grid-cols-3 gap-4 rounded-2xl bg-surface px-6 py-4 shadow-sm"
                             >
                                 {(
                                     [
@@ -280,8 +280,8 @@ export default function Debts(): JSX.Element | null {
                                     ] as const
                                 ).map(([label, amount]) => (
                                     <div key={label}>
-                                        <p className="text-sm text-slate-500">{label}</p>
-                                        <p className="font-semibold text-slate-900 tabular-nums">
+                                        <p className="text-sm text-muted">{label}</p>
+                                        <p className="font-semibold text-ink tabular-nums">
                                             {formatMoney(amount, user.baseCurrency)}
                                         </p>
                                     </div>
@@ -289,13 +289,13 @@ export default function Debts(): JSX.Element | null {
                             </section>
                         )}
 
-                        <section className="rounded-2xl bg-white shadow-sm">
+                        <section className="rounded-2xl bg-surface shadow-sm">
                             {shown.length === 0 ? (
-                                <p className="p-6 text-sm text-slate-600">
+                                <p className="p-6 text-sm text-ink-soft">
                                     No hay deudas que mostrar.
                                 </p>
                             ) : (
-                                <ul aria-label="Deudas" className="divide-y divide-slate-100">
+                                <ul aria-label="Deudas" className="divide-y divide-line">
                                     {shown.map((debt) => (
                                         <DebtRow key={debt.id} debt={debt} contacts={contacts} />
                                     ))}
@@ -319,31 +319,31 @@ function DebtRow({ debt, contacts }: { debt: Debt; contacts: Contact[] }): JSX.E
         <li>
             <Link
                 to={`/deudas/${debt.id}`}
-                className="flex items-start justify-between gap-4 p-4 transition hover:bg-slate-50"
+                className="flex items-start justify-between gap-4 p-4 transition hover:bg-subtle"
             >
                 <div className="min-w-0">
-                    <p className="truncate font-medium text-slate-900">{debt.name}</p>
-                    <p className="text-sm text-slate-600">
+                    <p className="truncate font-medium text-ink">{debt.name}</p>
+                    <p className="text-sm text-ink-soft">
                         {DEBT_DIRECTION_LABELS[debt.direction]} ·{" "}
                         {contactName(debt.contactId, contacts)} ·{" "}
                         {debt.dueDate ? `vence ${dayToText(debt.dueDate)}` : "sin fecha límite"}
                     </p>
                     {debt.approvalStatus === "PENDING" && (
-                        <p className="text-sm font-medium text-amber-700">
+                        <p className="text-sm font-medium text-pending">
                             {isMirror(debt) || debt.sharedId === null
                                 ? "Espera tu respuesta"
                                 : "Espera su respuesta"}
                         </p>
                     )}
                     {debt.approvalStatus === "REJECTED" && (
-                        <p className="text-sm text-slate-500">Rechazada</p>
+                        <p className="text-sm text-muted">Rechazada</p>
                     )}
                 </div>
                 <div className="shrink-0 text-right">
-                    <p className="font-medium text-slate-900 tabular-nums">
+                    <p className="font-medium text-ink tabular-nums">
                         {formatMoney(remaining(debt), debt.currency)}
                     </p>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-muted">
                         {DEBT_STATUS_LABELS[debt.status]}
                         {debt.paidAmount > 0 &&
                             debt.status !== "PAID" &&

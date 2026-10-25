@@ -124,14 +124,14 @@ export default function Transactions(): JSX.Element | null {
     }
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">Movimientos</h1>
+                    <h1 className="text-xl font-semibold text-ink">Movimientos</h1>
                     <Link
                         to={backTo("/dashboard")}
                         state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
                     >
                         Volver
                     </Link>
@@ -141,13 +141,13 @@ export default function Transactions(): JSX.Element | null {
                     <div className="flex flex-wrap gap-2">
                         <Link
                             to="/movimientos/nueva"
-                            className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
+                            className="inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary transition hover:bg-primary-hover"
                         >
                             Nueva transacción
                         </Link>
                         <Link
                             to="/movimientos/traspasos/nuevo"
-                            className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                            className="inline-flex items-center justify-center rounded-lg border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-ink-soft transition hover:bg-subtle"
                         >
                             Nuevo traspaso
                         </Link>
@@ -166,10 +166,10 @@ export default function Transactions(): JSX.Element | null {
                 </div>
 
                 {statement && (
-                    <div className="flex items-center justify-between gap-2 rounded-2xl bg-white px-4 py-3 text-sm shadow-sm">
+                    <div className="flex items-center justify-between gap-2 rounded-2xl bg-surface px-4 py-3 text-sm shadow-sm">
                         <Link
                             to={`/facturaciones/${statement.id}`}
-                            className="text-slate-700 underline"
+                            className="text-ink-soft underline"
                         >
                             Facturación del {dayToText(statement.startDate)} al{" "}
                             {dayToText(statement.endDate)} de{" "}
@@ -207,10 +207,10 @@ export default function Transactions(): JSX.Element | null {
                 )}
 
                 {!ready ? (
-                    <p className="text-sm text-slate-500">Cargando…</p>
+                    <p className="text-sm text-muted">Cargando…</p>
                 ) : days.length === 0 ? (
-                    <section className="rounded-2xl bg-white p-6 shadow-sm">
-                        <p className="text-sm text-slate-600">
+                    <section className="rounded-2xl bg-surface p-6 shadow-sm">
+                        <p className="text-sm text-ink-soft">
                             {transactions.length === 0
                                 ? "Todavía no registras transacciones."
                                 : hasFilters(filters)
@@ -223,15 +223,15 @@ export default function Transactions(): JSX.Element | null {
                         <section
                             key={day}
                             aria-labelledby={`day-${day}`}
-                            className="rounded-2xl bg-white shadow-sm"
+                            className="rounded-2xl bg-surface shadow-sm"
                         >
                             <h2
                                 id={`day-${day}`}
-                                className="px-4 pt-4 text-sm font-medium text-slate-500 first-letter:uppercase"
+                                className="px-4 pt-4 text-sm font-medium text-muted first-letter:uppercase"
                             >
                                 {formatDay(day)}
                             </h2>
-                            <ul className="divide-y divide-slate-100">
+                            <ul className="divide-y divide-line">
                                 {ofDay.map((transaction) => {
                                     const legs = transaction.transferId
                                         ? transferLegs(legsOf.get(transaction.transferId) ?? [])
@@ -338,9 +338,9 @@ function FilterPanel({
             onToggle={(event) => {
                 setOpen(event.currentTarget.open);
             }}
-            className="rounded-2xl bg-white shadow-sm"
+            className="rounded-2xl bg-surface shadow-sm"
         >
-            <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-slate-700">
+            <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-ink-soft">
                 Filtros
             </summary>
             <div className="space-y-4 px-4 pb-4">
@@ -503,7 +503,7 @@ function TransactionRow({
     // The link covers the transaction itself; the breakdown sits outside it,
     // since its button cannot live inside a link.
     return (
-        <li className="p-4 transition hover:bg-slate-50">
+        <li className="p-4 transition hover:bg-subtle">
             <Link
                 to={`/movimientos/${transaction.id}`}
                 className="flex items-center justify-between gap-4"
@@ -513,15 +513,15 @@ function TransactionRow({
                         {typeIds.length === 1 && type ? type.icon : "🧾"}
                     </span>
                     <div className="min-w-0">
-                        <p className="truncate font-medium text-slate-900">{transaction.name}</p>
-                        <p className="truncate text-sm text-slate-600">
+                        <p className="truncate font-medium text-ink">{transaction.name}</p>
+                        <p className="truncate text-sm text-ink-soft">
                             {accountName} · {category}
                         </p>
                     </div>
                 </div>
                 <p
                     className={`shrink-0 font-medium tabular-nums ${
-                        total > 0 ? "text-emerald-700" : "text-slate-900"
+                        total > 0 ? "text-positive" : "text-ink"
                     }`}
                 >
                     {signedMoney(total, currency)}
@@ -531,7 +531,7 @@ function TransactionRow({
             {shown.length > 0 && (
                 <ul
                     aria-label={`Ítems de ${transaction.name}`}
-                    className="mt-2 ml-9 space-y-1 border-l border-slate-200 pl-3 text-sm text-slate-600"
+                    className="mt-2 ml-9 space-y-1 border-l border-line pl-3 text-sm text-ink-soft"
                 >
                     {shown.map((item) => {
                         const itemType = types.find((candidate) => candidate.id === item.typeId);
@@ -541,7 +541,7 @@ function TransactionRow({
                                     {item.name}
                                     {item.quantity > 1 && ` ×${String(item.quantity)}`}
                                     {itemType && (
-                                        <span className="text-slate-400">
+                                        <span className="text-muted">
                                             {" "}
                                             · {typeLabel(itemType, types)}
                                         </span>
@@ -558,7 +558,7 @@ function TransactionRow({
                             <button
                                 type="button"
                                 aria-expanded={allItems}
-                                className="font-medium text-slate-500 underline-offset-2 hover:text-slate-900 hover:underline"
+                                className="font-medium text-muted underline-offset-2 hover:text-ink hover:underline"
                                 onClick={() => {
                                     setAllItems(!allItems);
                                 }}
@@ -613,7 +613,7 @@ function TransferRow({
             : `${leaving} → ${formatMoney(arrived.amount, arrived.currency)}`;
 
     return (
-        <li className="p-4 transition hover:bg-slate-50">
+        <li className="p-4 transition hover:bg-subtle">
             <Link
                 to={`/movimientos/traspasos/${transferId}`}
                 className="flex items-center justify-between gap-4"
@@ -623,14 +623,14 @@ function TransferRow({
                         {type?.icon ?? "🔁"}
                     </span>
                     <div className="min-w-0">
-                        <p className="truncate font-medium text-slate-900">{from.name}</p>
-                        <p className="truncate text-sm text-slate-600">
+                        <p className="truncate font-medium text-ink">{from.name}</p>
+                        <p className="truncate text-sm text-ink-soft">
                             {accountLabel(from.accountId, accounts)} →{" "}
                             {accountLabel(to.accountId, accounts)}
                         </p>
                     </div>
                 </div>
-                <p className="shrink-0 font-medium text-slate-600 tabular-nums">{amount}</p>
+                <p className="shrink-0 font-medium text-ink-soft tabular-nums">{amount}</p>
             </Link>
         </li>
     );

@@ -43,7 +43,7 @@ export function TypeBudget({
                 title="Presupuesto"
                 description="Una categoría con subcategorías suma el presupuesto de ellas."
             >
-                <p className="text-sm text-slate-700">
+                <p className="text-sm text-ink-soft">
                     Este mes: <strong>{formatMoney(total, currency)}</strong>
                 </p>
             </Card>
@@ -131,21 +131,21 @@ function ConstantBudget({
 
     return (
         <section className="space-y-3">
-            <h3 className="text-sm font-medium text-slate-900">Presupuesto constante</h3>
+            <h3 className="text-sm font-medium text-ink">Presupuesto constante</h3>
 
             {history.length > 0 ? (
                 <ul aria-label="Historial del presupuesto constante" className="space-y-1">
                     {history.map((entry) => (
                         <li key={entry.label} className="flex justify-between text-sm">
-                            <span className="text-slate-600">Desde {entry.label}</span>
-                            <span className="text-slate-900 tabular-nums">
+                            <span className="text-ink-soft">Desde {entry.label}</span>
+                            <span className="text-ink tabular-nums">
                                 {formatMoney(entry.amount, currency)}
                             </span>
                         </li>
                     ))}
                 </ul>
             ) : (
-                <p className="text-sm text-slate-600">Todavía no tiene presupuesto constante.</p>
+                <p className="text-sm text-ink-soft">Todavía no tiene presupuesto constante.</p>
             )}
 
             <form
@@ -224,7 +224,7 @@ function MonthBudgets({
 
     return (
         <section className="space-y-3">
-            <h3 className="text-sm font-medium text-slate-900">Meses específicos</h3>
+            <h3 className="text-sm font-medium text-ink">Meses específicos</h3>
 
             {months.length > 0 && (
                 <ul aria-label="Meses con presupuesto propio" className="space-y-1">
@@ -233,11 +233,11 @@ function MonthBudgets({
                             key={entry.yearMonth}
                             className="flex items-center justify-between gap-2"
                         >
-                            <span className="text-sm text-slate-600">
+                            <span className="text-sm text-ink-soft">
                                 {formatYearMonth(entry.yearMonth)}
                             </span>
                             <span className="flex items-center gap-1">
-                                <span className="text-sm text-slate-900 tabular-nums">
+                                <span className="text-sm text-ink tabular-nums">
                                     {formatMoney(entry.amount, currency)}
                                 </span>
                                 <Button
@@ -281,7 +281,7 @@ function MonthBudgets({
                         />
                     </Field>
                 </div>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-muted">
                     Reemplaza al constante solo en ese mes. Un 0 es no gastar nada ahí; para volver
                     al constante, quítalo.
                 </p>
@@ -315,7 +315,7 @@ function RemoveBudget({ typeId, name }: { typeId: string; name: string }): JSX.E
     }
 
     return (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+        <div className="rounded-lg border border-danger-line bg-danger-soft p-3 text-sm text-danger">
             <p>
                 Deja <strong>{name}</strong> sin presupuesto en todos los meses, también los
                 pasados. No se puede deshacer.

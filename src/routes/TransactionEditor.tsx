@@ -229,10 +229,10 @@ export default function TransactionEditor(): JSX.Element | null {
     }
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">
+                    <h1 className="text-xl font-semibold text-ink">
                         {id
                             ? "Editar transacción"
                             : occurrenceId
@@ -254,13 +254,13 @@ export default function TransactionEditor(): JSX.Element | null {
                                   : backTo(occurrenceId ? "/recurrentes" : "/movimientos")
                         }
                         state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
                     >
                         Volver
                     </Link>
                 </header>
 
-                {!ready && <p className="text-sm text-slate-500">Cargando…</p>}
+                {!ready && <p className="text-sm text-muted">Cargando…</p>}
 
                 {ready && id && !transaction && (
                     <Alert tone="info">
@@ -698,9 +698,7 @@ function TransactionForm({
                 </div>
 
                 <fieldset>
-                    <legend className="mb-1.5 text-sm font-medium text-slate-700">
-                        Movimiento
-                    </legend>
+                    <legend className="mb-1.5 text-sm font-medium text-ink-soft">Movimiento</legend>
                     <div className="grid grid-cols-2 gap-2">
                         {(
                             [
@@ -712,8 +710,8 @@ function TransactionForm({
                                 key={value}
                                 className={`cursor-pointer rounded-lg border px-3 py-2 text-center text-sm transition ${
                                     direction === value
-                                        ? "border-slate-900 bg-slate-900 text-white"
-                                        : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                                        ? "border-primary bg-primary text-on-primary"
+                                        : "border-line-strong bg-surface text-ink-soft hover:bg-subtle"
                                 }`}
                             >
                                 <input
@@ -730,13 +728,13 @@ function TransactionForm({
 
                 {split ? (
                     <fieldset className="space-y-3">
-                        <legend className="mb-1.5 text-sm font-medium text-slate-700">Ítems</legend>
+                        <legend className="mb-1.5 text-sm font-medium text-ink-soft">Ítems</legend>
                         {fields.map((field, index) => (
                             <div
                                 key={field.id}
                                 role="group"
                                 aria-label={`Ítem ${String(index + 1)}`}
-                                className="space-y-3 rounded-lg border border-slate-200 p-3"
+                                className="space-y-3 rounded-lg border border-line p-3"
                             >
                                 <Field
                                     label="Nombre del ítem"
@@ -822,9 +820,9 @@ function TransactionForm({
                                     </Button>
                                 )}
                             </div>
-                            <p className="text-sm text-slate-600">
+                            <p className="text-sm text-ink-soft">
                                 Total{" "}
-                                <strong className="text-slate-900 tabular-nums">
+                                <strong className="text-ink tabular-nums">
                                     {formatMoney(total, currency)}
                                 </strong>
                             </p>
@@ -1017,13 +1015,13 @@ function SharesFieldset({
 
     return (
         <fieldset className="space-y-3">
-            <legend className="mb-1.5 text-sm font-medium text-slate-700">Adjudicar</legend>
+            <legend className="mb-1.5 text-sm font-medium text-ink-soft">Adjudicar</legend>
             {fields.map((field, position) => (
                 <div
                     key={field.id}
                     role="group"
                     aria-label={`Parte ${String(position + 1)}`}
-                    className="grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-3"
+                    className="grid gap-3 rounded-lg border border-line p-3 sm:grid-cols-3"
                 >
                     <Field
                         label="Persona"
@@ -1080,7 +1078,7 @@ function SharesFieldset({
                 </div>
             ))}
             {errors.items?.[index]?.shares?.message && (
-                <p className="text-sm text-red-700">{errors.items[index].shares.message}</p>
+                <p className="text-sm text-danger">{errors.items[index].shares.message}</p>
             )}
             <div className="flex flex-wrap items-center justify-between gap-2">
                 {options.some((contact) => !contact.deletedAt) ? (
@@ -1094,7 +1092,7 @@ function SharesFieldset({
                         Adjudicar a alguien
                     </Button>
                 ) : (
-                    <p className="text-sm text-slate-600">
+                    <p className="text-sm text-ink-soft">
                         Para adjudicar parte de un gasto, agrega primero a alguien a{" "}
                         <Link to="/personas" className="font-medium underline underline-offset-2">
                             tus personas
@@ -1103,9 +1101,9 @@ function SharesFieldset({
                     </p>
                 )}
                 {fields.length > 0 && own !== null && (
-                    <p className="text-sm text-slate-600">
+                    <p className="text-sm text-ink-soft">
                         Tu parte{" "}
-                        <strong className="text-slate-900 tabular-nums">
+                        <strong className="text-ink tabular-nums">
                             {formatMoney(own, currency)}
                         </strong>
                     </p>
@@ -1347,7 +1345,7 @@ function DeleteTransaction({
         >
             {confirming ? (
                 <div className="space-y-3">
-                    <p className="text-sm text-slate-700">
+                    <p className="text-sm text-ink-soft">
                         ¿Eliminar <strong>{transaction.name}</strong>?
                         {shared > 0 &&
                             ` Se ${shared === 1 ? "elimina la deuda adjudicada" : `eliminan las ${String(shared)} deudas adjudicadas`} desde ella, aunque sus cobros se conservan.`}{" "}

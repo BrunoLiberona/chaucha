@@ -72,14 +72,14 @@ export function SplitsFieldset({
 
     return (
         <fieldset className="space-y-3">
-            <legend className="mb-1.5 text-sm font-medium text-slate-700">Reparto</legend>
-            <p className="text-sm text-slate-600">{description}</p>
+            <legend className="mb-1.5 text-sm font-medium text-ink-soft">Reparto</legend>
+            <p className="text-sm text-ink-soft">{description}</p>
             {fields.map((field, index) => (
                 <div
                     key={field.id}
                     role="group"
                     aria-label={`Parte ${String(index + 1)}`}
-                    className="grid gap-3 rounded-lg border border-slate-200 p-3 sm:grid-cols-3"
+                    className="grid gap-3 rounded-lg border border-line p-3 sm:grid-cols-3"
                 >
                     <Field label="Persona" error={errors.splits?.[index]?.contactId?.message}>
                         <Select
@@ -152,7 +152,7 @@ export function SplitsFieldset({
                         Repartir con alguien
                     </Button>
                 ) : (
-                    <p className="text-sm text-slate-600">
+                    <p className="text-sm text-ink-soft">
                         Para repartir, agrega primero a alguien a{" "}
                         <Link to="/personas" className="font-medium underline underline-offset-2">
                             tus personas
@@ -161,9 +161,9 @@ export function SplitsFieldset({
                     </p>
                 )}
                 {fields.length > 0 && own !== null && (
-                    <p className="text-sm text-slate-600">
+                    <p className="text-sm text-ink-soft">
                         Tu parte{" "}
-                        <strong className="text-slate-900 tabular-nums">
+                        <strong className="text-ink tabular-nums">
                             {formatMoney(own, currency)}
                         </strong>
                     </p>

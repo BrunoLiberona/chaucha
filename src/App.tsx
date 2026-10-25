@@ -55,8 +55,8 @@ import { useTransactionTypes } from "./stores/transactionTypes";
  */
 function Loading(): JSX.Element {
     return (
-        <div className="flex min-h-dvh items-center justify-center bg-slate-100">
-            <p className="text-sm text-slate-500">Cargando…</p>
+        <div className="flex min-h-dvh items-center justify-center bg-canvas">
+            <p className="text-sm text-muted">Cargando…</p>
         </div>
     );
 }

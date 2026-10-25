@@ -59,7 +59,7 @@ export default function StatementDetail(): JSX.Element | null {
             (s) => s !== "ready",
         )
     ) {
-        return <p className="p-8 text-sm text-slate-500">Cargando…</p>;
+        return <p className="p-8 text-sm text-muted">Cargando…</p>;
     }
 
     const statement = statements.find((candidate) => candidate.id === id);
@@ -100,17 +100,17 @@ export default function StatementDetail(): JSX.Element | null {
         .reduce((sum, amount) => sum + amount, 0);
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <header className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                        <h1 className="text-xl font-semibold text-slate-900">Facturación</h1>
-                        <p className="truncate text-sm text-slate-600">{card.name}</p>
+                        <h1 className="text-xl font-semibold text-ink">Facturación</h1>
+                        <p className="truncate text-sm text-ink-soft">{card.name}</p>
                     </div>
                     <Link
                         to={`/cuentas/${card.id}/facturaciones`}
                         state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
                     >
                         Volver
                     </Link>
@@ -127,34 +127,32 @@ export default function StatementDetail(): JSX.Element | null {
                 >
                     <dl className="space-y-1 text-sm">
                         <div className="flex justify-between">
-                            <dt className="text-slate-600">Facturado</dt>
-                            <dd className="font-medium text-slate-900 tabular-nums">
+                            <dt className="text-ink-soft">Facturado</dt>
+                            <dd className="font-medium text-ink tabular-nums">
                                 {money(figures.billed)}
                             </dd>
                         </div>
                         {figures.opening !== 0 && (
                             <div className="flex justify-between">
-                                <dt className="text-slate-600">Incluye la deuda inicial</dt>
-                                <dd className="text-slate-900 tabular-nums">
-                                    {money(figures.opening)}
-                                </dd>
+                                <dt className="text-ink-soft">Incluye la deuda inicial</dt>
+                                <dd className="text-ink tabular-nums">{money(figures.opening)}</dd>
                             </div>
                         )}
                         <div className="flex justify-between">
-                            <dt className="text-slate-600">Pagado</dt>
-                            <dd className="text-slate-900 tabular-nums">{money(figures.paid)}</dd>
+                            <dt className="text-ink-soft">Pagado</dt>
+                            <dd className="text-ink tabular-nums">{money(figures.paid)}</dd>
                         </div>
                         {remaining > 0 && (
                             <div className="flex justify-between">
-                                <dt className="text-slate-600">Falta pagar</dt>
-                                <dd className="text-slate-900 tabular-nums">{money(remaining)}</dd>
+                                <dt className="text-ink-soft">Falta pagar</dt>
+                                <dd className="text-ink tabular-nums">{money(remaining)}</dd>
                             </div>
                         )}
                     </dl>
                     {remaining > 0 && (
                         <Link
                             to={`/movimientos/traspasos/nuevo?facturacion=${statement.id}`}
-                            className="mt-4 inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
+                            className="mt-4 inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary transition hover:bg-primary-hover"
                         >
                             Pagar
                         </Link>
@@ -165,7 +163,7 @@ export default function StatementDetail(): JSX.Element | null {
                                 <li key={payment.id}>
                                     <Link
                                         to={`/movimientos/traspasos/${payment.id}`}
-                                        className="text-slate-600 underline hover:text-slate-900"
+                                        className="text-ink-soft underline hover:text-ink"
                                     >
                                         Pago del{" "}
                                         {dayToText(
@@ -183,7 +181,7 @@ export default function StatementDetail(): JSX.Element | null {
                         title="Cuotas por confirmar"
                         description="Vencen en este período y todavía no las registras. El banco las factura igual."
                     >
-                        <ul className="divide-y divide-slate-100">
+                        <ul className="divide-y divide-line">
                             {cuotas.map((occurrence) => {
                                 const purchase = purchases.find(
                                     (candidate) =>
@@ -200,26 +198,26 @@ export default function StatementDetail(): JSX.Element | null {
                                         key={occurrence.id}
                                         className="flex items-center justify-between gap-4 py-2 text-sm"
                                     >
-                                        <span className="min-w-0 truncate text-slate-900">
+                                        <span className="min-w-0 truncate text-ink">
                                             {name}
-                                            <span className="ml-2 text-slate-500">
+                                            <span className="ml-2 text-muted">
                                                 {purchase
                                                     ? `cuota ${String(cuotaNumber(purchase, occurrence))} de ${String(purchase.installments)}`
                                                     : dayToText(occurrence.date)}
                                             </span>
                                         </span>
                                         <span className="flex shrink-0 items-center gap-3">
-                                            <span className="text-slate-900 tabular-nums">
+                                            <span className="text-ink tabular-nums">
                                                 {money(occurrence.amount)}
                                                 {purchase && isEstimated(purchase, occurrence) && (
-                                                    <span className="ml-1 text-xs text-slate-500">
+                                                    <span className="ml-1 text-xs text-muted">
                                                         estimado
                                                     </span>
                                                 )}
                                             </span>
                                             <Link
                                                 to={`/movimientos/nueva?instancia=${occurrence.id}`}
-                                                className="font-medium text-slate-600 underline hover:text-slate-900"
+                                                className="font-medium text-ink-soft underline hover:text-ink"
                                             >
                                                 Confirmar
                                             </Link>
@@ -235,9 +233,9 @@ export default function StatementDetail(): JSX.Element | null {
 
                 <Card title="Movimientos">
                     {figures.movements.length === 0 ? (
-                        <p className="text-sm text-slate-600">No hay movimientos en el período.</p>
+                        <p className="text-sm text-ink-soft">No hay movimientos en el período.</p>
                     ) : (
-                        <ul className="divide-y divide-slate-100">
+                        <ul className="divide-y divide-line">
                             {figures.movements.map((transaction) => (
                                 <li key={transaction.id}>
                                     <Link
@@ -246,11 +244,11 @@ export default function StatementDetail(): JSX.Element | null {
                                                 ? `/movimientos/traspasos/${transaction.transferId}`
                                                 : `/movimientos/${transaction.id}`
                                         }
-                                        className="flex justify-between gap-4 py-2 text-sm transition hover:bg-slate-50"
+                                        className="flex justify-between gap-4 py-2 text-sm transition hover:bg-subtle"
                                     >
-                                        <span className="min-w-0 truncate text-slate-900">
+                                        <span className="min-w-0 truncate text-ink">
                                             {transaction.name}
-                                            <span className="ml-2 text-slate-500">
+                                            <span className="ml-2 text-muted">
                                                 {dayToText(
                                                     timestampToDay(
                                                         transaction.timestamp,
@@ -259,7 +257,7 @@ export default function StatementDetail(): JSX.Element | null {
                                                 )}
                                             </span>
                                         </span>
-                                        <span className="shrink-0 text-slate-900 tabular-nums">
+                                        <span className="shrink-0 text-ink tabular-nums">
                                             {money(
                                                 -transactionTotal(transaction.items) *
                                                     (transaction.accountRate ?? 1),
@@ -272,7 +270,7 @@ export default function StatementDetail(): JSX.Element | null {
                     )}
                     <Link
                         to={`/movimientos?facturacion=${statement.id}`}
-                        className="mt-3 inline-block text-sm font-medium text-slate-600 underline hover:text-slate-900"
+                        className="mt-3 inline-block text-sm font-medium text-ink-soft underline hover:text-ink"
                     >
                         Ver en movimientos
                     </Link>
@@ -302,19 +300,19 @@ export default function StatementDetail(): JSX.Element | null {
                     {compared && (
                         <dl className="mt-4 space-y-1 text-sm">
                             <div className="flex justify-between">
-                                <dt className="text-slate-600">Entró a {compared.name}</dt>
-                                <dd className="text-slate-900 tabular-nums">
+                                <dt className="text-ink-soft">Entró a {compared.name}</dt>
+                                <dd className="text-ink tabular-nums">
                                     {formatMoney(received, compared.currency)}
                                 </dd>
                             </div>
                             {compared.currency === card.currency && (
                                 <div className="flex justify-between">
-                                    <dt className="text-slate-600">
+                                    <dt className="text-ink-soft">
                                         {received >= figures.billed
                                             ? "Sobra respecto de lo facturado"
                                             : "Falta respecto de lo facturado"}
                                     </dt>
-                                    <dd className="text-slate-900 tabular-nums">
+                                    <dd className="text-ink tabular-nums">
                                         {money(Math.abs(received - figures.billed))}
                                     </dd>
                                 </div>

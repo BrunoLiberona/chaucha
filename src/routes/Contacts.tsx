@@ -40,30 +40,30 @@ export default function Contacts(): JSX.Element | null {
     const deleted = contacts.filter((contact) => contact.deletedAt);
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">Personas</h1>
+                    <h1 className="text-xl font-semibold text-ink">Personas</h1>
                     <Link
                         to={backTo("/dashboard")}
                         state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
                     >
                         Volver
                     </Link>
                 </header>
 
                 {status !== "ready" || recurringStatus !== "ready" ? (
-                    <p className="text-sm text-slate-500">Cargando…</p>
+                    <p className="text-sm text-muted">Cargando…</p>
                 ) : (
                     <>
-                        <section className="rounded-2xl bg-white shadow-sm">
+                        <section className="rounded-2xl bg-surface shadow-sm">
                             {active.length === 0 ? (
-                                <p className="p-6 text-sm text-slate-600">
+                                <p className="p-6 text-sm text-ink-soft">
                                     Todavía no agregas a nadie a tu círculo.
                                 </p>
                             ) : (
-                                <ul className="divide-y divide-slate-100">
+                                <ul className="divide-y divide-line">
                                     {active.map((contact) => {
                                         const owed = projectedShares(
                                             contact.id,
@@ -75,15 +75,15 @@ export default function Contacts(): JSX.Element | null {
                                             <li key={contact.id}>
                                                 <Link
                                                     to={`/personas/${contact.id}`}
-                                                    className="flex items-center justify-between gap-4 p-4 transition hover:bg-slate-50"
+                                                    className="flex items-center justify-between gap-4 p-4 transition hover:bg-subtle"
                                                 >
-                                                    <p className="truncate font-medium text-slate-900">
+                                                    <p className="truncate font-medium text-ink">
                                                         {contact.name}
                                                     </p>
                                                     {owed > 0 && (
-                                                        <p className="shrink-0 text-right text-sm text-slate-600">
+                                                        <p className="shrink-0 text-right text-sm text-ink-soft">
                                                             Te deberá{" "}
-                                                            <span className="font-medium text-slate-900 tabular-nums">
+                                                            <span className="font-medium text-ink tabular-nums">
                                                                 {formatMoney(
                                                                     owed,
                                                                     user.baseCurrency,
@@ -132,7 +132,7 @@ function NewContact(): JSX.Element {
 
     return (
         <form
-            className="space-y-3 border-t border-slate-100 p-4"
+            className="space-y-3 border-t border-line p-4"
             onSubmit={(event) => {
                 event.preventDefault();
                 void add();
@@ -189,7 +189,7 @@ function DeletedContacts({ deleted }: { deleted: Contact[] }): JSX.Element {
                 {deleted.map((contact) => (
                     <li key={contact.id} className="space-y-2">
                         <div className="flex items-center justify-between gap-2">
-                            <p className="truncate text-slate-900">{contact.name}</p>
+                            <p className="truncate text-ink">{contact.name}</p>
                             <div className="flex shrink-0 gap-1">
                                 <Button
                                     variant="ghost"
@@ -211,7 +211,7 @@ function DeletedContacts({ deleted }: { deleted: Contact[] }): JSX.Element {
                             </div>
                         </div>
                         {confirming?.id === contact.id && confirming.openDebts > 0 && (
-                            <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm text-slate-700">
+                            <div className="space-y-2 rounded-lg border border-line bg-subtle p-3 text-sm text-ink-soft">
                                 <p>
                                     <strong>{contact.name}</strong> tiene{" "}
                                     {confirming.openDebts === 1
@@ -236,7 +236,7 @@ function DeletedContacts({ deleted }: { deleted: Contact[] }): JSX.Element {
                             </div>
                         )}
                         {confirming?.id === contact.id && confirming.openDebts === 0 && (
-                            <div className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                            <div className="space-y-2 rounded-lg border border-danger-line bg-danger-soft p-3 text-sm text-danger">
                                 <p>
                                     ¿Purgar a <strong>{contact.name}</strong> para siempre? No se
                                     puede deshacer.

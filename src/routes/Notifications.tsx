@@ -40,34 +40,34 @@ export default function Notifications(): JSX.Element | null {
     }
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">Avisos</h1>
+                    <h1 className="text-xl font-semibold text-ink">Avisos</h1>
                     <Link
                         to="/dashboard"
                         state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
                     >
                         Volver
                     </Link>
                 </header>
 
-                {status !== "ready" && <p className="text-sm text-slate-500">Cargando…</p>}
+                {status !== "ready" && <p className="text-sm text-muted">Cargando…</p>}
 
                 {status === "ready" && (
                     <Card title="De tus conexiones">
                         {notifications.length === 0 ? (
-                            <p className="text-sm text-slate-600">No tienes avisos sin leer.</p>
+                            <p className="text-sm text-ink-soft">No tienes avisos sin leer.</p>
                         ) : (
-                            <ul aria-label="Avisos" className="divide-y divide-slate-100 text-sm">
+                            <ul aria-label="Avisos" className="divide-y divide-line text-sm">
                                 {notifications.map((notification) => (
                                     <li
                                         key={notification.id}
                                         className="flex items-start justify-between gap-3 py-2"
                                     >
                                         <div>
-                                            <p className="text-slate-800">
+                                            <p className="text-ink">
                                                 {notification.contactId ? (
                                                     <Link
                                                         to={`/personas/${notification.contactId}`}
@@ -79,7 +79,7 @@ export default function Notifications(): JSX.Element | null {
                                                     text(notification)
                                                 )}
                                             </p>
-                                            <p className="text-xs text-slate-500">
+                                            <p className="text-xs text-muted">
                                                 {dayToText(
                                                     timestampToDay(
                                                         notification.createdAt,

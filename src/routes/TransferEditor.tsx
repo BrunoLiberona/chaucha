@@ -229,10 +229,10 @@ export default function TransferEditor(): JSX.Element | null {
     const paid = statements.find((candidate) => candidate.id === paidId);
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">
+                    <h1 className="text-xl font-semibold text-ink">
                         {id
                             ? "Editar traspaso"
                             : occurrenceId
@@ -250,13 +250,13 @@ export default function TransferEditor(): JSX.Element | null {
                                   : backTo("/movimientos")
                         }
                         state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
                     >
                         Volver
                     </Link>
                 </header>
 
-                {!ready && <p className="text-sm text-slate-500">Cargando…</p>}
+                {!ready && <p className="text-sm text-muted">Cargando…</p>}
 
                 {ready && id && !legs && (
                     <Alert tone="info">
@@ -424,8 +424,8 @@ function CuotaValues({
                         </Field>
                     ) : (
                         <div key={cuota.id} className="text-sm">
-                            <p className="text-slate-500">Cuota {number}</p>
-                            <p className="font-medium text-slate-900 tabular-nums">
+                            <p className="text-muted">Cuota {number}</p>
+                            <p className="font-medium text-ink tabular-nums">
                                 {formatMoney(cuota.amount, purchase.currency)}
                             </p>
                         </div>
@@ -489,7 +489,7 @@ function ExecutableNotice({ executable }: { executable: Executable }): JSX.Eleme
                     </button>
                 </span>
             )}
-            {failure && <span className="mt-2 block text-red-700">{failure}</span>}
+            {failure && <span className="mt-2 block text-danger">{failure}</span>}
         </Alert>
     );
 }
@@ -904,7 +904,7 @@ function DeleteTransfer({ legs }: { legs: Legs }): JSX.Element {
         >
             {confirming ? (
                 <div className="space-y-3">
-                    <p className="text-sm text-slate-700">
+                    <p className="text-sm text-ink-soft">
                         ¿Eliminar <strong>{legs.from.name}</strong>? No se puede deshacer.
                     </p>
                     <div className="flex gap-2">

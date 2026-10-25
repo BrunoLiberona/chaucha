@@ -82,22 +82,22 @@ export default function RecurringEditor(): JSX.Element | null {
     const items = transactions.flatMap((transaction) => transaction.items);
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">
+                    <h1 className="text-xl font-semibold text-ink">
                         {id ? "Editar recurrencia" : "Nueva recurrencia"}
                     </h1>
                     <Link
                         to="/recurrentes/todas"
                         state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
                     >
                         Volver
                     </Link>
                 </header>
 
-                {!ready && <p className="text-sm text-slate-500">Cargando…</p>}
+                {!ready && <p className="text-sm text-muted">Cargando…</p>}
 
                 {ready && id && !recurring && (
                     <Alert tone="info">
@@ -188,7 +188,7 @@ function RecurringStatus({ recurring }: { recurring: RecurringTransaction }): JS
                 )}
                 <Link
                     to={`/recurrentes?recurrencia=${recurring.id}&estado=todas`}
-                    className="inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                    className="inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-medium text-ink-soft transition hover:bg-sunken hover:text-ink"
                 >
                     Ver sus instancias
                 </Link>
@@ -386,7 +386,7 @@ function RecurringForm({
                 )}
 
                 <fieldset>
-                    <legend className="mb-1.5 text-sm font-medium text-slate-700">Termina</legend>
+                    <legend className="mb-1.5 text-sm font-medium text-ink-soft">Termina</legend>
                     <div className="grid grid-cols-3 gap-2">
                         {(
                             [
@@ -399,8 +399,8 @@ function RecurringForm({
                                 key={value}
                                 className={`cursor-pointer rounded-lg border px-3 py-2 text-center text-sm transition ${
                                     ending === value
-                                        ? "border-slate-900 bg-slate-900 text-white"
-                                        : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                                        ? "border-primary bg-primary text-on-primary"
+                                        : "border-line-strong bg-surface text-ink-soft hover:bg-subtle"
                                 }`}
                             >
                                 <input
@@ -467,7 +467,7 @@ function RecurringForm({
                         </Field>
                     ) : (
                         known !== null && (
-                            <p className="text-sm text-slate-600">
+                            <p className="text-sm text-ink-soft">
                                 Las instancias se proyectan con el último tipo de cambio que usaste
                                 en {currency}: {formatRate(known)} {user.baseCurrency}.
                             </p>
@@ -595,7 +595,7 @@ function DeleteRecurring({ recurring }: { recurring: RecurringTransaction }): JS
         >
             {confirming ? (
                 <div className="space-y-3">
-                    <p className="text-sm text-slate-700">
+                    <p className="text-sm text-ink-soft">
                         ¿Eliminar <strong>{recurring.name}</strong>? No se puede deshacer.
                     </p>
                     <div className="flex gap-2">

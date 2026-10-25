@@ -36,20 +36,20 @@ export default function TransactionTypeEditor(): JSX.Element {
     const title = id ? "Editar categoría" : "Nueva categoría";
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
+                    <h1 className="text-xl font-semibold text-ink">{title}</h1>
                     <Link
                         to="/categorias"
                         state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
                     >
                         Volver
                     </Link>
                 </header>
 
-                {status !== "ready" && <p className="text-sm text-slate-500">Cargando…</p>}
+                {status !== "ready" && <p className="text-sm text-muted">Cargando…</p>}
 
                 {status === "ready" && id && !type && (
                     <Alert tone="info">
@@ -184,7 +184,7 @@ function TypeForm({
                 </div>
 
                 {parentLock ? (
-                    <p className="text-sm text-slate-600">{parentLock}</p>
+                    <p className="text-sm text-ink-soft">{parentLock}</p>
                 ) : (
                     <Field
                         label="Subcategoría de"
@@ -210,7 +210,7 @@ function TypeForm({
                 )}
 
                 {kindLocked ? (
-                    <p className="text-sm text-slate-600">
+                    <p className="text-sm text-ink-soft">
                         Naturaleza: <strong>{TYPE_KIND_LABELS[kind]}</strong>
                         {parent && ", la de su categoría principal"}.
                     </p>
@@ -231,7 +231,7 @@ function TypeForm({
                 )}
 
                 <fieldset>
-                    <legend className="mb-1.5 text-sm font-medium text-slate-700">Ícono</legend>
+                    <legend className="mb-1.5 text-sm font-medium text-ink-soft">Ícono</legend>
                     <div className="grid grid-cols-9 gap-1">
                         {TYPE_ICONS.map((emoji) => (
                             <button
@@ -242,7 +242,7 @@ function TypeForm({
                                 onClick={() => {
                                     setValue("icon", emoji, { shouldValidate: true });
                                 }}
-                                className={`flex aspect-square items-center justify-center rounded-lg text-lg transition hover:bg-slate-100 ${icon === emoji ? "bg-slate-200 ring-2 ring-slate-900" : ""}`}
+                                className={`flex aspect-square items-center justify-center rounded-lg text-lg transition hover:bg-sunken ${icon === emoji ? "bg-pressed ring-2 ring-primary" : ""}`}
                             >
                                 {emoji}
                             </button>
@@ -256,7 +256,7 @@ function TypeForm({
                 </fieldset>
 
                 <fieldset>
-                    <legend className="mb-1.5 text-sm font-medium text-slate-700">Color</legend>
+                    <legend className="mb-1.5 text-sm font-medium text-ink-soft">Color</legend>
                     <div className="flex flex-wrap gap-2">
                         {TYPE_COLORS.map((option) => (
                             <input
@@ -265,7 +265,7 @@ function TypeForm({
                                 {...register("color")}
                                 value={option.value}
                                 aria-label={option.label}
-                                className="size-8 cursor-pointer appearance-none rounded-full ring-slate-900 ring-offset-2 transition checked:ring-2"
+                                className="size-8 cursor-pointer appearance-none rounded-full ring-primary ring-offset-2 transition checked:ring-2"
                                 style={{ backgroundColor: option.value }}
                             />
                         ))}
@@ -343,7 +343,7 @@ function DeleteType({
         >
             {confirming ? (
                 <div className="space-y-3">
-                    <p className="text-sm text-slate-700">
+                    <p className="text-sm text-ink-soft">
                         ¿Eliminar <strong>{type.name}</strong>? Podrás restaurarla desde la lista de
                         categorías.
                     </p>

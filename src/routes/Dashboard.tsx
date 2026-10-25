@@ -161,17 +161,17 @@ export default function Dashboard(): JSX.Element | null {
         (amount < 0 ? "-" : "") + formatMoney(Math.abs(amount), user.baseCurrency);
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <header className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                        <h1 className="text-xl font-semibold text-slate-900">Hola, {user.name}</h1>
+                        <h1 className="text-xl font-semibold text-ink">Hola, {user.name}</h1>
                         {/* An account backs the device even when it opened offline
                             and could not confirm the session (decision 62). One
                             whose session closed syncs nothing, and says so before
                             anything else (decision 122). */}
                         {user.uid && !isSignedIn ? (
-                            <p className="text-sm font-medium text-amber-700">
+                            <p className="text-sm font-medium text-pending">
                                 Tu sesión se cerró: no se sincroniza.{" "}
                                 <Link to="/entrar" className="underline underline-offset-2">
                                     Iniciar sesión
@@ -180,19 +180,19 @@ export default function Dashboard(): JSX.Element | null {
                         ) : user.uid ? (
                             <Link
                                 to="/sincronizacion"
-                                className={`text-sm underline-offset-2 hover:underline ${syncHeadline(sync).warning ? "font-medium text-amber-700" : "text-slate-600"}`}
+                                className={`text-sm underline-offset-2 hover:underline ${syncHeadline(sync).warning ? "font-medium text-pending" : "text-ink-soft"}`}
                             >
                                 {syncHeadline(sync).text}
                             </Link>
                         ) : (
-                            <p className="text-sm text-slate-600">
+                            <p className="text-sm text-ink-soft">
                                 Modo local — solo en este dispositivo
                             </p>
                         )}
                         {notices > 0 && (
                             <Link
                                 to="/avisos"
-                                className="block text-sm font-medium text-amber-700 underline-offset-2 hover:underline"
+                                className="block text-sm font-medium text-pending underline-offset-2 hover:underline"
                             >
                                 {notices === 1
                                     ? "1 aviso de tus conexiones"
@@ -202,7 +202,7 @@ export default function Dashboard(): JSX.Element | null {
                         {awaiting > 0 && (
                             <Link
                                 to="/deudas"
-                                className="block text-sm font-medium text-amber-700 underline-offset-2 hover:underline"
+                                className="block text-sm font-medium text-pending underline-offset-2 hover:underline"
                             >
                                 {awaiting === 1
                                     ? "1 deuda espera tu respuesta"
@@ -216,7 +216,7 @@ export default function Dashboard(): JSX.Element | null {
                                         ? `/personas/${unanswered[0].contactId}`
                                         : "/personas"
                                 }
-                                className="block text-sm font-medium text-amber-700 underline-offset-2 hover:underline"
+                                className="block text-sm font-medium text-pending underline-offset-2 hover:underline"
                             >
                                 {unanswered.length === 1
                                     ? "1 gasto compartido espera tu respuesta"
@@ -241,7 +241,7 @@ export default function Dashboard(): JSX.Element | null {
                             <Link
                                 key={to}
                                 to={to}
-                                className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                                className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
                             >
                                 {label}
                             </Link>
@@ -257,14 +257,14 @@ export default function Dashboard(): JSX.Element | null {
                 />
 
                 {!ready ? (
-                    <p className="text-sm text-slate-500">Cargando…</p>
+                    <p className="text-sm text-muted">Cargando…</p>
                 ) : (
                     <>
                         <section
                             aria-labelledby="month-summary"
-                            className="space-y-4 rounded-2xl bg-white p-6 shadow-sm"
+                            className="space-y-4 rounded-2xl bg-surface p-6 shadow-sm"
                         >
-                            <h2 id="month-summary" className="font-semibold text-slate-900">
+                            <h2 id="month-summary" className="font-semibold text-ink">
                                 Presupuesto del mes
                             </h2>
                             <dl className="grid grid-cols-2 gap-4">
@@ -302,7 +302,7 @@ export default function Dashboard(): JSX.Element | null {
                                 committed={figures.committed}
                                 planned={figures.planned}
                             />
-                            <dl className="grid grid-cols-2 gap-4 border-t border-slate-100 pt-4">
+                            <dl className="grid grid-cols-2 gap-4 border-t border-line pt-4">
                                 <Figure
                                     label="Ingreso esperado"
                                     value={money(figures.expectedIncome)}
@@ -345,7 +345,7 @@ export default function Dashboard(): JSX.Element | null {
                                 {(figures.committed > 0 || figures.pendingIncome > 0) && (
                                     <Link
                                         to={pendingOfMonth}
-                                        className="inline-block text-sm font-medium text-slate-600 underline underline-offset-2 hover:text-slate-900"
+                                        className="inline-block text-sm font-medium text-ink-soft underline underline-offset-2 hover:text-ink"
                                     >
                                         Ver lo pendiente del mes
                                     </Link>
@@ -353,7 +353,7 @@ export default function Dashboard(): JSX.Element | null {
                                 {receivable > 0 && (
                                     <Link
                                         to="/deudas?tipo=a-favor"
-                                        className="inline-block text-sm font-medium text-slate-600 underline underline-offset-2 hover:text-slate-900"
+                                        className="inline-block text-sm font-medium text-ink-soft underline underline-offset-2 hover:text-ink"
                                     >
                                         Ver lo que te deben
                                     </Link>
@@ -364,9 +364,9 @@ export default function Dashboard(): JSX.Element | null {
                         {saved.total > 0 && (
                             <section
                                 aria-labelledby="month-savings"
-                                className="space-y-3 rounded-2xl bg-white p-6 shadow-sm"
+                                className="space-y-3 rounded-2xl bg-surface p-6 shadow-sm"
                             >
-                                <h2 id="month-savings" className="font-semibold text-slate-900">
+                                <h2 id="month-savings" className="font-semibold text-ink">
                                     Ahorros del mes
                                 </h2>
                                 <dl className="grid grid-cols-2 gap-4">
@@ -393,7 +393,7 @@ export default function Dashboard(): JSX.Element | null {
                                 </dl>
                                 <Link
                                     to="/ahorros"
-                                    className="inline-block text-sm font-medium text-slate-600 underline underline-offset-2 hover:text-slate-900"
+                                    className="inline-block text-sm font-medium text-ink-soft underline underline-offset-2 hover:text-ink"
                                 >
                                     Ver tus ahorros
                                 </Link>
@@ -402,16 +402,13 @@ export default function Dashboard(): JSX.Element | null {
 
                         <section
                             aria-labelledby="by-category"
-                            className="rounded-2xl bg-white shadow-sm"
+                            className="rounded-2xl bg-surface shadow-sm"
                         >
-                            <h2
-                                id="by-category"
-                                className="px-6 pt-6 pb-2 font-semibold text-slate-900"
-                            >
+                            <h2 id="by-category" className="px-6 pt-6 pb-2 font-semibold text-ink">
                                 Por categoría
                             </h2>
                             {figures.categories.length === 0 ? (
-                                <p className="px-6 pb-6 text-sm text-slate-600">
+                                <p className="px-6 pb-6 text-sm text-ink-soft">
                                     Este mes no tiene presupuesto ni gastos.{" "}
                                     <Link
                                         to="/categorias"
@@ -422,7 +419,7 @@ export default function Dashboard(): JSX.Element | null {
                                     .
                                 </p>
                             ) : (
-                                <ul className="divide-y divide-slate-100">
+                                <ul className="divide-y divide-line">
                                     {figures.categories.map((category) => (
                                         <CategoryRow
                                             key={category.type.id}
@@ -465,14 +462,14 @@ function Figure({
 
     return (
         <div>
-            <dt className="relative flex items-center gap-1 text-sm text-slate-500">
+            <dt className="relative flex items-center gap-1 text-sm text-muted">
                 {label}
                 <button
                     type="button"
                     aria-label={`Qué es ${label}`}
                     aria-expanded={open}
                     aria-describedby={open ? tooltipId : undefined}
-                    className="rounded-full text-slate-400 hover:text-slate-600 focus-visible:text-slate-600"
+                    className="rounded-full text-muted hover:text-ink-soft focus-visible:text-ink-soft"
                     onClick={() => {
                         setOpen(true);
                     }}
@@ -506,7 +503,7 @@ function Figure({
                     <span
                         id={tooltipId}
                         role="tooltip"
-                        className="absolute top-full left-0 z-10 mt-1 w-64 rounded-lg bg-slate-900 px-3 py-2 text-xs text-white shadow-lg"
+                        className="absolute top-full left-0 z-10 mt-1 w-64 rounded-lg bg-ink px-3 py-2 text-xs text-canvas shadow-lg"
                     >
                         {info}
                     </span>
@@ -514,12 +511,12 @@ function Figure({
             </dt>
             <dd
                 className={`text-lg font-semibold tabular-nums ${
-                    alert ? "text-red-700" : "text-slate-900"
+                    alert ? "text-danger" : "text-ink"
                 }`}
             >
                 {value}
             </dd>
-            {hint && <dd className="text-xs text-slate-400">{hint}</dd>}
+            {hint && <dd className="text-xs text-muted">{hint}</dd>}
         </div>
     );
 }
@@ -545,13 +542,13 @@ function Progress({
         `${String(scale > 0 ? (Math.max(amount, 0) / scale) * 100 : 0)}%`;
 
     return (
-        <div className="flex h-2 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
+        <div className="flex h-2 overflow-hidden rounded-full bg-sunken" aria-hidden="true">
             <div
-                className={`h-full ${over ? "bg-red-500" : "bg-emerald-500"}`}
+                className={`h-full ${over ? "bg-danger-bar" : "bg-positive-bar"}`}
                 style={{ width: percent(spent) }}
             />
             <div
-                className={`h-full ${over ? "bg-red-300" : "bg-emerald-300"}`}
+                className={`h-full ${over ? "bg-danger-bar-soft" : "bg-positive-bar-soft"}`}
                 style={{ width: percent(committed) }}
             />
         </div>
@@ -600,24 +597,22 @@ function CategoryRow({
                 className="block space-y-2 rounded-lg transition hover:opacity-80"
             >
                 <div className="flex items-center justify-between gap-3">
-                    <p className="flex min-w-0 items-center gap-2 font-medium text-slate-900">
+                    <p className="flex min-w-0 items-center gap-2 font-medium text-ink">
                         <span aria-hidden="true">{type.icon}</span>
                         <span className="truncate">
                             {type.name}
                             {type.deletedAt ? " (eliminada)" : ""}
                         </span>
                     </p>
-                    <p className="shrink-0 text-sm text-slate-600 tabular-nums">
+                    <p className="shrink-0 text-sm text-ink-soft tabular-nums">
                         {money(spent)}
-                        {committed > 0 && (
-                            <span className="text-slate-400"> + {money(committed)}</span>
-                        )}
+                        {committed > 0 && <span className="text-muted"> + {money(committed)}</span>}
                         {planned === null ? " · sin presupuesto" : ` de ${money(planned)}`}
                     </p>
                 </div>
                 <Progress spent={spent} committed={committed} planned={planned ?? 0} />
                 {over && (
-                    <p className="text-sm font-medium text-red-700">Excedida por {money(excess)}</p>
+                    <p className="text-sm font-medium text-danger">Excedida por {money(excess)}</p>
                 )}
             </Link>
             {(committedOccurrences > 0 ||
@@ -625,11 +620,11 @@ function CategoryRow({
                 committedCuotas > 0 ||
                 committedShared > 0 ||
                 adjudicated > 0) && (
-                <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-slate-600">
+                <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-ink-soft">
                     {committedOccurrences > 0 && (
                         <Link
                             to={`${pendingOfMonth}&categoria=${type.id}`}
-                            className="underline underline-offset-2 hover:text-slate-900"
+                            className="underline underline-offset-2 hover:text-ink"
                         >
                             {money(committedOccurrences)} comprometido
                         </Link>
@@ -637,7 +632,7 @@ function CategoryRow({
                     {committedCuotas > 0 && (
                         <Link
                             to={`/cuotas?mes=${month}&categoria=${type.id}`}
-                            className="underline underline-offset-2 hover:text-slate-900"
+                            className="underline underline-offset-2 hover:text-ink"
                         >
                             {money(committedCuotas)} en cuotas
                         </Link>
@@ -645,7 +640,7 @@ function CategoryRow({
                     {committedDebts > 0 && (
                         <Link
                             to={`/deudas?tipo=en-contra&vence=${month}&categoria=${type.id}`}
-                            className="underline underline-offset-2 hover:text-slate-900"
+                            className="underline underline-offset-2 hover:text-ink"
                         >
                             {money(committedDebts)} en deudas por pagar
                         </Link>
@@ -653,7 +648,7 @@ function CategoryRow({
                     {committedShared > 0 && (
                         <Link
                             to="/personas"
-                            className="underline underline-offset-2 hover:text-slate-900"
+                            className="underline underline-offset-2 hover:text-ink"
                         >
                             {money(committedShared)} que te comparten
                         </Link>
@@ -661,7 +656,7 @@ function CategoryRow({
                     {adjudicated > 0 && (
                         <Link
                             to={`/deudas?tipo=a-favor&estado=todas&origen=${month}&categoria=${type.id}`}
-                            className="underline underline-offset-2 hover:text-slate-900"
+                            className="underline underline-offset-2 hover:text-ink"
                         >
                             {money(adjudicated)} adjudicado a otros
                         </Link>
@@ -669,7 +664,7 @@ function CategoryRow({
                     {collectable > 0 && (
                         <Link
                             to={`/deudas?tipo=a-favor&origen=${month}&categoria=${type.id}`}
-                            className="underline underline-offset-2 hover:text-slate-900"
+                            className="underline underline-offset-2 hover:text-ink"
                         >
                             {money(collectable)} por cobrar
                         </Link>
@@ -679,13 +674,13 @@ function CategoryRow({
             {category.children.length > 0 && (
                 <ul
                     aria-label={`Subcategorías de ${type.name}`}
-                    className="mt-3 space-y-1 border-l border-slate-200 pl-3 text-sm"
+                    className="mt-3 space-y-1 border-l border-line pl-3 text-sm"
                 >
                     {category.children.map((child) => (
                         <li key={child.type.id}>
                             <Link
                                 to={`/movimientos?mes=${month}&categoria=${child.type.id}`}
-                                className="flex justify-between gap-3 text-slate-600 hover:text-slate-900"
+                                className="flex justify-between gap-3 text-ink-soft hover:text-ink"
                             >
                                 <span className="truncate">
                                     {child.type.name}
@@ -693,7 +688,7 @@ function CategoryRow({
                                 </span>
                                 <span
                                     className={`shrink-0 tabular-nums ${
-                                        child.over ? "font-medium text-red-700" : ""
+                                        child.over ? "font-medium text-danger" : ""
                                     }`}
                                 >
                                     {money(child.spent)}

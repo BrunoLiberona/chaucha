@@ -128,22 +128,22 @@ export default function InstallmentEditor(): JSX.Element | null {
     const ownCuotas = purchase ? cuotasOf(purchase, cuotas) : [];
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">
+                    <h1 className="text-xl font-semibold text-ink">
                         {id ? "Compra en cuotas" : "Nueva compra en cuotas"}
                     </h1>
                     <Link
                         to="/cuotas"
                         state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
                     >
                         Volver
                     </Link>
                 </header>
 
-                {!ready && <p className="text-sm text-slate-500">Cargando…</p>}
+                {!ready && <p className="text-sm text-muted">Cargando…</p>}
 
                 {ready && id && !purchase && (
                     <Alert tone="info">
@@ -240,13 +240,13 @@ function CuotasCard({
                     ] as const
                 ).map(([label, value]) => (
                     <div key={label}>
-                        <dt className="text-slate-500">{label}</dt>
-                        <dd className="font-medium text-slate-900 tabular-nums">{value}</dd>
+                        <dt className="text-muted">{label}</dt>
+                        <dd className="font-medium text-ink tabular-nums">{value}</dd>
                     </div>
                 ))}
             </dl>
 
-            <ul className="mt-4 divide-y divide-slate-100 border-t border-slate-100">
+            <ul className="mt-4 divide-y divide-line border-t border-line">
                 {cuotas.map((cuota) => {
                     const month = cuota.scheduledDate.slice(0, 7);
                     const statement = statementClosingIn(purchase.accountId, month, statements);
@@ -262,15 +262,15 @@ function CuotasCard({
                             className="flex items-center justify-between gap-4 py-2 text-sm"
                         >
                             <span className="min-w-0">
-                                <span className="block text-slate-900">
+                                <span className="block text-ink">
                                     Cuota {cuotaNumber(purchase, cuota)}
-                                    <span className="ml-2 text-slate-500">
+                                    <span className="ml-2 text-muted">
                                         facturación del {dayToText(closing)}
                                         {cuota.date !== closing &&
                                             `, se paga el ${dayToText(cuota.date)}`}
                                     </span>
                                 </span>
-                                <span className="block text-xs text-slate-500">
+                                <span className="block text-xs text-muted">
                                     {cuota.status === "SKIPPED"
                                         ? "Cobrada antes de registrarla"
                                         : cuota.status === "PAID"
@@ -281,18 +281,16 @@ function CuotasCard({
                                 </span>
                             </span>
                             <span className="flex shrink-0 items-center gap-3">
-                                <span className="text-slate-900 tabular-nums">
+                                <span className="text-ink tabular-nums">
                                     {money(cuota.amount)}
                                     {isEstimated(purchase, cuota) && (
-                                        <span className="ml-1 text-xs text-slate-500">
-                                            estimado
-                                        </span>
+                                        <span className="ml-1 text-xs text-muted">estimado</span>
                                     )}
                                 </span>
                                 {cuota.status === "PENDING" && statement && (
                                     <Link
                                         to={`/movimientos/nueva?instancia=${cuota.id}`}
-                                        className="font-medium text-slate-600 underline hover:text-slate-900"
+                                        className="font-medium text-ink-soft underline hover:text-ink"
                                     >
                                         Confirmar
                                     </Link>
@@ -300,7 +298,7 @@ function CuotasCard({
                                 {confirmation && (
                                     <Link
                                         to={`/movimientos/${confirmation.id}`}
-                                        className="font-medium text-slate-600 underline hover:text-slate-900"
+                                        className="font-medium text-ink-soft underline hover:text-ink"
                                     >
                                         Ver
                                     </Link>
@@ -573,17 +571,17 @@ function InstallmentForm({
                     <input
                         {...register("unequal")}
                         type="checkbox"
-                        className="mt-0.5 size-4 accent-slate-900"
+                        className="mt-0.5 size-4 accent-primary"
                     />
-                    <span className="text-sm text-slate-700">Las cuotas no son de igual valor</span>
+                    <span className="text-sm text-ink-soft">Las cuotas no son de igual valor</span>
                 </label>
 
                 {unequal ? (
                     <fieldset className="space-y-2">
-                        <legend className="mb-1.5 text-sm font-medium text-slate-700">
+                        <legend className="mb-1.5 text-sm font-medium text-ink-soft">
                             Valor de cada cuota
                         </legend>
-                        <p className="text-sm text-slate-600">
+                        <p className="text-sm text-ink-soft">
                             Con intereses, como las cobra el banco. Deja vacías las que aún no
                             conoces.
                         </p>
@@ -619,13 +617,13 @@ function InstallmentForm({
                         <input
                             {...register("keepAvailable")}
                             type="checkbox"
-                            className="mt-0.5 size-4 accent-slate-900"
+                            className="mt-0.5 size-4 accent-primary"
                         />
                         <span>
-                            <span className="block text-sm font-medium text-slate-700">
+                            <span className="block text-sm font-medium text-ink-soft">
                                 Ya estaba descontada del disponible que registraste de {card.name}
                             </span>
-                            <span className="block text-xs text-slate-500">
+                            <span className="block text-xs text-muted">
                                 Márcalo solo si la compra es anterior al registro de la tarjeta.
                             </span>
                         </span>
@@ -804,7 +802,7 @@ function DeleteInstallment({ purchase }: { purchase: InstallmentPurchase }): JSX
         >
             {confirming ? (
                 <div className="space-y-3">
-                    <p className="text-sm text-slate-700">
+                    <p className="text-sm text-ink-soft">
                         ¿Eliminar <strong>{purchase.name}</strong>? No se puede deshacer.
                     </p>
                     <div className="flex gap-2">

@@ -103,20 +103,20 @@ export default function AccountEditor(): JSX.Element {
     const title = id ? "Editar cuenta" : "Nueva cuenta";
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
+                    <h1 className="text-xl font-semibold text-ink">{title}</h1>
                     <Link
                         to="/cuentas"
                         state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
                     >
                         Volver
                     </Link>
                 </header>
 
-                {!ready && <p className="text-sm text-slate-500">Cargando…</p>}
+                {!ready && <p className="text-sm text-muted">Cargando…</p>}
 
                 {ready && id && !account && (
                     <Alert tone="info">
@@ -571,9 +571,9 @@ function Derivation({
 
     const count = (n: number): string => `${String(n)} movimiento${n === 1 ? "" : "s"}`;
     return (
-        <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
+        <p className="rounded-lg bg-subtle px-3 py-2 text-sm text-ink-soft">
             {credit ? "Deuda inicial calculada: " : "Saldo inicial calculado: "}
-            <span className="font-medium text-slate-900 tabular-nums">
+            <span className="font-medium text-ink tabular-nums">
                 {formatMoney(credit ? -initialBalance : initialBalance, currency)}
             </span>
             . Descuenta {count(upTo.length)} hasta el {dayToText(day.value)}
@@ -613,7 +613,7 @@ function DeleteAccount({ account }: { account: Account }): JSX.Element {
         >
             {confirming ? (
                 <div className="space-y-3">
-                    <p className="text-sm text-slate-700">
+                    <p className="text-sm text-ink-soft">
                         ¿Eliminar <strong>{account.name}</strong>? Podrás restaurarla desde la lista
                         de cuentas.
                     </p>

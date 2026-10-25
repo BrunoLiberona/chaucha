@@ -37,7 +37,7 @@ export default function Statements(): JSX.Element | null {
 
     if (!user) return null;
     if ([accountsStatus, transactionsStatus, status].some((s) => s !== "ready")) {
-        return <p className="p-8 text-sm text-slate-500">Cargando…</p>;
+        return <p className="p-8 text-sm text-muted">Cargando…</p>;
     }
 
     const card = accounts.find((account) => account.id === id);
@@ -48,25 +48,25 @@ export default function Statements(): JSX.Element | null {
     const own = statements.filter((statement) => statement.accountId === card.id).reverse();
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <header className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                        <h1 className="text-xl font-semibold text-slate-900">Facturaciones</h1>
-                        <p className="truncate text-sm text-slate-600">{card.name}</p>
+                        <h1 className="text-xl font-semibold text-ink">Facturaciones</h1>
+                        <p className="truncate text-sm text-ink-soft">{card.name}</p>
                     </div>
                     <Link
                         to="/cuentas"
                         state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
                     >
                         Volver
                     </Link>
                 </header>
 
-                <section className="rounded-2xl bg-white shadow-sm">
+                <section className="rounded-2xl bg-surface shadow-sm">
                     {card.statementClosingDay === null && (
-                        <p className="p-6 text-sm text-slate-600">
+                        <p className="p-6 text-sm text-ink-soft">
                             Indica el día de facturación de la tarjeta para ver sus períodos.{" "}
                             <Link to={`/cuentas/${card.id}`} className="font-medium underline">
                                 Editar la tarjeta
@@ -74,10 +74,10 @@ export default function Statements(): JSX.Element | null {
                         </p>
                     )}
                     {card.statementClosingDay !== null && own.length === 0 && (
-                        <p className="p-6 text-sm text-slate-600">Todavía no hay períodos.</p>
+                        <p className="p-6 text-sm text-ink-soft">Todavía no hay períodos.</p>
                     )}
                     {own.length > 0 && (
-                        <ul className="divide-y divide-slate-100">
+                        <ul className="divide-y divide-line">
                             {own.map((statement) => {
                                 const figures = statementFigures(
                                     statement,
@@ -93,25 +93,25 @@ export default function Statements(): JSX.Element | null {
                                     <li key={statement.id}>
                                         <Link
                                             to={`/facturaciones/${statement.id}`}
-                                            className="flex items-start justify-between gap-4 p-4 transition hover:bg-slate-50"
+                                            className="flex items-start justify-between gap-4 p-4 transition hover:bg-subtle"
                                         >
                                             <div className="min-w-0">
-                                                <p className="font-medium text-slate-900">
+                                                <p className="font-medium text-ink">
                                                     {dayToText(statement.startDate)} al{" "}
                                                     {dayToText(statement.endDate)}
                                                 </p>
-                                                <p className="text-sm text-slate-600">
+                                                <p className="text-sm text-ink-soft">
                                                     {STATEMENT_STATE_LABELS[figures.state]}
                                                     {statement.dueDate &&
                                                         ` · vence el ${dayToText(statement.dueDate)}`}
                                                 </p>
                                             </div>
                                             <div className="shrink-0 text-right">
-                                                <p className="font-medium text-slate-900 tabular-nums">
+                                                <p className="font-medium text-ink tabular-nums">
                                                     {formatMoney(figures.billed, card.currency)}
                                                 </p>
                                                 {figures.state === "PARTIALLY_PAID" && (
-                                                    <p className="text-xs text-slate-500">
+                                                    <p className="text-xs text-muted">
                                                         faltan{" "}
                                                         {formatMoney(remaining, card.currency)}
                                                     </p>

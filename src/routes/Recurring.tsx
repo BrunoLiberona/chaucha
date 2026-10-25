@@ -46,14 +46,14 @@ export default function Recurring(): JSX.Element | null {
     const today = timestampToDay(new Date().toISOString(), user.timezone);
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">Recurrencias</h1>
+                    <h1 className="text-xl font-semibold text-ink">Recurrencias</h1>
                     <Link
                         to={backTo("/recurrentes")}
                         state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
+                        className="rounded-lg px-3 py-2 text-sm font-medium text-ink-soft transition hover:bg-pressed hover:text-ink"
                     >
                         Volver
                     </Link>
@@ -62,24 +62,24 @@ export default function Recurring(): JSX.Element | null {
                 <div className="flex flex-wrap gap-2">
                     <Link
                         to="/recurrentes/nueva"
-                        className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
+                        className="inline-flex items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-on-primary transition hover:bg-primary-hover"
                     >
                         Nueva recurrencia
                     </Link>
                 </div>
 
                 {!ready ? (
-                    <p className="text-sm text-slate-500">Cargando…</p>
+                    <p className="text-sm text-muted">Cargando…</p>
                 ) : recurring.length === 0 ? (
-                    <section className="rounded-2xl bg-white p-6 shadow-sm">
-                        <p className="text-sm text-slate-600">
+                    <section className="rounded-2xl bg-surface p-6 shadow-sm">
+                        <p className="text-sm text-ink-soft">
                             Todavía no registras transacciones recurrentes, como el arriendo o el
                             sueldo.
                         </p>
                     </section>
                 ) : (
-                    <section className="rounded-2xl bg-white shadow-sm">
-                        <ul className="divide-y divide-slate-100">
+                    <section className="rounded-2xl bg-surface shadow-sm">
+                        <ul className="divide-y divide-line">
                             {recurring.map((candidate) => (
                                 <RecurringRow
                                     key={candidate.id}
@@ -156,15 +156,15 @@ function RecurringRow({
                     to={`/recurrentes/${recurring.id}`}
                     className="min-w-0 transition hover:opacity-80"
                 >
-                    <p className="flex items-center gap-2 font-medium text-slate-900">
+                    <p className="flex items-center gap-2 font-medium text-ink">
                         <span aria-hidden="true">{type?.icon}</span>
                         <span className="truncate">{recurring.name}</span>
                     </p>
-                    <p className="text-sm text-slate-600">
+                    <p className="text-sm text-ink-soft">
                         {RECURRENCE_LABELS[recurring.recurrence]} · desde el{" "}
                         {dayToText(recurring.startDate)} · {ending}
                     </p>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-muted">
                         {type ? typeLabel(type, types) : ""}
                         {account
                             ? ` · ${account.name}${account.deletedAt ? " (eliminada)" : ""}`
@@ -172,16 +172,16 @@ function RecurringRow({
                     </p>
                 </Link>
                 <div className="shrink-0 text-right">
-                    <p className="font-medium text-slate-900 tabular-nums">
+                    <p className="font-medium text-ink tabular-nums">
                         {formatMoney(recurring.amount, recurring.currency)}
                     </p>
-                    <p className="text-xs text-slate-500">
+                    <p className="text-xs text-muted">
                         {recurring.status === "ACTIVE" && next
                             ? `próxima el ${dayToText(next.date)}`
                             : SCHEDULE_STATUS_LABELS[recurring.status]}
                     </p>
                     {overdue > 0 && (
-                        <p className="text-xs font-medium text-amber-700">
+                        <p className="text-xs font-medium text-pending">
                             {overdue === 1 ? "1 atrasada" : `${String(overdue)} atrasadas`}
                         </p>
                     )}
