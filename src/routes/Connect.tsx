@@ -54,7 +54,7 @@ export default function Connect(): JSX.Element {
  */
 function Page({ children }: { children: ReactNode }): JSX.Element {
     return (
-        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <PageHeader
                     title="Invitación"

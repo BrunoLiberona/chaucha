@@ -39,7 +39,7 @@ export default function Contacts(): JSX.Element | null {
     const deleted = contacts.filter((contact) => contact.deletedAt);
 
     return (
-        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <PageHeader title="Personas" />
 
@@ -47,7 +47,7 @@ export default function Contacts(): JSX.Element | null {
                     <p className="text-sm text-muted">Cargando…</p>
                 ) : (
                     <>
-                        <section className="rounded-2xl bg-surface shadow-sm">
+                        <section className="rounded-2xl border border-line bg-surface">
                             {active.length === 0 ? (
                                 <p className="p-6 text-sm text-ink-soft">
                                     Todavía no agregas a nadie a tu círculo.

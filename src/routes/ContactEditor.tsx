@@ -66,7 +66,7 @@ export default function ContactEditor(): JSX.Element | null {
     ).size;
 
     return (
-        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <PageHeader title={contact?.name ?? "Persona"} back={<BackLink to="/personas" />} />
 

@@ -95,7 +95,7 @@ export default function Installments(): JSX.Element | null {
               );
 
     return (
-        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <PageHeader
                     title="Compras en cuotas"
@@ -119,11 +119,11 @@ export default function Installments(): JSX.Element | null {
                 {!ready ? (
                     <p className="text-sm text-muted">Cargando…</p>
                 ) : shown.length === 0 && month !== null ? (
-                    <section className="rounded-2xl bg-surface p-6 text-sm text-ink-soft shadow-sm">
+                    <section className="rounded-2xl border border-line bg-surface p-6 text-sm text-ink-soft">
                         No hay cuotas por cobrar ese mes.
                     </section>
                 ) : purchases.length === 0 ? (
-                    <section className="rounded-2xl bg-surface p-6 text-sm text-ink-soft shadow-sm">
+                    <section className="rounded-2xl border border-line bg-surface p-6 text-sm text-ink-soft">
                         <p>Todavía no registras ninguna compra en cuotas.</p>
                         <p className="mt-2">
                             El monto de la compra toma el cupo de la tarjeta desde el primer día.
@@ -136,7 +136,7 @@ export default function Installments(): JSX.Element | null {
                         </p>
                     </section>
                 ) : (
-                    <ul className="divide-y divide-line rounded-2xl bg-surface shadow-sm">
+                    <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
                         {shown.map((purchase) => {
                             const due = dueOf(purchase.id);
                             const card = accounts.find(

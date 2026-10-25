@@ -47,7 +47,7 @@ export default function Recurring(): JSX.Element | null {
     const today = timestampToDay(new Date().toISOString(), user.timezone);
 
     return (
-        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <PageHeader title="Recurrencias" back={<BackLink to={backTo("/recurrentes")} />} />
 
@@ -60,14 +60,14 @@ export default function Recurring(): JSX.Element | null {
                 {!ready ? (
                     <p className="text-sm text-muted">Cargando…</p>
                 ) : recurring.length === 0 ? (
-                    <section className="rounded-2xl bg-surface p-6 shadow-sm">
+                    <section className="rounded-2xl border border-line bg-surface p-6">
                         <p className="text-sm text-ink-soft">
                             Todavía no registras transacciones recurrentes, como el arriendo o el
                             sueldo.
                         </p>
                     </section>
                 ) : (
-                    <section className="rounded-2xl bg-surface shadow-sm">
+                    <section className="rounded-2xl border border-line bg-surface">
                         <ul className="divide-y divide-line">
                             {recurring.map((candidate) => (
                                 <RecurringRow

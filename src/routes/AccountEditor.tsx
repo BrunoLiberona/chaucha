@@ -103,7 +103,7 @@ export default function AccountEditor(): JSX.Element {
     const title = id ? "Editar cuenta" : "Nueva cuenta";
 
     return (
-        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <PageHeader title={title} back={<BackLink to="/cuentas" />} />
 

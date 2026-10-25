@@ -28,7 +28,7 @@ import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, TransactionType, TypeKind, User } from "../types";
 import { buttonClass } from "../lib/styles";
-import { PageHeader } from "../components/ui";
+import { EmptyState, PageHeader } from "../components/ui";
 
 /**
  * RF4: the user's transactions, newest first and grouped by the day they fall
@@ -125,37 +125,27 @@ export default function Transactions(): JSX.Element | null {
     }
 
     return (
-        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <PageHeader title="Movimientos" />
-
-                <div className="flex items-center justify-between gap-2">
-                    <div className="flex flex-wrap gap-2">
-                        <Link to="/movimientos/nueva" className={buttonClass()}>
-                            Nueva transacción
-                        </Link>
-                        <Link
-                            to="/movimientos/traspasos/nuevo"
-                            className={buttonClass("secondary")}
-                        >
-                            Nuevo traspaso
-                        </Link>
-                    </div>
-                    {ready && shown.some(hasBreakdown) && (
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            onClick={() => {
-                                setShowItems(!showItems);
-                            }}
-                        >
-                            {showItems ? "Contraer ítems" : "Expandir ítems"}
-                        </Button>
-                    )}
-                </div>
+                <PageHeader
+                    title="Movimientos"
+                    actions={
+                        <>
+                            <Link
+                                to="/movimientos/traspasos/nuevo"
+                                className={buttonClass("secondary")}
+                            >
+                                Nuevo traspaso
+                            </Link>
+                            <Link to="/movimientos/nueva" className={buttonClass()}>
+                                Nueva transacción
+                            </Link>
+                        </>
+                    }
+                />
 
                 {statement && (
-                    <div className="flex items-center justify-between gap-2 rounded-2xl bg-surface px-4 py-3 text-sm shadow-sm">
+                    <div className="flex items-center justify-between gap-2 rounded-2xl border border-line bg-surface px-4 py-3 text-sm">
                         <Link
                             to={`/facturaciones/${statement.id}`}
                             className="text-ink-soft underline"
@@ -195,57 +185,73 @@ export default function Transactions(): JSX.Element | null {
                     />
                 )}
 
+                {ready && shown.some(hasBreakdown) && (
+                    <div className="flex justify-end">
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => {
+                                setShowItems(!showItems);
+                            }}
+                        >
+                            {showItems ? "Contraer ítems" : "Expandir ítems"}
+                        </Button>
+                    </div>
+                )}
+
                 {!ready ? (
                     <p className="text-sm text-muted">Cargando…</p>
                 ) : days.length === 0 ? (
-                    <section className="rounded-2xl bg-surface p-6 shadow-sm">
-                        <p className="text-sm text-ink-soft">
-                            {transactions.length === 0
+                    <EmptyState
+                        title={
+                            transactions.length === 0
                                 ? "Todavía no registras transacciones."
                                 : hasFilters(filters)
                                   ? "Ningún movimiento coincide con los filtros."
-                                  : `No hay movimientos en ${formatYearMonth(filters.month)}.`}
-                        </p>
-                    </section>
+                                  : `No hay movimientos en ${formatYearMonth(filters.month)}.`
+                        }
+                    />
                 ) : (
-                    days.map(({ day, transactions: ofDay }) => (
-                        <section
-                            key={day}
-                            aria-labelledby={`day-${day}`}
-                            className="rounded-2xl bg-surface shadow-sm"
-                        >
-                            <h2
-                                id={`day-${day}`}
-                                className="px-4 pt-4 text-sm font-medium text-muted first-letter:uppercase"
+                    <div className="overflow-hidden rounded-2xl border border-line bg-surface">
+                        {days.map(({ day, transactions: ofDay }) => (
+                            <section
+                                key={day}
+                                aria-labelledby={`day-${day}`}
+                                className="border-t border-line first:border-t-0"
                             >
-                                {formatDay(day)}
-                            </h2>
-                            <ul className="divide-y divide-line">
-                                {ofDay.map((transaction) => {
-                                    const legs = transaction.transferId
-                                        ? transferLegs(legsOf.get(transaction.transferId) ?? [])
-                                        : null;
-                                    return legs && transaction.transferId ? (
-                                        <TransferRow
-                                            key={transaction.transferId}
-                                            transferId={transaction.transferId}
-                                            {...legs}
-                                            accounts={accounts}
-                                            types={types}
-                                        />
-                                    ) : (
-                                        <TransactionRow
-                                            key={transaction.id}
-                                            transaction={transaction}
-                                            accounts={accounts}
-                                            types={types}
-                                            showItems={showItems}
-                                        />
-                                    );
-                                })}
-                            </ul>
-                        </section>
-                    ))
+                                <h2
+                                    id={`day-${day}`}
+                                    className="bg-subtle px-4 py-2 text-xs font-medium text-muted first-letter:uppercase"
+                                >
+                                    {formatDay(day)}
+                                </h2>
+                                <ul className="divide-y divide-line">
+                                    {ofDay.map((transaction) => {
+                                        const legs = transaction.transferId
+                                            ? transferLegs(legsOf.get(transaction.transferId) ?? [])
+                                            : null;
+                                        return legs && transaction.transferId ? (
+                                            <TransferRow
+                                                key={transaction.transferId}
+                                                transferId={transaction.transferId}
+                                                {...legs}
+                                                accounts={accounts}
+                                                types={types}
+                                            />
+                                        ) : (
+                                            <TransactionRow
+                                                key={transaction.id}
+                                                transaction={transaction}
+                                                accounts={accounts}
+                                                types={types}
+                                                showItems={showItems}
+                                            />
+                                        );
+                                    })}
+                                </ul>
+                            </section>
+                        ))}
+                    </div>
                 )}
             </div>
         </div>
@@ -327,7 +333,7 @@ function FilterPanel({
             onToggle={(event) => {
                 setOpen(event.currentTarget.open);
             }}
-            className="rounded-2xl bg-surface shadow-sm"
+            className="rounded-2xl border border-line bg-surface"
         >
             <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-ink-soft">
                 Filtros

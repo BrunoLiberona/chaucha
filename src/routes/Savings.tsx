@@ -131,7 +131,7 @@ export default function Savings(): JSX.Element | null {
     const money = (amount: number): string => formatMoney(amount, user.baseCurrency);
 
     return (
-        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <PageHeader
                     title="Ahorros"
@@ -149,7 +149,7 @@ export default function Savings(): JSX.Element | null {
                         {month && (
                             <section
                                 aria-label="Ahorro de este mes"
-                                className="grid grid-cols-3 gap-4 rounded-2xl bg-surface p-6 shadow-sm"
+                                className="grid grid-cols-3 gap-4 rounded-2xl border border-line bg-surface p-6"
                             >
                                 {(
                                     [
@@ -168,7 +168,7 @@ export default function Savings(): JSX.Element | null {
                             </section>
                         )}
 
-                        <section className="rounded-2xl bg-surface shadow-sm">
+                        <section className="rounded-2xl border border-line bg-surface">
                             {savings.length === 0 ? (
                                 <p className="p-6 text-sm text-ink-soft">
                                     Todavía no programas ahorros. Un ahorro mueve plata a otra de

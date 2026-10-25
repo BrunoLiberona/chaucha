@@ -48,7 +48,7 @@ export default function Statements(): JSX.Element | null {
     const own = statements.filter((statement) => statement.accountId === card.id).reverse();
 
     return (
-        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <PageHeader
                     title="Facturaciones"
@@ -56,7 +56,7 @@ export default function Statements(): JSX.Element | null {
                     back={<BackLink to="/cuentas" />}
                 />
 
-                <section className="rounded-2xl bg-surface shadow-sm">
+                <section className="rounded-2xl border border-line bg-surface">
                     {card.statementClosingDay === null && (
                         <p className="p-6 text-sm text-ink-soft">
                             Indica el día de facturación de la tarjeta para ver sus períodos.{" "}

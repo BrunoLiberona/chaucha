@@ -288,7 +288,7 @@ export function Screen({
 }): JSX.Element {
     return (
         <div className="flex min-h-dvh items-center justify-center bg-canvas p-4">
-            <div className="w-full max-w-md rounded-2xl bg-surface p-6 shadow-sm sm:p-8">
+            <div className="w-full max-w-md rounded-2xl border border-line bg-surface p-6 sm:p-8">
                 <h1 className="text-xl font-semibold text-ink">{title}</h1>
                 {subtitle && <p className="mt-1.5 text-sm text-ink-soft">{subtitle}</p>}
                 <div className="mt-6">{children}</div>
@@ -310,7 +310,7 @@ export function Card({
     children: ReactNode;
 }): JSX.Element {
     return (
-        <section className="rounded-2xl bg-surface p-6 shadow-sm">
+        <section className="rounded-2xl border border-line bg-surface p-6">
             <h2 className="font-medium text-ink">{title}</h2>
             {description && <p className="mt-1 text-sm text-ink-soft">{description}</p>}
             <div className="mt-4">{children}</div>

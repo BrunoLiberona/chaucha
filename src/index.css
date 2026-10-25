@@ -53,6 +53,33 @@
     body {
         @apply bg-canvas text-ink antialiased;
     }
+
+    /* Every collapsible block opens the same way: its title on the left and
+       a chevron on the right that turns when it opens. */
+    details > summary {
+        @apply flex items-center justify-between gap-2;
+        list-style: none;
+    }
+
+    details > summary::-webkit-details-marker {
+        display: none;
+    }
+
+    details > summary::after {
+        @apply text-lg leading-none text-muted transition-transform;
+        content: "›";
+        transform: rotate(90deg);
+    }
+
+    details[open] > summary::after {
+        transform: rotate(-90deg);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        * {
+            transition: none !important;
+        }
+    }
 }
 
 @media (prefers-color-scheme: dark) {

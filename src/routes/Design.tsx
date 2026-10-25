@@ -24,7 +24,7 @@ export default function Design(): JSX.Element {
     ];
 
     return (
-        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-2xl space-y-10">
                 <header>
                     <h1 className="text-2xl font-semibold tracking-tight text-ink">

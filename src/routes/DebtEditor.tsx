@@ -90,7 +90,7 @@ export default function DebtEditor(): JSX.Element | null {
     const person = contacts.find((contact) => contact.id === debt?.contactId);
 
     return (
-        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <PageHeader
                     title={id ? (debt?.name ?? "Deuda") : "Nueva deuda"}

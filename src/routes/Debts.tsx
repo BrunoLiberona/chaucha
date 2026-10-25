@@ -52,6 +52,8 @@ export default function Debts(): JSX.Element | null {
     const [searchParams, setSearchParams] = useSearchParams();
     useRememberSearch("/deudas", searchParams);
     const filters = readDebtFilters(searchParams);
+    // The filters start folded unless one is already in use.
+    const [filtersOpen, setFiltersOpen] = useState(searchParams.size > 0);
 
     // The range's days as typed, applied once they read as a day, so a
     // half-typed one does not empty the list.
@@ -101,7 +103,7 @@ export default function Debts(): JSX.Element | null {
     }
 
     return (
-        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <PageHeader
                     title="Deudas"
@@ -118,7 +120,7 @@ export default function Debts(): JSX.Element | null {
                     <>
                         <section
                             aria-label="Saldo con tus personas"
-                            className="grid grid-cols-2 gap-4 rounded-2xl bg-surface p-6 shadow-sm"
+                            className="grid grid-cols-2 gap-4 rounded-2xl border border-line bg-surface p-6"
                         >
                             <div>
                                 <p className="text-sm text-muted">Te deben</p>
@@ -137,131 +139,143 @@ export default function Debts(): JSX.Element | null {
                             </div>
                         </section>
 
-                        <section
-                            aria-label="Filtros"
-                            className="grid gap-3 rounded-2xl bg-surface p-6 shadow-sm sm:grid-cols-2"
+                        <details
+                            open={filtersOpen}
+                            onToggle={(event) => {
+                                setFiltersOpen(event.currentTarget.open);
+                            }}
+                            className="rounded-2xl border border-line bg-surface"
                         >
-                            <Field label="Quién debe">
-                                <Select
-                                    value={filters.direction ?? ""}
-                                    onChange={(event) => {
-                                        const value = event.target.value;
-                                        change({
-                                            direction:
-                                                value === "RECEIVABLE" || value === "PAYABLE"
-                                                    ? value
-                                                    : null,
-                                        });
-                                    }}
-                                >
-                                    <option value="">Todas</option>
-                                    <option value="RECEIVABLE">Te deben</option>
-                                    <option value="PAYABLE">Debes</option>
-                                </Select>
-                            </Field>
-                            <Field label="Estado">
-                                <Select
-                                    value={filters.state ?? ""}
-                                    onChange={(event) => {
-                                        const value = event.target.value;
-                                        change({
-                                            state:
-                                                value === "OPEN" || value === "SETTLED"
-                                                    ? value
-                                                    : null,
-                                        });
-                                    }}
-                                >
-                                    <option value="OPEN">Pendientes</option>
-                                    <option value="SETTLED">Saldadas</option>
-                                    <option value="">Todas</option>
-                                </Select>
-                            </Field>
-                            <Field label="Persona">
-                                <Select
-                                    value={filters.contactId ?? ""}
-                                    onChange={(event) => {
-                                        change({ contactId: event.target.value || null });
-                                    }}
-                                >
-                                    <option value="">Todas</option>
-                                    {contacts.map((contact) => (
-                                        <option key={contact.id} value={contact.id}>
-                                            {contact.name}
-                                            {contact.deletedAt ? " (eliminada)" : ""}
-                                        </option>
-                                    ))}
-                                    <option value={NO_CONTACT}>Sin persona (purgada)</option>
-                                </Select>
-                            </Field>
-                            <Field label="Categoría">
-                                <Select
-                                    value={filters.typeId ?? ""}
-                                    onChange={(event) => {
-                                        change({ typeId: event.target.value || null });
-                                    }}
-                                >
-                                    <option value="">Todas</option>
-                                    {types
-                                        .filter((type) => type.kind === "EXPENSE")
-                                        .map((type) => (
-                                            <option key={type.id} value={type.id}>
-                                                {type.icon} {typeLabel(type, types)}
-                                                {type.deletedAt ? " (eliminada)" : ""}
-                                            </option>
-                                        ))}
-                                </Select>
-                            </Field>
-                            {(
-                                [
-                                    ["from", "Desde"],
-                                    ["to", "Hasta"],
-                                ] as const
-                            ).map(([field, label]) => (
-                                <Field key={field} label={label}>
-                                    <DateInput
-                                        value={dayTexts[field]}
+                            <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-ink-soft">
+                                Filtros
+                            </summary>
+                            <section
+                                aria-label="Filtros"
+                                className="grid gap-3 px-4 pb-4 sm:grid-cols-2"
+                            >
+                                <Field label="Quién debe">
+                                    <Select
+                                        value={filters.direction ?? ""}
                                         onChange={(event) => {
-                                            typeDay(field, event.target.value);
-                                        }}
-                                        onPick={(text) => {
-                                            typeDay(field, text);
-                                        }}
-                                    />
-                                </Field>
-                            ))}
-                            <div className="sm:col-span-2">
-                                <Field label="Nombre">
-                                    <Input
-                                        value={filters.name}
-                                        onChange={(event) => {
-                                            change({ name: event.target.value });
-                                        }}
-                                    />
-                                </Field>
-                            </div>
-                            {(filters.due ?? filters.origin) && (
-                                <p className="text-sm text-ink-soft sm:col-span-2">
-                                    {filters.due && `Vencen en ${formatYearMonth(filters.due)}. `}
-                                    {filters.origin &&
-                                        `Adjudicadas en ${formatYearMonth(filters.origin)}. `}
-                                    <button
-                                        type="button"
-                                        className="font-medium underline underline-offset-2"
-                                        onClick={() => {
-                                            change({ due: null, origin: null });
+                                            const value = event.target.value;
+                                            change({
+                                                direction:
+                                                    value === "RECEIVABLE" || value === "PAYABLE"
+                                                        ? value
+                                                        : null,
+                                            });
                                         }}
                                     >
-                                        Ver todos los meses
-                                    </button>
-                                </p>
-                            )}
-                        </section>
+                                        <option value="">Todas</option>
+                                        <option value="RECEIVABLE">Te deben</option>
+                                        <option value="PAYABLE">Debes</option>
+                                    </Select>
+                                </Field>
+                                <Field label="Estado">
+                                    <Select
+                                        value={filters.state ?? ""}
+                                        onChange={(event) => {
+                                            const value = event.target.value;
+                                            change({
+                                                state:
+                                                    value === "OPEN" || value === "SETTLED"
+                                                        ? value
+                                                        : null,
+                                            });
+                                        }}
+                                    >
+                                        <option value="OPEN">Pendientes</option>
+                                        <option value="SETTLED">Saldadas</option>
+                                        <option value="">Todas</option>
+                                    </Select>
+                                </Field>
+                                <Field label="Persona">
+                                    <Select
+                                        value={filters.contactId ?? ""}
+                                        onChange={(event) => {
+                                            change({ contactId: event.target.value || null });
+                                        }}
+                                    >
+                                        <option value="">Todas</option>
+                                        {contacts.map((contact) => (
+                                            <option key={contact.id} value={contact.id}>
+                                                {contact.name}
+                                                {contact.deletedAt ? " (eliminada)" : ""}
+                                            </option>
+                                        ))}
+                                        <option value={NO_CONTACT}>Sin persona (purgada)</option>
+                                    </Select>
+                                </Field>
+                                <Field label="Categoría">
+                                    <Select
+                                        value={filters.typeId ?? ""}
+                                        onChange={(event) => {
+                                            change({ typeId: event.target.value || null });
+                                        }}
+                                    >
+                                        <option value="">Todas</option>
+                                        {types
+                                            .filter((type) => type.kind === "EXPENSE")
+                                            .map((type) => (
+                                                <option key={type.id} value={type.id}>
+                                                    {type.icon} {typeLabel(type, types)}
+                                                    {type.deletedAt ? " (eliminada)" : ""}
+                                                </option>
+                                            ))}
+                                    </Select>
+                                </Field>
+                                {(
+                                    [
+                                        ["from", "Desde"],
+                                        ["to", "Hasta"],
+                                    ] as const
+                                ).map(([field, label]) => (
+                                    <Field key={field} label={label}>
+                                        <DateInput
+                                            value={dayTexts[field]}
+                                            onChange={(event) => {
+                                                typeDay(field, event.target.value);
+                                            }}
+                                            onPick={(text) => {
+                                                typeDay(field, text);
+                                            }}
+                                        />
+                                    </Field>
+                                ))}
+                                <div className="sm:col-span-2">
+                                    <Field label="Nombre">
+                                        <Input
+                                            value={filters.name}
+                                            onChange={(event) => {
+                                                change({ name: event.target.value });
+                                            }}
+                                        />
+                                    </Field>
+                                </div>
+                                {(filters.due ?? filters.origin) && (
+                                    <p className="text-sm text-ink-soft sm:col-span-2">
+                                        {filters.due &&
+                                            `Vencen en ${formatYearMonth(filters.due)}. `}
+                                        {filters.origin &&
+                                            `Adjudicadas en ${formatYearMonth(filters.origin)}. `}
+                                        <button
+                                            type="button"
+                                            className="font-medium underline underline-offset-2"
+                                            onClick={() => {
+                                                change({ due: null, origin: null });
+                                            }}
+                                        >
+                                            Ver todos los meses
+                                        </button>
+                                    </p>
+                                )}
+                            </section>
+                        </details>
 
                         {shown.length > 0 && (
                             <section
                                 aria-label="Total de lo mostrado"
-                                className="grid grid-cols-3 gap-4 rounded-2xl bg-surface px-6 py-4 shadow-sm"
+                                className="grid grid-cols-3 gap-4 px-1"
                             >
                                 {(
                                     [
@@ -271,8 +285,8 @@ export default function Debts(): JSX.Element | null {
                                     ] as const
                                 ).map(([label, amount]) => (
                                     <div key={label}>
-                                        <p className="text-sm text-muted">{label}</p>
-                                        <p className="font-semibold text-ink tabular-nums">
+                                        <p className="text-xs text-muted">{label}</p>
+                                        <p className="text-sm font-semibold text-ink tabular-nums">
                                             {formatMoney(amount, user.baseCurrency)}
                                         </p>
                                     </div>
@@ -280,7 +294,7 @@ export default function Debts(): JSX.Element | null {
                             </section>
                         )}
 
-                        <section className="rounded-2xl bg-surface shadow-sm">
+                        <section className="rounded-2xl border border-line bg-surface">
                             {shown.length === 0 ? (
                                 <p className="p-6 text-sm text-ink-soft">
                                     No hay deudas que mostrar.

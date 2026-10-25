@@ -29,7 +29,7 @@ export default function Settings(): JSX.Element | null {
     if (!user) return null;
 
     return (
-        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <PageHeader title="Ajustes" />
 

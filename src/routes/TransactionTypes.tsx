@@ -35,7 +35,7 @@ export default function TransactionTypes(): JSX.Element {
     };
 
     return (
-        <div className="min-h-dvh bg-canvas p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <PageHeader title="Categorías" />
 
@@ -77,7 +77,10 @@ function KindGroup({
     const roots = types.filter((type) => type.parentId === null);
 
     return (
-        <section aria-labelledby={`kind-${heading}`} className="rounded-2xl bg-surface shadow-sm">
+        <section
+            aria-labelledby={`kind-${heading}`}
+            className="rounded-2xl border border-line bg-surface"
+        >
             <h2 id={`kind-${heading}`} className="px-4 pt-4 text-sm font-medium text-muted">
                 {heading}
             </h2>
