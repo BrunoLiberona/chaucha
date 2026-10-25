@@ -181,8 +181,9 @@ async function checkParent(
 }
 
 /**
- * Hands a leaf's budget, items, recurrences, purchases in installments and
- * debts over to its first child (decisions 27 and 31): the leaf becomes a
+ * Hands a leaf's budget, items, recurrences, purchases in installments,
+ * debts and what others share with the user over to its first child
+ * (decisions 27 and 31): the leaf becomes a
  * parent, whose figures are the sum of its children's, and anything left on
  * it would count in no leaf.
  * Runs inside the caller's transaction.
@@ -407,7 +408,8 @@ async function wildcardFor(type: TransactionType): Promise<TransactionType> {
 /**
  * Physical deletion of a type already deleted logically. Its budgets are
  * deleted with it, and its items go to the wildcard of its kind (decision 13).
- * So do its recurrences, its purchases in installments and its debts.
+ * So do its recurrences, its purchases in installments, its debts and what
+ * others share with the user in it (RF12b).
  *
  * Requiring the logical deletion first is what makes it a two-step decision,
  * since this one cannot be undone.
