@@ -237,12 +237,19 @@ function renderAt(path: string): void {
 }
 
 describe("the list", () => {
-    it("explains that what is paid from another account is the statement, not the cuota", () => {
+    it("explains, before the first purchase, that what is paid from another account is the statement", () => {
+        useInstallments.setState({ purchases: [] });
         renderAt("/cuotas");
 
         expect(
             screen.getByText(/Lo que pagas desde tu cuenta es la facturación, no la cuota/),
         ).toBeInTheDocument();
+    });
+
+    it("drops the explanation once there are purchases, so the list comes first", () => {
+        renderAt("/cuotas");
+
+        expect(screen.queryByText(/Lo que pagas desde tu cuenta es la facturación/)).toBeNull();
     });
 
     it("shows each purchase with what it paid, what is left, estimated, and the credit it holds", () => {
@@ -366,8 +373,8 @@ describe("a new purchase in installments", () => {
         await events.type(screen.getByLabelText(/Monto de la compra/), "600000");
         await events.type(screen.getByLabelText("Número de cuotas"), "6");
 
-        expect(screen.getByLabelText(/ya la descontaba/)).not.toBeChecked();
-        await events.click(screen.getByLabelText(/ya la descontaba/));
+        expect(screen.getByLabelText(/Ya estaba descontada del disponible/)).not.toBeChecked();
+        await events.click(screen.getByLabelText(/Ya estaba descontada del disponible/));
         await events.click(screen.getByRole("button", { name: "Registrar compra" }));
 
         expect(actions.create).toHaveBeenCalledWith(

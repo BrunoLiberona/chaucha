@@ -178,8 +178,8 @@ export default function Savings(): JSX.Element | null {
                         <section className="rounded-2xl bg-white shadow-sm">
                             {savings.length === 0 ? (
                                 <p className="p-6 text-sm text-slate-600">
-                                    Todavía no programas ahorros. Un ahorro mueve plata a otra
-                                    cuenta cada mes, un monto fijo o lo que sobre.
+                                    Todavía no programas ahorros. Un ahorro mueve plata a otra de
+                                    tus cuentas bancarias cada mes, un monto fijo o lo que sobre.
                                 </p>
                             ) : (
                                 <ul aria-label="Ahorros" className="divide-y divide-slate-100">

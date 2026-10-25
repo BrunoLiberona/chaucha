@@ -363,7 +363,7 @@ describe("a new transfer", () => {
         useAccounts.setState({ accounts: [rut, closed] });
         renderAt("/movimientos/traspasos/nuevo");
 
-        expect(screen.getByText(/necesitas al menos dos cuentas/)).toBeInTheDocument();
+        expect(screen.getByText(/necesitas al menos dos cuentas bancarias/)).toBeInTheDocument();
         expect(screen.queryByLabelText("Desde")).not.toBeInTheDocument();
     });
 });

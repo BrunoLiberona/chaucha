@@ -29,7 +29,7 @@ async function startWithTwoAccounts(page: Page): Promise<void> {
         await page.getByLabel("Nombre").fill(name);
         await page.getByLabel("Banco o institución").fill("BancoEstado");
         await page.getByLabel(/Saldo hoy/).fill(initial);
-        await page.getByRole("button", { name: "Crear cuenta" }).click();
+        await page.getByRole("button", { name: "Agregar cuenta" }).click();
         await expect(page).toHaveURL(/\/cuentas$/);
     }
 }

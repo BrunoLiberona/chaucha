@@ -32,7 +32,7 @@ async function createRutAndVisa(page: Page): Promise<void> {
     await page.getByLabel("Banco o institución").fill("BancoEstado");
     await page.getByLabel("Tipo").selectOption("SIGHT");
     await page.getByLabel(/Saldo hoy/).fill("250.000");
-    await page.getByRole("button", { name: "Crear cuenta" }).click();
+    await page.getByRole("button", { name: "Agregar cuenta" }).click();
     await expect(page).toHaveURL(/\/cuentas$/);
 
     await page.getByRole("link", { name: "Nueva cuenta" }).click();
@@ -44,7 +44,7 @@ async function createRutAndVisa(page: Page): Promise<void> {
     await page.getByLabel("Día de facturación").fill("25");
     await page.getByLabel("Día de pago").fill("5");
     await page.getByLabel(/Cuenta de pago/).selectOption({ label: "Cuenta RUT" });
-    await page.getByRole("button", { name: "Crear cuenta" }).click();
+    await page.getByRole("button", { name: "Agregar cuenta" }).click();
     await expect(page).toHaveURL(/\/cuentas$/);
 }
 

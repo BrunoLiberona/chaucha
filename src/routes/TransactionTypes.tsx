@@ -196,7 +196,7 @@ function DeletedTypes({ deleted }: { deleted: TransactionType[] }): JSX.Element 
     return (
         <Card
             title="Eliminadas"
-            description="No aparecen en selectores, pero las transacciones que las usan conservan su clasificación."
+            description="No aparecen al elegir una categoría, pero las transacciones que las usan conservan su clasificación."
         >
             <ul className="space-y-3">
                 {deleted.map((type) => (

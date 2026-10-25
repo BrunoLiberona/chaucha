@@ -335,7 +335,7 @@ function DeleteType({
         <Card
             title="Eliminar categoría"
             description={
-                "Deja de aparecer en selectores. Sus transacciones conservan su clasificación y los presupuestos de meses pasados no cambian." +
+                "Deja de aparecer al elegir una categoría. Sus transacciones conservan su clasificación y los presupuestos de meses pasados no cambian." +
                 (hasSubtypes
                     ? " Sus subcategorías pasan a ser categorías principales, con sus presupuestos."
                     : "")

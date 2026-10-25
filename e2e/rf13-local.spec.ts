@@ -34,7 +34,7 @@ async function startWithCard(page: Page, available: string): Promise<void> {
     await page.getByLabel("Banco o institución").fill("BancoEstado");
     await page.getByLabel("Tipo").selectOption("SIGHT");
     await page.getByLabel(/Saldo hoy/).fill("500.000");
-    await page.getByRole("button", { name: "Crear cuenta" }).click();
+    await page.getByRole("button", { name: "Agregar cuenta" }).click();
     await expect(page).toHaveURL(/\/cuentas$/);
 
     await page.goto("/cuentas/nueva");
@@ -47,7 +47,7 @@ async function startWithCard(page: Page, available: string): Promise<void> {
     await page.getByLabel("Día de pago").fill("5");
     await page.getByLabel(/Cuenta de pago/).selectOption({ label: "Cuenta RUT" });
     await expect(page.getByLabel(/Compras en cuotas/)).toHaveValue("GRADUAL");
-    await page.getByRole("button", { name: "Crear cuenta" }).click();
+    await page.getByRole("button", { name: "Agregar cuenta" }).click();
     await expect(page).toHaveURL(/\/cuentas$/);
 }
 
@@ -172,8 +172,8 @@ test("registers a purchase already being billed, keeping the credit the card was
     await page.getByLabel(/Cuotas ya cobradas/).fill("3");
     await expect(page.getByLabel("Cuota 4 se cobra en")).toHaveValue("2026-10");
     await page.getByLabel(/Valor de la cuota/).fill("100.000");
-    await expect(page.getByLabel(/ya la descontaba/)).not.toBeChecked();
-    await page.getByLabel(/ya la descontaba/).check();
+    await expect(page.getByLabel(/Ya estaba descontada del disponible/)).not.toBeChecked();
+    await page.getByLabel(/Ya estaba descontada del disponible/).check();
     await page.getByRole("button", { name: "Registrar compra" }).click();
     await expect(page).toHaveURL(/\/cuotas$/);
 

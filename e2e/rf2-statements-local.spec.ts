@@ -34,7 +34,7 @@ async function startWithCard(page: Page): Promise<void> {
     await page.getByLabel("Banco o institución").fill("BancoEstado");
     await page.getByLabel("Tipo").selectOption("SIGHT");
     await page.getByLabel(/Saldo hoy/).fill("500.000");
-    await page.getByRole("button", { name: "Crear cuenta" }).click();
+    await page.getByRole("button", { name: "Agregar cuenta" }).click();
     await expect(page).toHaveURL(/\/cuentas$/);
 
     await page.goto("/cuentas/nueva");
@@ -46,7 +46,7 @@ async function startWithCard(page: Page): Promise<void> {
     await page.getByLabel("Día de facturación").fill("22");
     await page.getByLabel("Día de pago").fill("5");
     await page.getByLabel(/Cuenta de pago/).selectOption({ label: "Cuenta RUT" });
-    await page.getByRole("button", { name: "Crear cuenta" }).click();
+    await page.getByRole("button", { name: "Agregar cuenta" }).click();
     await expect(page).toHaveURL(/\/cuentas$/);
 }
 
@@ -210,7 +210,7 @@ test("a card registered by what the bank shows works out its debt, billed in its
     await choose(page.getByLabel("Primera cuota se cobra en"), "22/10/2026");
     await page.getByLabel(/Valor de la cuota/).fill("50.000");
     // The card was registered before with all its credit, so the TV takes it.
-    await expect(page.getByLabel(/ya la descontaba/)).not.toBeChecked();
+    await expect(page.getByLabel(/Ya estaba descontada del disponible/)).not.toBeChecked();
     await page.getByRole("button", { name: "Registrar compra" }).click();
     await expect(page).toHaveURL(/\/cuotas$/);
 

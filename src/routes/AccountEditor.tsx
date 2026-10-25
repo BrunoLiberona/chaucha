@@ -370,7 +370,7 @@ function AccountForm({
                     <Field
                         label="Según el banco al"
                         error={errors.asOf?.message}
-                        hint="Si aún no muestra tus últimos movimientos, el último día que sí."
+                        hint="El día en que el banco mostraba ese saldo. Si todavía no muestra tus últimos movimientos, pon el último día que sí los haga."
                     >
                         <DateInput
                             {...register("asOf")}
@@ -458,7 +458,7 @@ function AccountForm({
                 {failure && <Alert>{failure}</Alert>}
 
                 <Button type="submit" disabled={isSubmitting}>
-                    {isSubmitting ? "Guardando…" : account ? "Guardar cambios" : "Crear cuenta"}
+                    {isSubmitting ? "Guardando…" : account ? "Guardar cambios" : "Agregar cuenta"}
                 </Button>
             </form>
         </Card>
@@ -609,7 +609,7 @@ function DeleteAccount({ account }: { account: Account }): JSX.Element {
     return (
         <Card
             title="Eliminar cuenta"
-            description="Deja de aparecer en selectores, saldos y totales. Sus transacciones se conservan y siguen contando en el presupuesto de su mes."
+            description="Deja de aparecer al elegir una cuenta, en saldos y en totales. Sus transacciones se conservan y siguen contando en el presupuesto de su mes."
         >
             {confirming ? (
                 <div className="space-y-3">
