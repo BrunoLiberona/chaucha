@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import Connect from "./Connect";
+import { readPendingInvite } from "../lib/pendingInvite";
 import { previewInvite } from "../services/connections";
 import { useContacts } from "../stores/contacts";
 import { useSession } from "../stores/session";
@@ -58,7 +59,8 @@ beforeEach(() => {
     vi.mocked(previewInvite).mockReset();
     vi.mocked(previewInvite).mockResolvedValue({ status: "PENDING", name: "Paulina" });
     useSession.setState(initialSession, true);
-    useSession.setState({ status: "ready", user });
+    useSession.setState({ status: "ready", user, isSignedIn: true });
+    localStorage.clear();
     useContacts.setState(initialContacts, true);
     useContacts.setState({
         status: "ready",
@@ -82,6 +84,9 @@ function open(hash = "#abc"): void {
             <Routes>
                 <Route path="/conectar" element={<Connect />} />
                 <Route path="/personas/:id" element={<p>Persona abierta</p>} />
+                <Route path="/entrar" element={<p>Iniciar sesión</p>} />
+                <Route path="/bienvenida" element={<p>Bienvenida</p>} />
+                <Route path="/ajustes" element={<p>Ajustes</p>} />
             </Routes>
         </MemoryRouter>,
     );
@@ -141,11 +146,61 @@ describe("an invitation", () => {
         expect(screen.queryByRole("button", { name: "Aceptar" })).not.toBeInTheDocument();
     });
 
-    it("asks for an account before anything else", () => {
-        useSession.setState({ user: { ...user, uid: null, email: null } });
+    it("forgets a link that can no longer be answered", async () => {
+        localStorage.setItem(
+            "pending-invite",
+            JSON.stringify({ token: "abc", savedAt: new Date().toISOString() }),
+        );
+        vi.mocked(previewInvite).mockResolvedValue({ status: "ANSWERED" });
         open();
 
-        expect(screen.getByText(/necesitas una cuenta de la App/)).toBeInTheDocument();
+        expect(await screen.findByText(/ya se usó/)).toBeInTheDocument();
+        expect(readPendingInvite()).toBeNull();
+    });
+});
+
+describe("an invitation opened without a session (decision 121)", () => {
+    it("signs in again on a device whose session closed, keeping the invitation", async () => {
+        const events = userEvent.setup();
+        useSession.setState({ isSignedIn: false });
+        open();
+
+        expect(screen.getByText("Tu sesión se cerró.")).toBeInTheDocument();
+        expect(readPendingInvite()).toBe("abc");
+        expect(previewInvite).not.toHaveBeenCalled();
+        await events.click(screen.getByRole("button", { name: "Iniciar sesión" }));
+
+        expect(screen.getByText("Iniciar sesión")).toBeInTheDocument();
+    });
+
+    it("asks a visitor with no user whether they have an account", async () => {
+        const events = userEvent.setup();
+        useSession.setState({ user: null, isSignedIn: false });
+        open();
+
+        expect(screen.getByText("¿Ya tienes cuenta en la App?")).toBeInTheDocument();
+        await events.click(screen.getByRole("button", { name: "No, crear una cuenta" }));
+
+        expect(screen.getByText("Bienvenida")).toBeInTheDocument();
+        expect(readPendingInvite()).toBe("abc");
+    });
+
+    it("creates the account in Settings for someone already using the app without one", async () => {
+        // There the device's data go to the new account (RF1).
+        const events = userEvent.setup();
+        useSession.setState({ user: { ...user, uid: null, email: null }, isSignedIn: false });
+        open();
+
+        await events.click(screen.getByRole("button", { name: "No, crear una cuenta" }));
+
+        expect(screen.getByText("Ajustes")).toBeInTheDocument();
+    });
+
+    it("waits on the email confirmation of an account just created", () => {
+        useSession.setState({ pendingSignUp: { email: "pauly@correo.com", cloudFirst: true } });
+        open();
+
+        expect(screen.getByText(/Confirma tu correo para seguir/)).toBeInTheDocument();
         expect(previewInvite).not.toHaveBeenCalled();
     });
 });

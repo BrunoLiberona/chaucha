@@ -1,8 +1,9 @@
 import type { JSX } from "react";
 import { useEffect } from "react";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { ScrollKeeper } from "./components/scroll";
 import { onAuthChange } from "./services/auth";
+import { readPendingInvite } from "./lib/pendingInvite";
 import { onOtherTabs, startOver } from "./lib/tabs";
 import { startSync } from "./services/sync";
 import AccountEditor from "./routes/AccountEditor";
@@ -115,6 +116,29 @@ function RequireSignedOut({ children }: { children: React.ReactNode }): JSX.Elem
 }
 
 /**
+ * RF12b. Opens again the invitation kept while the user signed in or created
+ * an account (decision 121), once there is a session and the app is not
+ * waiting on an email confirmation. Only from where signing in or up lands,
+ * so a user who left the invitation unanswered is not pulled back to it from
+ * every screen; `/conectar` forgets it once answered or left.
+ */
+function ResumeInvite(): null {
+    const isSignedIn = useSession((s) => s.isSignedIn);
+    const locked = useSession((s) => s.pendingSignUp?.cloudFirst ?? false);
+    const location = useLocation();
+    const navigate = useNavigate();
+
+    useEffect(() => {
+        const landings = ["/", "/dashboard", "/entrar", "/bienvenida", "/confirmar", "/ajustes"];
+        if (!isSignedIn || locked || !landings.includes(location.pathname)) return;
+        const token = readPendingInvite();
+        if (token) void navigate(`/conectar#${token}`, { replace: true });
+    }, [isSignedIn, locked, location.pathname, navigate]);
+
+    return null;
+}
+
+/**
  * Application root: boots the session and defines the route map.
  */
 function App(): JSX.Element {
@@ -156,6 +180,7 @@ function App(): JSX.Element {
     return (
         <BrowserRouter>
             <ScrollKeeper />
+            <ResumeInvite />
             <Routes>
                 <Route path="/" element={<Navigate to="/dashboard" replace />} />
                 <Route
@@ -444,9 +469,9 @@ function App(): JSX.Element {
                 <Route
                     path="/conectar"
                     element={
-                        <RequireUser>
-                            <Connect />
-                        </RequireUser>
+                        // Open without a user too: it asks for an account first
+                        // and keeps the invitation meanwhile (decision 121).
+                        <Connect />
                     }
                 />
                 <Route
