@@ -22,6 +22,8 @@ export const REMOTE_TABLES: Record<SyncedTable, string> = {
     debts: "debts",
     notifications: "notifications",
     debtPaymentNotices: "debt_payment_notices",
+    sharedSeries: "shared_series",
+    sharedOccurrences: "shared_occurrences",
 };
 
 /**
@@ -51,6 +53,21 @@ export const OWNED_COLUMNS: Partial<
     debtPaymentNotices: [
         {
             columns: ["debtId", "sourceId", "amount", "paidAt", "deletedAt", "createdAt"],
+            stamp: null,
+        },
+    ],
+    // A shared series is the creator's but for what the user decides of it,
+    // and its parts only the server's (decision 119).
+    sharedSeries: [
+        {
+            columns: ["contactId", "sourceId", "name", "currency", "deletedAt", "createdAt"],
+            stamp: null,
+        },
+        { columns: ["approvalStatus", "exchangeRate"], stamp: "decisionAt" },
+    ],
+    sharedOccurrences: [
+        {
+            columns: ["seriesId", "sourceId", "date", "amount", "status", "deletedAt", "createdAt"],
             stamp: null,
         },
     ],

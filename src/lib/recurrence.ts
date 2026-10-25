@@ -5,6 +5,9 @@ import type {
     RecurringTransaction,
     ScheduledOccurrence,
     ScheduleStatus,
+    SharedOccurrence,
+    SharedSeries,
+    TransactionType,
 } from "../types";
 
 export const RECURRENCE_LABELS: Record<Recurrence, string> = {
@@ -176,4 +179,47 @@ export function projectedShares(
             return parent && share ? [{ occurrence, recurring: parent, share }] : [];
         })
         .sort((a, b) => a.occurrence.date.localeCompare(b.occurrence.date));
+}
+
+/**
+ * A recurrence of the user's own that looks like what another user now splits
+ * with them (decision 120): an active expense one with an occurrence still to
+ * pay in the same month as a part of the series, for an amount within 10 % of
+ * that part in the base currency. Before connecting, the user may have kept
+ * their share of someone else's subscription as a recurrence of their own,
+ * which would now count twice. Only a warning: the user decides. Null when
+ * nothing looks alike or the user set the warning aside.
+ */
+export function overlappingRecurrence(
+    series: SharedSeries,
+    parts: SharedOccurrence[],
+    recurring: RecurringTransaction[],
+    occurrences: ScheduledOccurrence[],
+    types: TransactionType[],
+): RecurringTransaction | null {
+    if (series.overlapDismissed || series.deletedAt) return null;
+    const expenses = new Set(types.filter((type) => type.kind === "EXPENSE").map((t) => t.id));
+    const pending = parts.filter(
+        (part) => part.seriesId === series.id && !part.deletedAt && part.status === "PENDING",
+    );
+    const candidates = recurring
+        .filter((one) => !one.deletedAt && one.status === "ACTIVE" && expenses.has(one.typeId))
+        .sort((a, b) => a.name.localeCompare(b.name, "es"));
+    return (
+        candidates.find((one) =>
+            occurrences.some(
+                (occurrence) =>
+                    occurrence.recurringTransactionId === one.id &&
+                    !occurrence.deletedAt &&
+                    occurrence.status === "PENDING" &&
+                    pending.some((part) => {
+                        const share = part.amount * series.exchangeRate;
+                        return (
+                            part.date.slice(0, 7) === occurrence.date.slice(0, 7) &&
+                            Math.abs(occurrence.baseAmount - share) <= share * 0.1
+                        );
+                    }),
+            ),
+        ) ?? null
+    );
 }

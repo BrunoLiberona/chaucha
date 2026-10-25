@@ -4,6 +4,7 @@ import { DEFAULT_TYPES } from "../lib/transactionTypes";
 import type { TransactionType } from "../types";
 import { hasOwnBudget, moveBudgets, purgeBudgets } from "./budgets";
 import { countDebtsOfTypes, retypeDebts } from "./debts";
+import { retypeSharedSeries } from "./sharedSeries";
 import { countInstallmentsOfTypes, retypeInstallments } from "./installments";
 import { countRecurringOfTypes, countSharedRecurringOfTypes, retypeRecurring } from "./recurring";
 import { countTransactionsOfTypes, hasOwnItems, retypeItems } from "./transactions";
@@ -116,6 +117,7 @@ export async function createType(
             db.transactionItems,
             db.recurringTransactions,
             db.installmentPurchases,
+            db.sharedSeries,
             db.debts,
         ],
         async () => {
@@ -191,6 +193,7 @@ async function handOver(parentId: string, childId: string, timestamp: string): P
     await retypeRecurring(parentId, childId, timestamp);
     await retypeInstallments(parentId, childId, timestamp);
     await retypeDebts(parentId, childId, timestamp);
+    await retypeSharedSeries(parentId, childId, timestamp);
 }
 
 /**
@@ -225,6 +228,7 @@ export async function updateType(
         db.recurringTransactions,
         db.recurringSplits,
         db.installmentPurchases,
+        db.sharedSeries,
         db.debts,
     ];
     return db.transaction("rw", tables, async () => {
@@ -417,6 +421,7 @@ export async function purgeType(id: string): Promise<void> {
         db.transactionItems,
         db.recurringTransactions,
         db.installmentPurchases,
+        db.sharedSeries,
         db.debts,
     ];
     await db.transaction("rw", tables, async () => {
@@ -433,6 +438,7 @@ export async function purgeType(id: string): Promise<void> {
         await retypeRecurring(id, wildcard.id, timestamp);
         await retypeInstallments(id, wildcard.id, timestamp);
         await retypeDebts(id, wildcard.id, timestamp);
+        await retypeSharedSeries(id, wildcard.id, timestamp);
         await purgeBudgets(id);
         await db.transactionTypes.delete(id);
     });

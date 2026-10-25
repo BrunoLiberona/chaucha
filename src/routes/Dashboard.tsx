@@ -61,6 +61,8 @@ export default function Dashboard(): JSX.Element | null {
     const loadInstallments = useInstallments((s) => s.load);
     const debtsStatus = useDebts((s) => s.status);
     const debts = useDebts((s) => s.debts);
+    const sharedSeries = useDebts((s) => s.series);
+    const sharedOccurrences = useDebts((s) => s.sharedOccurrences);
     // Debts another user adjudicated and the user has not answered (RF8).
     const awaiting = debts.filter(
         (debt) =>
@@ -69,6 +71,10 @@ export default function Dashboard(): JSX.Element | null {
             (isMirror(debt) || debt.sharedId === null) &&
             (debt.status === "OPEN" || debt.status === "PARTIALLY_PAID"),
     ).length;
+    // What another user splits with this one, not answered yet (decision 119).
+    const unanswered = sharedSeries.filter(
+        (series) => !series.deletedAt && series.approvalStatus === "PENDING",
+    );
     const loadDebts = useDebts((s) => s.load);
     const savingsStatus = useSavings((s) => s.status);
     const savings = useSavings((s) => s.savings);
@@ -126,6 +132,7 @@ export default function Dashboard(): JSX.Element | null {
             purchases,
             occurrences: [...occurrences, ...cuotas],
             splits: [...splits, ...installmentSplits],
+            shared: { series: sharedSeries, occurrences: sharedOccurrences },
         },
         debts,
         accounts,
@@ -190,6 +197,20 @@ export default function Dashboard(): JSX.Element | null {
                                 {awaiting === 1
                                     ? "1 deuda espera tu respuesta"
                                     : `${String(awaiting)} deudas esperan tu respuesta`}
+                            </Link>
+                        )}
+                        {unanswered.length > 0 && (
+                            <Link
+                                to={
+                                    unanswered[0].contactId
+                                        ? `/personas/${unanswered[0].contactId}`
+                                        : "/personas"
+                                }
+                                className="block text-sm font-medium text-amber-700 underline-offset-2 hover:underline"
+                            >
+                                {unanswered.length === 1
+                                    ? "1 gasto compartido espera tu respuesta"
+                                    : `${String(unanswered.length)} gastos compartidos esperan tu respuesta`}
                             </Link>
                         )}
                     </div>
@@ -556,10 +577,11 @@ function CategoryRow({
         committed,
         committedDebts,
         committedCuotas,
+        committedShared,
         over,
     } = category;
     const excess = spent + committed - (planned ?? 0);
-    const committedOccurrences = committed - committedDebts - committedCuotas;
+    const committedOccurrences = committed - committedDebts - committedCuotas - committedShared;
 
     return (
         <li className="px-6 py-4">
@@ -591,6 +613,7 @@ function CategoryRow({
             {(committedOccurrences > 0 ||
                 committedDebts > 0 ||
                 committedCuotas > 0 ||
+                committedShared > 0 ||
                 adjudicated > 0) && (
                 <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-slate-600">
                     {committedOccurrences > 0 && (
@@ -615,6 +638,14 @@ function CategoryRow({
                             className="underline underline-offset-2 hover:text-slate-900"
                         >
                             {money(committedDebts)} en deudas por pagar
+                        </Link>
+                    )}
+                    {committedShared > 0 && (
+                        <Link
+                            to="/personas"
+                            className="underline underline-offset-2 hover:text-slate-900"
+                        >
+                            {money(committedShared)} que te comparten
                         </Link>
                     )}
                     {adjudicated > 0 && (

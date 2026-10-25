@@ -88,6 +88,10 @@ export default function Sync(): JSX.Element | null {
                 return `La deuda ${name}`;
             case "debtPaymentNotices":
                 return `Un pago de la deuda ${named(row.debtId)}`;
+            case "sharedSeries":
+                return `Lo que te comparten de ${name}`;
+            case "sharedOccurrences":
+                return `Tu parte del ${dayToText(String(row.date))}`;
             case "notifications":
                 return `Un aviso sobre «${String(row.name)}»`;
         }

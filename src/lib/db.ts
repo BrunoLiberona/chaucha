@@ -19,6 +19,8 @@ import type {
     RecurringTransaction,
     SavingSchedule,
     ScheduledOccurrence,
+    SharedOccurrence,
+    SharedSeries,
     Transaction,
     TransactionItem,
     TransactionType,
@@ -53,6 +55,8 @@ class AppDatabase extends Dexie {
     installmentPurchases!: EntityTable<InstallmentPurchase, "id">;
     notifications!: EntityTable<Notification, "id">;
     debtPaymentNotices!: EntityTable<DebtPaymentNotice, "id">;
+    sharedSeries!: EntityTable<SharedSeries, "id">;
+    sharedOccurrences!: EntityTable<SharedOccurrence, "id">;
     outbox!: EntityTable<OutboxEntry, "key">;
     syncState!: EntityTable<SyncStateEntry, "key">;
     discarded!: EntityTable<DiscardedEdit, "id">;
@@ -274,6 +278,14 @@ class AppDatabase extends Dexie {
         // one, which never counts by itself (decision 118).
         this.version(18).stores({
             debtPaymentNotices: "id, userId, debtId, transactionId, updatedAt",
+        });
+
+        // RF12b. What another user splits with this one, by category to move
+        // it when one is purged or nested, and its parts by series
+        // (decision 119).
+        this.version(19).stores({
+            sharedSeries: "id, userId, typeId, updatedAt",
+            sharedOccurrences: "id, userId, seriesId, updatedAt",
         });
 
         this.use(

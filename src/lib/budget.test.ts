@@ -8,6 +8,8 @@ import type {
     RecurringSplit,
     RecurringTransaction,
     ScheduledOccurrence,
+    SharedOccurrence,
+    SharedSeries,
     Transaction,
     TransactionItem,
     TransactionType,
@@ -439,6 +441,112 @@ describe("monthFigures with shared recurrences", () => {
         expect(withSplits([aSplit("sueldo-mensual", "ana", "PERCENT", 50)]).pendingIncome).toBe(
             1500000,
         );
+    });
+});
+
+describe("monthFigures with what another user splits with this one (decision 119)", () => {
+    const spotify: SharedSeries = {
+        ...stamps,
+        id: "spotify",
+        userId: "user-1",
+        contactId: "pauly",
+        sourceId: "recurrence-of-pauly",
+        name: "Spotify",
+        currency: "CLP",
+        typeId: "salud",
+        exchangeRate: 1,
+        approvalStatus: "ACCEPTED",
+        decisionAt: null,
+        overlapDismissed: false,
+    };
+
+    /**
+     * The user's part of one of Pauly's occurrences.
+     */
+    function aPart(
+        id: string,
+        date: string,
+        status: SharedOccurrence["status"] = "PENDING",
+    ): SharedOccurrence {
+        return {
+            ...stamps,
+            id,
+            userId: "user-1",
+            seriesId: "spotify",
+            sourceId: `${id}-of-pauly`,
+            date,
+            amount: 3000,
+            status,
+        };
+    }
+
+    /**
+     * October's figures with the series and these parts.
+     */
+    function withShared(
+        series: SharedSeries,
+        parts: SharedOccurrence[],
+    ): ReturnType<typeof monthFigures> {
+        return monthFigures(
+            "2026-10",
+            types,
+            rules,
+            [],
+            transactions,
+            {
+                recurring: [],
+                occurrences: [],
+                splits: [],
+                shared: { series: [series], occurrences: parts },
+            },
+            [],
+            [],
+            "America/Santiago",
+            "CLP",
+        );
+    }
+
+    it("commits the part still to pay in the month it is due, in the category chosen", () => {
+        // Before Pauly pays it, so the month already shows it (decision 119).
+        const salud = category(
+            withShared(spotify, [aPart("octubre", "2026-10-05"), aPart("noviembre", "2026-11-05")])
+                .categories,
+            "salud",
+        );
+
+        expect(salud.committed).toBe(3000);
+        expect(salud.committedShared).toBe(3000);
+    });
+
+    it("stops committing a part once paid, when its debt arrives instead", () => {
+        const salud = category(
+            withShared(spotify, [aPart("octubre", "2026-10-05", "PAID")]).categories,
+            "salud",
+        );
+
+        expect(salud.committedShared).toBe(0);
+    });
+
+    it("commits nothing until the user accepts it, nor once rejected", () => {
+        for (const approvalStatus of ["PENDING", "REJECTED"] as const) {
+            const salud = category(
+                withShared({ ...spotify, approvalStatus }, [aPart("octubre", "2026-10-05")])
+                    .categories,
+                "salud",
+            );
+            expect(salud.committedShared).toBe(0);
+        }
+    });
+
+    it("converts a part in another currency at the user's rate", () => {
+        const salud = category(
+            withShared({ ...spotify, currency: "USD", exchangeRate: 950 }, [
+                aPart("octubre", "2026-10-05"),
+            ]).categories,
+            "salud",
+        );
+
+        expect(salud.committedShared).toBe(2850000);
     });
 });
 

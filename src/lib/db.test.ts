@@ -46,12 +46,22 @@ function anAccount(overrides: Partial<Account> = {}): Account {
 }
 
 describe("schema", () => {
-    it("declares version 18 with the indexes the queries need", () => {
+    it("declares version 19 with the indexes the queries need", () => {
         // A failure here means someone edited an existing `.version()` instead
         // of adding a new one. Doing that leaves devices that already ran the
         // old version with a schema nobody upgrades. Every new table or index
         // goes in as an additional version, with its own migration test below.
-        expect(db.verno).toBe(18);
+        expect(db.verno).toBe(19);
+        expect(db.sharedSeries.schema.indexes.map((index) => index.name).sort()).toEqual([
+            "typeId",
+            "updatedAt",
+            "userId",
+        ]);
+        expect(db.sharedOccurrences.schema.indexes.map((index) => index.name).sort()).toEqual([
+            "seriesId",
+            "updatedAt",
+            "userId",
+        ]);
         expect(db.debtPaymentNotices.schema.indexes.map((index) => index.name).sort()).toEqual([
             "debtId",
             "transactionId",

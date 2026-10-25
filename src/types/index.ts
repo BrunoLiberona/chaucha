@@ -520,6 +520,42 @@ export interface DebtPaymentNotice extends Entity {
     transactionId: string | null;
 }
 
+/**
+ * RF12b. A recurrence or a purchase in installments another user splits with
+ * this one, written by the server (decision 119). Its name, currency and
+ * existence are the creator's; `typeId`, `exchangeRate` and the answer are
+ * the user's, the answer stamped by `decisionAt`. Accepted, the user's part of
+ * each pending occurrence commits the month it is due. `overlapDismissed` says
+ * the user set aside the warning that a recurrence of their own looks like it.
+ */
+export interface SharedSeries extends Entity {
+    userId: string;
+    contactId: string | null;
+    sourceId: string;
+    name: string;
+    currency: Currency;
+    typeId: string;
+    exchangeRate: number;
+    approvalStatus: "PENDING" | "ACCEPTED" | "REJECTED";
+    decisionAt: string | null;
+    overlapDismissed: boolean;
+}
+
+/**
+ * RF12b. The user's part of one occurrence of a shared series, as the
+ * creator's occurrence stands: due on `date`, for `amount` in the series'
+ * currency, and paid once the creator paid it, when its debt arrives instead.
+ * Only the server writes it.
+ */
+export interface SharedOccurrence extends Entity {
+    userId: string;
+    seriesId: string;
+    sourceId: string;
+    date: string;
+    amount: number;
+    status: OccurrenceStatus;
+}
+
 /** Where a transaction came from (RF4); derived from its references, never stored. */
 export type TransactionOrigin = "MANUAL" | "DEBT_PAYMENT" | "SCHEDULED" | "TRANSFER";
 

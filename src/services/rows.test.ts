@@ -15,6 +15,8 @@ import type {
     RecurringTransaction,
     SavingSchedule,
     ScheduledOccurrence,
+    SharedOccurrence,
+    SharedSeries,
     Transaction,
     TransactionItem,
     TransactionType,
@@ -50,6 +52,8 @@ interface Rows {
     debts: Debt;
     notifications: Notification;
     debtPaymentNotices: DebtPaymentNotice;
+    sharedSeries: SharedSeries;
+    sharedOccurrences: SharedOccurrence;
 }
 
 const stamps = {
@@ -257,6 +261,28 @@ const rows: { [T in SyncedTable]: Required<Rows[T]> } = {
         paidAt: "2026-10-14T12:00:00.000Z",
         transactionId: null,
     },
+    sharedSeries: {
+        ...stamps,
+        userId: "user-1",
+        contactId: "contact-1",
+        sourceId: "recurrence-of-pauly",
+        name: "Spotify",
+        currency: "CLP",
+        typeId: "type-1",
+        exchangeRate: 1,
+        approvalStatus: "ACCEPTED",
+        decisionAt: null,
+        overlapDismissed: false,
+    },
+    sharedOccurrences: {
+        ...stamps,
+        userId: "user-1",
+        seriesId: "series-1",
+        sourceId: "occurrence-of-pauly",
+        date: "2026-11-05",
+        amount: 3000,
+        status: "PENDING",
+    },
 };
 
 const stampColumns = ["created_at", "deleted_at", "id", "updated_at"];
@@ -407,6 +433,19 @@ const columns: Record<string, string[]> = {
         "transaction_id",
         "user_id",
     ],
+    shared_series: [
+        "approval_status",
+        "contact_id",
+        "currency",
+        "decision_at",
+        "exchange_rate",
+        "name",
+        "overlap_dismissed",
+        "source_id",
+        "type_id",
+        "user_id",
+    ],
+    shared_occurrences: ["amount", "date", "series_id", "source_id", "status", "user_id"],
 };
 
 describe("toRemoteRow", () => {

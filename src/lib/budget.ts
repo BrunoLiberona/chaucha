@@ -12,6 +12,8 @@ import type {
     RecurringSplit,
     RecurringTransaction,
     ScheduledOccurrence,
+    SharedOccurrence,
+    SharedSeries,
     Transaction,
     TransactionItem,
     TransactionType,
@@ -41,6 +43,8 @@ export interface CategoryFigures {
     committedDebts: number;
     /** The part of `committed` that is cuotas of purchases in installments. */
     committedCuotas: number;
+    /** The part of `committed` that is the user's part of what others split with them. */
+    committedShared: number;
     available: number;
     /** Spent plus committed beyond the budget, a missing budget counting as zero. */
     over: boolean;
@@ -98,6 +102,11 @@ export interface MonthFigures {
  * as `collectable`. `debts` holds deleted ones too, to recognize their
  * payments.
  *
+ * What another user splits with this one weighs the same way once accepted
+ * (decision 119): the user's part of each occurrence still to pay commits the
+ * month it is due, in the category the user chose for the series, until the
+ * occurrence is paid and its debt arrives instead.
+ *
  * What the checking and sight accounts closed the previous month owing is paid
  * with this month's income, so it comes off what the income leaves, and so
  * off what a saving can take from it, but off no category (decision 94).
@@ -113,6 +122,7 @@ export function monthFigures(
         purchases?: InstallmentPurchase[];
         occurrences: ScheduledOccurrence[];
         splits: RecurringSplit[];
+        shared?: { series: SharedSeries[]; occurrences: SharedOccurrence[] };
     },
     debts: Debt[],
     accounts: Account[],
@@ -235,6 +245,22 @@ export function monthFigures(
         }
     }
 
+    // What each type has committed of what other users split with this one,
+    // accepted, from the parts still to pay that fall due in the month.
+    const committedSharedOf = new Map<string, number>();
+    const seriesById = new Map((scheduled.shared?.series ?? []).map((one) => [one.id, one]));
+    for (const occurrence of scheduled.shared?.occurrences ?? []) {
+        if (occurrence.deletedAt || occurrence.status !== "PENDING") continue;
+        if (!occurrence.date.startsWith(yearMonth)) continue;
+        const series = seriesById.get(occurrence.seriesId);
+        if (!series || series.deletedAt || series.approvalStatus !== "ACCEPTED") continue;
+        if (kindOf.get(series.typeId) !== "EXPENSE") continue;
+        committedSharedOf.set(
+            series.typeId,
+            (committedSharedOf.get(series.typeId) ?? 0) + occurrence.amount * series.exchangeRate,
+        );
+    }
+
     // Each expense type's own figures. A deleted type keeps its budget up to
     // the month it was deleted in, and not after (decision 37).
     const own = new Map<
@@ -247,6 +273,7 @@ export function monthFigures(
             committed: number;
             committedDebts: number;
             committedCuotas: number;
+            committedShared: number;
         }
     >();
     for (const type of types) {
@@ -259,14 +286,16 @@ export function monthFigures(
                 ? null
                 : plannedBudget(type.id, yearMonth, rules, monthBudgets);
         const committedDebts = committedDebtsOf.get(type.id) ?? 0;
+        const committedShared = committedSharedOf.get(type.id) ?? 0;
         own.set(type.id, {
             planned,
             spent: spentOf.get(type.id) ?? 0,
             adjudicated: adjudicatedOf.get(type.id) ?? 0,
             collectable: collectableOf.get(type.id) ?? 0,
-            committed: (committedOf.get(type.id) ?? 0) + committedDebts,
+            committed: (committedOf.get(type.id) ?? 0) + committedDebts + committedShared,
             committedDebts,
             committedCuotas: committedCuotasOf.get(type.id) ?? 0,
+            committedShared,
         });
     }
 
@@ -287,6 +316,7 @@ export function monthFigures(
             committed: 0,
             committedDebts: 0,
             committedCuotas: 0,
+            committedShared: 0,
         };
         if (
             mine.planned === null &&
@@ -320,6 +350,10 @@ export function monthFigures(
             (sum, child) => sum + child.committedCuotas,
             mine.committedCuotas,
         );
+        const committedShared = children.reduce(
+            (sum, child) => sum + child.committedShared,
+            mine.committedShared,
+        );
         return {
             type,
             planned,
@@ -329,6 +363,7 @@ export function monthFigures(
             committed,
             committedDebts,
             committedCuotas,
+            committedShared,
             available: (planned ?? 0) - spent - committed,
             over: spent + committed > (planned ?? 0),
             children: children.sort(byLargest),

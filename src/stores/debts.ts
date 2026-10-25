@@ -2,10 +2,11 @@ import { create } from "zustand";
 import * as repository from "../repositories/debts";
 import type { DebtInput } from "../repositories/debts";
 import { listPaymentNotices, recordPaymentNotice } from "../repositories/paymentNotices";
+import * as shared from "../repositories/sharedSeries";
 import { createTransaction } from "../repositories/transactions";
 import type { TransactionInput, TransactionWithItems } from "../repositories/transactions";
 import { shareDebt } from "../services/connections";
-import type { Debt, DebtPaymentNotice } from "../types";
+import type { Debt, DebtPaymentNotice, SharedOccurrence, SharedSeries } from "../types";
 import { useSession } from "./session";
 
 /**
@@ -24,6 +25,9 @@ interface DebtsState {
     debts: Debt[];
     /** What the other side of a shared debt paid, removed notices included. */
     notices: DebtPaymentNotice[];
+    /** What other users split with this one, and the user's parts, removed ones included. */
+    series: SharedSeries[];
+    sharedOccurrences: SharedOccurrence[];
 
     load: () => Promise<void>;
     create: (input: DebtInput) => Promise<Debt>;
@@ -39,6 +43,14 @@ interface DebtsState {
     share: (id: string) => Promise<void>;
     /** Records a payment the other side registered in one of the user's accounts. */
     recordNotice: (id: string, accountId: string) => Promise<void>;
+    /** Accepts or rejects what another user splits with this one. */
+    answerSeries: (
+        id: string,
+        answer: "ACCEPTED" | "REJECTED",
+        exchangeRate: number,
+    ) => Promise<void>;
+    setSeriesType: (id: string, typeId: string) => Promise<void>;
+    dismissOverlap: (id: string) => Promise<void>;
     pay: (id: string, input: TransactionInput) => Promise<TransactionWithItems>;
 }
 
@@ -58,9 +70,12 @@ export const useDebts = create<DebtsState>((set, get) => {
      */
     async function refresh(): Promise<void> {
         const userId = currentUserId();
+        const { series, occurrences } = await shared.listShared(userId);
         set({
             debts: await repository.listDebts(userId),
             notices: await listPaymentNotices(userId),
+            series,
+            sharedOccurrences: occurrences,
             status: "ready",
         });
     }
@@ -70,6 +85,8 @@ export const useDebts = create<DebtsState>((set, get) => {
         userId: null,
         debts: [],
         notices: [],
+        series: [],
+        sharedOccurrences: [],
 
         async load() {
             // Emptied only for another user: after signing out and in, the
@@ -78,7 +95,14 @@ export const useDebts = create<DebtsState>((set, get) => {
             // form being typed into.
             const userId = currentUserId();
             if (get().userId !== userId) {
-                set({ status: "loading", userId, debts: [], notices: [] });
+                set({
+                    status: "loading",
+                    userId,
+                    debts: [],
+                    notices: [],
+                    series: [],
+                    sharedOccurrences: [],
+                });
             }
             await refresh();
         },
@@ -126,6 +150,21 @@ export const useDebts = create<DebtsState>((set, get) => {
 
         async recordNotice(id, accountId) {
             await recordPaymentNotice(id, accountId);
+            await refresh();
+        },
+
+        async answerSeries(id, answer, exchangeRate) {
+            await shared.answerSeries(id, answer, exchangeRate);
+            await refresh();
+        },
+
+        async setSeriesType(id, typeId) {
+            await shared.setSeriesType(id, typeId);
+            await refresh();
+        },
+
+        async dismissOverlap(id) {
+            await shared.dismissOverlap(id);
             await refresh();
         },
 

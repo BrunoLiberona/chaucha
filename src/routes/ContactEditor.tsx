@@ -4,20 +4,30 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { Alert, Button, Card, Field, Input, Select } from "../components/form";
 import { dayToText } from "../lib/dates";
 import { DEBT_DIRECTION_LABELS, DEBT_PERMISSION_LABELS, remaining } from "../lib/debts";
-import { formatMoney } from "../lib/money";
-import { projectedShares } from "../lib/recurrence";
+import { formatMoney, parseRate } from "../lib/money";
+import { overlappingRecurrence, projectedShares } from "../lib/recurrence";
 import { BACK } from "../lib/scroll";
+import { selectableTypes, typeLabel } from "../lib/transactionTypes";
 import { useContacts } from "../stores/contacts";
 import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
-import { isLocalOnly, type Contact, type Debt, type DebtPermission } from "../types";
+import { useTransactionTypes } from "../stores/transactionTypes";
+import {
+    isLocalOnly,
+    type Contact,
+    type Debt,
+    type DebtPermission,
+    type SharedSeries,
+    type User,
+} from "../types";
 
 /**
  * RF8: one person of the circle (`/personas/:id`). Their name, their
- * connection to an account of the App (RF12b), the debts with them still
- * open (RF9), what the recurrences shared with them will owe them occurrence
- * by occurrence (RF7), and deleting them.
+ * connection to an account of the App (RF12b), what they split with the user
+ * from their own recurrences and purchases (decision 119), the debts with them
+ * still open (RF9), what the recurrences shared with them will owe them
+ * occurrence by occurrence (RF7), and deleting them.
  */
 export default function ContactEditor(): JSX.Element | null {
     const { id } = useParams();
@@ -32,13 +42,16 @@ export default function ContactEditor(): JSX.Element | null {
     const loadRecurring = useRecurring((s) => s.load);
     const debtsStatus = useDebts((s) => s.status);
     const debts = useDebts((s) => s.debts);
+    const series = useDebts((s) => s.series);
     const loadDebts = useDebts((s) => s.load);
+    const loadTypes = useTransactionTypes((s) => s.load);
 
     useEffect(() => {
         void load();
         void loadRecurring();
         void loadDebts();
-    }, [load, loadRecurring, loadDebts]);
+        void loadTypes();
+    }, [load, loadRecurring, loadDebts, loadTypes]);
 
     if (!user) return null;
 
@@ -89,6 +102,17 @@ export default function ContactEditor(): JSX.Element | null {
                             contact={contact}
                             localOnly={isLocalOnly(user)}
                         />
+
+                        {series
+                            .filter((one) => one.contactId === contact.id && !one.deletedAt)
+                            .map((one) => (
+                                <SharedWithYou
+                                    key={one.id}
+                                    series={one}
+                                    who={contact.name}
+                                    user={user}
+                                />
+                            ))}
 
                         <ContactDebts
                             contact={contact}
@@ -146,6 +170,201 @@ export default function ContactEditor(): JSX.Element | null {
                 )}
             </div>
         </div>
+    );
+}
+
+/**
+ * A recurrence or purchase the person splits with the user (decision 119):
+ * the user's part of each occurrence still to pay, the answer, the category
+ * it counts in, and the rate when it is in another currency. Accepted, those
+ * parts commit their months until each is paid and its debt arrives. A
+ * recurrence of the user's own that looks like it is pointed out (decision
+ * 120), to remove it or set the warning aside.
+ */
+function SharedWithYou({
+    series,
+    who,
+    user,
+}: {
+    series: SharedSeries;
+    who: string;
+    user: User;
+}): JSX.Element {
+    const parts = useDebts((s) => s.sharedOccurrences);
+    const answerSeries = useDebts((s) => s.answerSeries);
+    const setSeriesType = useDebts((s) => s.setSeriesType);
+    const dismissOverlap = useDebts((s) => s.dismissOverlap);
+    const types = useTransactionTypes((s) => s.types);
+    const recurring = useRecurring((s) => s.recurring);
+    const occurrences = useRecurring((s) => s.occurrences);
+    const removeRecurring = useRecurring((s) => s.remove);
+    const [rate, setRate] = useState(
+        series.currency === user.baseCurrency ? "" : String(series.exchangeRate).replace(".", ","),
+    );
+    const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(
+        null,
+    );
+    const pending = parts.filter(
+        (part) => part.seriesId === series.id && !part.deletedAt && part.status === "PENDING",
+    );
+    const lookalike = overlappingRecurrence(series, parts, recurring, occurrences, types);
+    const categories = selectableTypes(types).filter((type) => type.kind === "EXPENSE");
+
+    /**
+     * Runs a step, saying why it failed.
+     */
+    async function run(step: () => Promise<void>): Promise<void> {
+        setMessage(null);
+        try {
+            await step();
+        } catch (error) {
+            setMessage({
+                tone: "error",
+                text: error instanceof Error ? error.message : "No se pudo completar",
+            });
+        }
+    }
+
+    /**
+     * Gives the user's answer, reading their rate when the series needs one.
+     */
+    function reply(answer: "ACCEPTED" | "REJECTED"): void {
+        void run(async () => {
+            let exchangeRate = 1;
+            if (series.currency !== user.baseCurrency) {
+                const parsed = parseRate(rate);
+                if ("error" in parsed) throw new Error(parsed.error);
+                exchangeRate = parsed.value;
+            }
+            await answerSeries(series.id, answer, exchangeRate);
+        });
+    }
+
+    return (
+        <Card
+            title={`Te comparte «${series.name}»`}
+            description={`Tu parte de cada pago. Cuando ${who} lo pague, te llega como deuda.`}
+        >
+            <div className="space-y-3">
+                <p className="text-sm text-slate-700">
+                    {
+                        {
+                            PENDING:
+                                "Espera tu respuesta. Mientras tanto no cuenta en tu presupuesto.",
+                            ACCEPTED: "La aceptaste: cada parte cuenta en el mes en que vence.",
+                            REJECTED: "La rechazaste: no cuenta en tu presupuesto.",
+                        }[series.approvalStatus]
+                    }
+                </p>
+
+                {pending.length > 0 && (
+                    <ul aria-label="Tus partes" className="divide-y divide-slate-100 text-sm">
+                        {pending.slice(0, 6).map((part) => (
+                            <li key={part.id} className="flex justify-between gap-3 py-2">
+                                <span className="text-slate-700">{dayToText(part.date)}</span>
+                                <span className="shrink-0 text-slate-900 tabular-nums">
+                                    {formatMoney(part.amount, series.currency)}
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                )}
+
+                {lookalike && (
+                    <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                        <p>
+                            Puede que ya lo tengas como tu recurrencia «{lookalike.name}». Si es lo
+                            mismo, contaría dos veces.
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                            <Button
+                                variant="secondary"
+                                onClick={() =>
+                                    void run(async () => {
+                                        await removeRecurring(lookalike.id);
+                                        setMessage({
+                                            tone: "success",
+                                            text: `Quitaste «${lookalike.name}»: sus pendientes se fueron y las pagadas se quedan.`,
+                                        });
+                                    })
+                                }
+                            >
+                                Quitar mi recurrencia
+                            </Button>
+                            <Button
+                                variant="ghost"
+                                onClick={() => void run(() => dismissOverlap(series.id))}
+                            >
+                                No es lo mismo
+                            </Button>
+                        </div>
+                    </div>
+                )}
+
+                <Field label="Categoría">
+                    <Select
+                        value={series.typeId}
+                        onChange={(event) => {
+                            const typeId = event.target.value;
+                            void run(async () => {
+                                await setSeriesType(series.id, typeId);
+                            });
+                        }}
+                    >
+                        {[
+                            ...categories,
+                            ...types.filter(
+                                (type) => type.id === series.typeId && !categories.includes(type),
+                            ),
+                        ].map((type) => (
+                            <option key={type.id} value={type.id}>
+                                {type.icon} {typeLabel(type, types)}
+                            </option>
+                        ))}
+                    </Select>
+                </Field>
+
+                {series.currency !== user.baseCurrency && series.approvalStatus !== "ACCEPTED" && (
+                    <Field
+                        label="Tipo de cambio"
+                        hint={`Cuántos ${user.baseCurrency} vale 1 ${series.currency}.`}
+                    >
+                        <Input
+                            value={rate}
+                            inputMode="decimal"
+                            autoComplete="off"
+                            onChange={(event) => {
+                                setRate(event.target.value);
+                            }}
+                        />
+                    </Field>
+                )}
+
+                {message && <Alert tone={message.tone}>{message.text}</Alert>}
+
+                <div className="flex flex-wrap gap-2">
+                    {series.approvalStatus !== "ACCEPTED" && (
+                        <Button
+                            onClick={() => {
+                                reply("ACCEPTED");
+                            }}
+                        >
+                            Aceptar
+                        </Button>
+                    )}
+                    {series.approvalStatus !== "REJECTED" && (
+                        <Button
+                            variant="secondary"
+                            onClick={() => {
+                                reply("REJECTED");
+                            }}
+                        >
+                            Rechazar
+                        </Button>
+                    )}
+                </div>
+            </div>
+        </Card>
     );
 }
 
