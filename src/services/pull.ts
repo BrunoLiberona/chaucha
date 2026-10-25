@@ -8,7 +8,7 @@ import { detachContact, refreshPaid } from "../repositories/debts";
 import { recordDiscarded } from "../repositories/outbox";
 import { purgeType } from "../repositories/transactionTypes";
 import type { Entity, ScheduledOccurrence, Transaction, TransactionItem } from "../types";
-import { REMOTE_TABLES, toLocalRow } from "./rows";
+import { OWNED_COLUMNS, REMOTE_TABLES, toLocalRow } from "./rows";
 
 /**
  * RF12. Pulling what changed in the cloud since the last pull, walking the
@@ -329,6 +329,9 @@ async function select(
  * save an occurrence paid here: its status follows the payment after the
  * pull, and paying was all the edit did.
  * A row this device purged and has not uploaded yet stays purged.
+ *
+ * Columns another writer owns follow their own rule either way (decision
+ * 111), so a local edit that keeps the row still takes them from the cloud.
  */
 async function applyRow(
     table: SyncedTable,
@@ -339,10 +342,14 @@ async function applyRow(
     const key = outboxKey(table, row.id);
     const local = await db.table<LocalRow>(table).get(row.id);
     if (local ? Date.parse(row.updatedAt) <= Date.parse(local.updatedAt) : pending.has(key)) {
-        return false;
+        if (!local) return false;
+        const merged = withOwned(table, local, local, row);
+        if (merged === local) return false;
+        await db.table<LocalRow>(table).put(merged);
+        return true;
     }
 
-    await db.table<LocalRow>(table).put(row);
+    await db.table<LocalRow>(table).put(local ? withOwned(table, row, local, row) : row);
     if (pending.has(key)) {
         await db.outbox.delete(key);
         if (!isPaidHere(table, local)) {
@@ -351,6 +358,36 @@ async function applyRow(
         }
     }
     return true;
+}
+
+/**
+ * The winning version of a row with the columns other writers own taken from
+ * whichever side they belong to: the cloud's for the server's, and the newer
+ * by its own stamp for the rest. The same object when nothing changes.
+ */
+function withOwned(
+    table: SyncedTable,
+    winner: LocalRow,
+    local: LocalRow,
+    cloud: LocalRow,
+): LocalRow {
+    let merged = winner;
+    for (const { columns, stamp } of OWNED_COLUMNS[table] ?? []) {
+        const source =
+            stamp === null || stampOf(cloud, stamp) > stampOf(local, stamp) ? cloud : local;
+        const fields = stamp === null ? columns : [...columns, stamp];
+        if (fields.every((field) => merged[field] === source[field])) continue;
+        merged = { ...merged };
+        for (const field of fields) merged[field] = source[field];
+    }
+    return merged;
+}
+
+/**
+ * A row's time in one of its stamps, the earliest possible when it has none.
+ */
+function stampOf(row: LocalRow, stamp: string): number {
+    return typeof row[stamp] === "string" ? Date.parse(row[stamp]) : -Infinity;
 }
 
 /**

@@ -1,11 +1,12 @@
 import { db } from "../lib/db";
 import { newId, now } from "../lib/id";
-import type { Contact } from "../types";
+import type { Contact, DebtPermission } from "../types";
 import { debtsOfContact, detachContact } from "./debts";
 
 /**
- * Everything about a person the user decides. Linking them to an account of
- * the App, and what that allows, arrives with RF12.
+ * What the user names a person. Linking them to an account of the App is the
+ * server's to say (decision 111), and what that person may do to the user is
+ * set apart, with `setDebtPermission`.
  */
 export type ContactInput = Pick<Contact, "name">;
 
@@ -68,6 +69,23 @@ export async function updateContact(id: string, input: ContactInput): Promise<Co
     if (current.deletedAt) throw new Error("La persona está eliminada: restáurala para editarla");
 
     const updated: Contact = { ...current, name: checkName(input.name), updatedAt: now() };
+    await db.contacts.put(updated);
+    return updated;
+}
+
+/**
+ * What the user lets the person do to them once linked (RF8): nothing, debts
+ * that wait for the user's approval, or debts that count right away. Set
+ * before inviting them or accepting their invitation, and changeable later.
+ */
+export async function setDebtPermission(
+    id: string,
+    debtPermission: DebtPermission,
+): Promise<Contact> {
+    const current = await requireContact(id);
+    if (current.debtPermission === debtPermission) return current;
+
+    const updated: Contact = { ...current, debtPermission, updatedAt: now() };
     await db.contacts.put(updated);
     return updated;
 }

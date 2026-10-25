@@ -250,6 +250,8 @@ function DeletedContacts({ deleted }: { deleted: Contact[] }): JSX.Element {
                                                 ? "Su deuda saldada se conserva"
                                                 : `Sus ${String(confirming.settledDebts)} deudas saldadas se conservan`
                                         } sin persona.`}
+                                    {contact.linkedUserId &&
+                                        " Se rompe la conexión con su cuenta de la App, y se le avisa."}
                                 </p>
                                 <div className="flex gap-2">
                                     <Button

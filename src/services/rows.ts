@@ -20,6 +20,19 @@ export const REMOTE_TABLES: Record<SyncedTable, string> = {
     transactions: "transactions",
     transactionItems: "transaction_items",
     debts: "debts",
+    notifications: "notifications",
+};
+
+/**
+ * RF12b. Columns of a synced row that another writer owns, so they do not
+ * follow the row's `updatedAt` (decision 111). A group with a `stamp` follows
+ * its own stamp instead; one without is the server's, and the cloud's value
+ * always stands, as the cloud keeps it whatever a device uploads.
+ */
+export const OWNED_COLUMNS: Partial<
+    Record<SyncedTable, { columns: string[]; stamp: string | null }[]>
+> = {
+    contacts: [{ columns: ["linkedUserId", "status"], stamp: null }],
 };
 
 /**

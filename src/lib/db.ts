@@ -13,6 +13,7 @@ import type {
     CreditStatement,
     Debt,
     InstallmentPurchase,
+    Notification,
     RecurringSplit,
     RecurringTransaction,
     SavingSchedule,
@@ -49,6 +50,7 @@ class AppDatabase extends Dexie {
     savingSchedules!: EntityTable<SavingSchedule, "id">;
     creditStatements!: EntityTable<CreditStatement, "id">;
     installmentPurchases!: EntityTable<InstallmentPurchase, "id">;
+    notifications!: EntityTable<Notification, "id">;
     outbox!: EntityTable<OutboxEntry, "key">;
     syncState!: EntityTable<SyncStateEntry, "key">;
     discarded!: EntityTable<DiscardedEdit, "id">;
@@ -258,6 +260,12 @@ class AppDatabase extends Dexie {
                             account.type === "CREDIT_CARD" ? "GRADUAL" : null;
                     });
             });
+
+        // RF12b. What happened on the other side of a connection, which the
+        // server writes and the pull brings (decision 113).
+        this.version(17).stores({
+            notifications: "id, userId, updatedAt",
+        });
 
         this.use(
             outboxMiddleware(

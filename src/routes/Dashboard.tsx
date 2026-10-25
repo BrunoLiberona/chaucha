@@ -15,6 +15,7 @@ import { useInstallments } from "../stores/installments";
 import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
+import { useNotifications } from "../stores/notifications";
 import { useSync } from "../stores/sync";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
@@ -34,6 +35,8 @@ import type { YearMonth } from "../types";
 export default function Dashboard(): JSX.Element | null {
     const user = useSession((s) => s.user);
     const sync = useSync();
+    const notices = useNotifications((s) => s.notifications.length);
+    const loadNotifications = useNotifications((s) => s.load);
     const accountsStatus = useAccounts((s) => s.status);
     const accounts = useAccounts((s) => s.accounts);
     const loadAccounts = useAccounts((s) => s.load);
@@ -64,6 +67,10 @@ export default function Dashboard(): JSX.Element | null {
     const loadSavings = useSavings((s) => s.load);
     const [searchParams, setSearchParams] = useSearchParams();
     useRememberSearch("/dashboard", searchParams);
+
+    useEffect(() => {
+        void loadNotifications();
+    }, [loadNotifications]);
 
     useEffect(() => {
         void loadAccounts();
@@ -155,6 +162,16 @@ export default function Dashboard(): JSX.Element | null {
                             <p className="text-sm text-slate-600">
                                 Modo local — solo en este dispositivo
                             </p>
+                        )}
+                        {notices > 0 && (
+                            <Link
+                                to="/avisos"
+                                className="block text-sm font-medium text-amber-700 underline-offset-2 hover:underline"
+                            >
+                                {notices === 1
+                                    ? "1 aviso de tus conexiones"
+                                    : `${String(notices)} avisos de tus conexiones`}
+                            </Link>
                         )}
                     </div>
                     <nav className="flex flex-wrap gap-1">

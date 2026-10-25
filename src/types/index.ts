@@ -33,6 +33,9 @@ export type ConnectionStatus = "NONE" | "PENDING" | "ACCEPTED" | "REJECTED";
 
 export type DebtPermission = "NONE" | "MANUAL_REVIEW" | "AUTOMATIC";
 
+/** What happened on the other side of a connection (RF12b, decision 113). */
+export type NotificationKind = "CONNECTION_ACCEPTED" | "CONNECTION_REJECTED" | "CONNECTION_BROKEN";
+
 /** RECEIVABLE = owed to the user, PAYABLE = owed by the user. */
 export type DebtDirection = "RECEIVABLE" | "PAYABLE";
 
@@ -404,9 +407,11 @@ export interface ScheduledOccurrence extends Entity {
 
 /**
  * RF8. A person of the user's circle. `name` is the user's own name for them
- * and is always there; `linkedUserId` ties them to an account of the App, and
- * stays null until connections arrive with RF12, as do `status` and
- * `debtPermission`, which start at `NONE`.
+ * and is always there; `linkedUserId` ties them to an account of the App once
+ * that account accepted an invitation (RF12b). `linkedUserId` and `status`
+ * are the server's to say (decision 111): a device writes them as they came
+ * down, and the cloud keeps its own whatever is uploaded. `debtPermission` is
+ * what the user lets that person do to them, and is the user's.
  *
  * The owner is `userId`, as in every other entity, rather than MODEL.md's
  * original `ownerId` (decision 45).
@@ -417,6 +422,19 @@ export interface Contact extends Entity {
     name: string;
     status: ConnectionStatus;
     debtPermission: DebtPermission;
+}
+
+/**
+ * RF12b. Something that happened on the other side of a connection, written by
+ * the server and pulled like any row (decision 113). `name` is what the user
+ * calls the other person, kept for when that person is purged. Reading it
+ * tombstones it, which reaches every device.
+ */
+export interface Notification extends Entity {
+    userId: string;
+    kind: NotificationKind;
+    contactId: string | null;
+    name: string;
 }
 
 /**

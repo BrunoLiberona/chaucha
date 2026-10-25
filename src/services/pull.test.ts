@@ -5,7 +5,7 @@ import { db } from "../lib/db";
 import { requireSupabase } from "../lib/supabase";
 import { fakeCloud, type CloudTables } from "../test/cloud";
 import { createAccount, updateAccount, type AccountInput } from "../repositories/accounts";
-import { createContact } from "../repositories/contacts";
+import { createContact, updateContact } from "../repositories/contacts";
 import { createDebt } from "../repositories/debts";
 import { ensureDefaultTypes, listTypes } from "../repositories/transactionTypes";
 import {
@@ -181,6 +181,50 @@ describe("pullChanges", () => {
         expect(await db.discarded.toArray()).toMatchObject([
             { table: "accounts", rowId: account.id, reason: "replaced", row: account },
         ]);
+    });
+
+    describe("connections", () => {
+        it("takes the link the server wrote even when a newer local edit of the person stays", async () => {
+            // Who a person is linked to is the server's (decision 111): the
+            // cloud keeps its link whatever goes up, so this device must too.
+            const contact = await createContact(user.id, { name: "Pauly" });
+            const renamed = await updateContact(contact.id, { name: "Paulina" });
+            inCloud(
+                "contacts",
+                { ...contact, linkedUserId: "user-pauly", status: "ACCEPTED" },
+                "2026-10-14T10:00:00.000000+00:00",
+            );
+
+            const result = await pullChanges();
+
+            expect(await db.contacts.get(contact.id)).toEqual({
+                ...renamed,
+                linkedUserId: "user-pauly",
+                status: "ACCEPTED",
+            });
+            expect(await db.outbox.get(`contacts:${contact.id}`)).toBeDefined();
+            expect(result.discarded).toEqual([]);
+        });
+
+        it("takes a link written without moving the person's stamp", async () => {
+            // Linking does not change `updatedAt`, so it never beats an edit.
+            const contact = await createContact(user.id, { name: "Pauly" });
+            await db.outbox.clear();
+            inCloud(
+                "contacts",
+                { ...contact, linkedUserId: "user-pauly", status: "ACCEPTED" },
+                "2026-10-14T10:00:00.000000+00:00",
+            );
+
+            const result = await pullChanges();
+
+            expect(result.applied).toBe(1);
+            expect(await db.contacts.get(contact.id)).toMatchObject({
+                linkedUserId: "user-pauly",
+                status: "ACCEPTED",
+            });
+            expect(await db.outbox.count()).toBe(0);
+        });
     });
 
     describe("statements", () => {

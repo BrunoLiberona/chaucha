@@ -210,6 +210,24 @@ describe("the circle", () => {
         expect(actions.purge).toHaveBeenCalledWith("carla");
     });
 
+    it("warns that purging a linked person breaks the connection and tells them", async () => {
+        const events = userEvent.setup();
+        useContacts.setState({
+            contacts: [
+                aContact("carla", "Carla", {
+                    deletedAt: "2026-10-01T12:00:00.000Z",
+                    linkedUserId: "user-carla",
+                    status: "ACCEPTED",
+                }),
+            ],
+        });
+        renderAt("/personas");
+
+        await events.click(screen.getByRole("button", { name: "Purgar" }));
+
+        expect(await screen.findByText(/Se rompe la conexión con su cuenta/)).toBeInTheDocument();
+    });
+
     it("restores a deleted person", async () => {
         const events = userEvent.setup();
         renderAt("/personas");
@@ -344,5 +362,89 @@ describe("a person", () => {
         renderAt("/personas/carla");
 
         expect(screen.getByText(/no existe o fue eliminada/)).toBeInTheDocument();
+    });
+});
+
+describe("a person's account in the App", () => {
+    beforeEach(() => {
+        useSession.setState({ user: { ...user, uid: "auth-uid", email: "bruno@correo.com" } });
+    });
+
+    it("asks for an account of one's own before connecting", () => {
+        useSession.setState({ user });
+        renderAt("/personas/ana");
+
+        expect(screen.getByText(/necesitas una cuenta tuya/)).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Invitar a la App" })).not.toBeInTheDocument();
+    });
+
+    it("invites with what the person may do and shows the link to send", async () => {
+        const events = userEvent.setup();
+        const invite = vi.fn().mockResolvedValue("http://localhost/conectar#abc");
+        useContacts.setState({ invite });
+        renderAt("/personas/ana");
+
+        await events.selectOptions(
+            screen.getByLabelText(/Lo que puede hacerte/),
+            "Sus deudas te llegan y cuentan sin revisarlas",
+        );
+        await events.click(screen.getByRole("button", { name: "Invitar a la App" }));
+
+        expect(invite).toHaveBeenCalledWith("ana", "AUTOMATIC");
+        expect(screen.getByText("http://localhost/conectar#abc")).toBeInTheDocument();
+    });
+
+    it("says why the invitation could not be made", async () => {
+        const events = userEvent.setup();
+        useContacts.setState({
+            invite: vi.fn().mockRejectedValue(new Error("No se pudo conectar con la nube.")),
+        });
+        renderAt("/personas/ana");
+
+        await events.click(screen.getByRole("button", { name: "Invitar a la App" }));
+
+        expect(screen.getByRole("alert")).toHaveTextContent("No se pudo conectar con la nube.");
+    });
+
+    it("offers to cancel an invitation still waiting for an answer", async () => {
+        const events = userEvent.setup();
+        const cancelInvite = vi.fn().mockResolvedValue(undefined);
+        useContacts.setState({
+            contacts: [aContact("ana", "Ana", { status: "PENDING" })],
+            cancelInvite,
+        });
+        renderAt("/personas/ana");
+
+        expect(screen.getByText(/esperando que la acepte/)).toBeInTheDocument();
+        await events.click(screen.getByRole("button", { name: "Cancelar invitación" }));
+
+        expect(cancelInvite).toHaveBeenCalledWith("ana");
+    });
+
+    it("changes what a linked person may do, and unlinks them after a word on their debts", async () => {
+        const events = userEvent.setup();
+        const setPermission = vi.fn().mockResolvedValue(undefined);
+        const unlink = vi.fn().mockResolvedValue(undefined);
+        useContacts.setState({
+            contacts: [
+                aContact("ana", "Ana", {
+                    status: "ACCEPTED",
+                    linkedUserId: "user-ana",
+                    debtPermission: "AUTOMATIC",
+                }),
+            ],
+            setPermission,
+            unlink,
+        });
+        renderAt("/personas/ana");
+
+        expect(screen.getByLabelText(/Lo que puede hacerte/)).toHaveValue("AUTOMATIC");
+        await events.selectOptions(screen.getByLabelText(/Lo que puede hacerte/), "NONE");
+        expect(setPermission).toHaveBeenCalledWith("ana", "NONE");
+
+        await events.click(screen.getByRole("button", { name: "Desvincular" }));
+        expect(screen.getByText(/Las deudas que ya tienen se quedan/)).toBeInTheDocument();
+        await events.click(screen.getByRole("button", { name: "Desvincular" }));
+        expect(unlink).toHaveBeenCalledWith("ana");
     });
 });

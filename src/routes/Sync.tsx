@@ -86,6 +86,8 @@ export default function Sync(): JSX.Element | null {
                 return `El ítem ${name} de una transacción`;
             case "debts":
                 return `La deuda ${name}`;
+            case "notifications":
+                return `Un aviso sobre «${String(row.name)}»`;
         }
     }
 

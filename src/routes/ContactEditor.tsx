@@ -1,9 +1,9 @@
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Alert, Button, Card, Field, Input } from "../components/form";
+import { Alert, Button, Card, Field, Input, Select } from "../components/form";
 import { dayToText } from "../lib/dates";
-import { DEBT_DIRECTION_LABELS, remaining } from "../lib/debts";
+import { DEBT_DIRECTION_LABELS, DEBT_PERMISSION_LABELS, remaining } from "../lib/debts";
 import { formatMoney } from "../lib/money";
 import { projectedShares } from "../lib/recurrence";
 import { BACK } from "../lib/scroll";
@@ -11,12 +11,13 @@ import { useContacts } from "../stores/contacts";
 import { useDebts } from "../stores/debts";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
-import type { Contact, Debt } from "../types";
+import { isLocalOnly, type Contact, type Debt, type DebtPermission } from "../types";
 
 /**
- * RF8: one person of the circle (`/personas/:id`). Their name, the debts with
- * them still open (RF9), what the recurrences shared with them will owe them
- * occurrence by occurrence (RF7), and deleting them.
+ * RF8: one person of the circle (`/personas/:id`). Their name, their
+ * connection to an account of the App (RF12b), the debts with them still
+ * open (RF9), what the recurrences shared with them will owe them occurrence
+ * by occurrence (RF7), and deleting them.
  */
 export default function ContactEditor(): JSX.Element | null {
     const { id } = useParams();
@@ -82,6 +83,12 @@ export default function ContactEditor(): JSX.Element | null {
                     <>
                         {/* Keyed so that moving between people starts a fresh form. */}
                         <RenameContact key={contact.id} contact={contact} />
+
+                        <ContactConnection
+                            key={`${contact.id}-connection`}
+                            contact={contact}
+                            localOnly={isLocalOnly(user)}
+                        />
 
                         <ContactDebts
                             contact={contact}
@@ -215,7 +222,196 @@ function ContactDebts({
 }
 
 /**
- * The person's name, which is the only thing about them until RF12.
+ * The person's connection to an account of the App (RF8, RF12b): inviting
+ * them with a one-time link (decision 110), the invitation waiting for an
+ * answer, what they may do to the user once linked, and unlinking them. All of
+ * it needs the cloud; the link comes back down with the next pull.
+ */
+function ContactConnection({
+    contact,
+    localOnly,
+}: {
+    contact: Contact;
+    localOnly: boolean;
+}): JSX.Element {
+    const setPermission = useContacts((s) => s.setPermission);
+    const invite = useContacts((s) => s.invite);
+    const cancelInvite = useContacts((s) => s.cancelInvite);
+    const unlink = useContacts((s) => s.unlink);
+    const [permission, setChosen] = useState<DebtPermission>(
+        contact.status === "ACCEPTED" ? contact.debtPermission : "MANUAL_REVIEW",
+    );
+    const [link, setLink] = useState<string | null>(null);
+    const [copied, setCopied] = useState(false);
+    const [confirming, setConfirming] = useState(false);
+    const [busy, setBusy] = useState(false);
+    const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(
+        null,
+    );
+
+    /**
+     * Runs a step against the cloud, saying why it failed.
+     */
+    async function run(step: () => Promise<void>): Promise<void> {
+        setBusy(true);
+        setMessage(null);
+        try {
+            await step();
+        } catch (error) {
+            setMessage({
+                tone: "error",
+                text: error instanceof Error ? error.message : "No se pudo completar",
+            });
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    if (localOnly) {
+        return (
+            <Card title="Cuenta en la App">
+                <p className="text-sm text-slate-600">
+                    Para conectarte con su cuenta de la App necesitas una cuenta tuya.{" "}
+                    <Link to="/ajustes" className="font-medium underline underline-offset-2">
+                        Crearla en Ajustes
+                    </Link>
+                </p>
+            </Card>
+        );
+    }
+
+    return (
+        <Card title="Cuenta en la App">
+            <div className="space-y-3">
+                <p className="text-sm text-slate-700">
+                    {
+                        {
+                            ACCEPTED:
+                                "Conectada con su cuenta de la App: las deudas que tengan se comparten.",
+                            PENDING: "Invitación enviada: esperando que la acepte.",
+                            REJECTED: "Rechazó la invitación.",
+                            NONE: "Si usa la App, invítala para compartir sus deudas. El enlace funciona una vez y vence en 7 días.",
+                        }[contact.status]
+                    }
+                </p>
+
+                <Field label="Lo que puede hacerte" hint="Cuando te adjudique una deuda">
+                    <Select
+                        value={permission}
+                        onChange={(event) => {
+                            const chosen = event.target.value as DebtPermission;
+                            setChosen(chosen);
+                            if (contact.status === "ACCEPTED") {
+                                void run(async () => {
+                                    await setPermission(contact.id, chosen);
+                                    setMessage({ tone: "success", text: "Guardado" });
+                                });
+                            }
+                        }}
+                    >
+                        {(Object.keys(DEBT_PERMISSION_LABELS) as DebtPermission[]).map((option) => (
+                            <option key={option} value={option}>
+                                {DEBT_PERMISSION_LABELS[option]}
+                            </option>
+                        ))}
+                    </Select>
+                </Field>
+
+                {link && (
+                    <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+                        <p className="text-slate-700">Mándale este enlace:</p>
+                        <p className="font-mono text-xs break-all text-slate-900">{link}</p>
+                        <Button
+                            variant="secondary"
+                            onClick={() =>
+                                void navigator.clipboard.writeText(link).then(() => {
+                                    setCopied(true);
+                                })
+                            }
+                        >
+                            {copied ? "Copiado" : "Copiar enlace"}
+                        </Button>
+                    </div>
+                )}
+
+                {message && <Alert tone={message.tone}>{message.text}</Alert>}
+
+                {contact.status === "ACCEPTED" && confirming && (
+                    <div className="space-y-2 text-sm text-slate-700">
+                        <p>
+                            ¿Desvincular a <strong>{contact.name}</strong>? Dejan de estar
+                            conectados y se le avisa. Las deudas que ya tienen se quedan, cada uno
+                            con la suya.
+                        </p>
+                        <div className="flex gap-2">
+                            <Button
+                                disabled={busy}
+                                onClick={() =>
+                                    void run(async () => {
+                                        await unlink(contact.id);
+                                        setConfirming(false);
+                                    })
+                                }
+                            >
+                                Desvincular
+                            </Button>
+                            <Button
+                                variant="secondary"
+                                onClick={() => {
+                                    setConfirming(false);
+                                }}
+                            >
+                                Cancelar
+                            </Button>
+                        </div>
+                    </div>
+                )}
+                {contact.status === "ACCEPTED" && !confirming && (
+                    <Button
+                        variant="secondary"
+                        onClick={() => {
+                            setConfirming(true);
+                        }}
+                    >
+                        Desvincular
+                    </Button>
+                )}
+                {contact.status !== "ACCEPTED" && (
+                    <div className="flex flex-wrap gap-2">
+                        <Button
+                            disabled={busy}
+                            onClick={() =>
+                                void run(async () => {
+                                    setLink(await invite(contact.id, permission));
+                                    setCopied(false);
+                                })
+                            }
+                        >
+                            {contact.status === "NONE" ? "Invitar a la App" : "Generar otro enlace"}
+                        </Button>
+                        {contact.status === "PENDING" && (
+                            <Button
+                                variant="secondary"
+                                disabled={busy}
+                                onClick={() =>
+                                    void run(async () => {
+                                        await cancelInvite(contact.id);
+                                        setLink(null);
+                                    })
+                                }
+                            >
+                                Cancelar invitación
+                            </Button>
+                        )}
+                    </div>
+                )}
+            </div>
+        </Card>
+    );
+}
+
+/**
+ * The person's name.
  */
 function RenameContact({ contact }: { contact: Contact }): JSX.Element {
     const update = useContacts((s) => s.update);

@@ -7,6 +7,7 @@ import {
     listContacts,
     purgeContact,
     restoreContact,
+    setDebtPermission,
     updateContact,
 } from "./contacts";
 import { createAccount } from "./accounts";
@@ -161,5 +162,34 @@ describe("purging a person", () => {
 
         await expect(purgeContact(ana.id)).rejects.toThrow("ya eliminada");
         expect(await db.contacts.get(ana.id)).toBeDefined();
+    });
+});
+
+describe("setDebtPermission", () => {
+    it("records what the person may do to the user, to upload with the person", async () => {
+        // Set before inviting or accepting (RF8): the cloud reads it from the
+        // person, so it has to be a write of its own that syncs.
+        const ana = await createContact(user.id, { name: "Ana" });
+        await db.outbox.clear();
+        freezeClock("2026-10-11T15:00:00.000Z");
+
+        const updated = await setDebtPermission(ana.id, "MANUAL_REVIEW");
+
+        expect(updated).toEqual({
+            ...ana,
+            debtPermission: "MANUAL_REVIEW",
+            updatedAt: "2026-10-11T15:00:00.000Z",
+        });
+        expect(await db.contacts.get(ana.id)).toEqual(updated);
+        expect(await db.outbox.get(`contacts:${ana.id}`)).toBeDefined();
+    });
+
+    it("writes nothing when the permission does not change", async () => {
+        // A new stamp would beat a rename made meanwhile on another device.
+        const ana = await createContact(user.id, { name: "Ana" });
+        await db.outbox.clear();
+
+        expect(await setDebtPermission(ana.id, "NONE")).toEqual(ana);
+        expect(await db.outbox.count()).toBe(0);
     });
 });
