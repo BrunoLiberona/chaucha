@@ -1,10 +1,11 @@
 import { create } from "zustand";
 import * as repository from "../repositories/debts";
 import type { DebtInput } from "../repositories/debts";
+import { listPaymentNotices, recordPaymentNotice } from "../repositories/paymentNotices";
 import { createTransaction } from "../repositories/transactions";
 import type { TransactionInput, TransactionWithItems } from "../repositories/transactions";
 import { shareDebt } from "../services/connections";
-import type { Debt } from "../types";
+import type { Debt, DebtPaymentNotice } from "../types";
 import { useSession } from "./session";
 
 /**
@@ -21,6 +22,8 @@ interface DebtsState {
     userId: string | null;
     /** Deleted ones included, since payments still point to them; screens filter on `deletedAt`. */
     debts: Debt[];
+    /** What the other side of a shared debt paid, removed notices included. */
+    notices: DebtPaymentNotice[];
 
     load: () => Promise<void>;
     create: (input: DebtInput) => Promise<Debt>;
@@ -34,6 +37,8 @@ interface DebtsState {
     setType: (id: string, typeId: string) => Promise<void>;
     /** Shares a debt from before its person was linked; the mirror comes with the next pull. */
     share: (id: string) => Promise<void>;
+    /** Records a payment the other side registered in one of the user's accounts. */
+    recordNotice: (id: string, accountId: string) => Promise<void>;
     pay: (id: string, input: TransactionInput) => Promise<TransactionWithItems>;
 }
 
@@ -52,13 +57,19 @@ export const useDebts = create<DebtsState>((set, get) => {
      * the status, and an inverse debt adds a row.
      */
     async function refresh(): Promise<void> {
-        set({ debts: await repository.listDebts(currentUserId()), status: "ready" });
+        const userId = currentUserId();
+        set({
+            debts: await repository.listDebts(userId),
+            notices: await listPaymentNotices(userId),
+            status: "ready",
+        });
     }
 
     return {
         status: "idle",
         userId: null,
         debts: [],
+        notices: [],
 
         async load() {
             // Emptied only for another user: after signing out and in, the
@@ -67,7 +78,7 @@ export const useDebts = create<DebtsState>((set, get) => {
             // form being typed into.
             const userId = currentUserId();
             if (get().userId !== userId) {
-                set({ status: "loading", userId, debts: [] });
+                set({ status: "loading", userId, debts: [], notices: [] });
             }
             await refresh();
         },
@@ -111,6 +122,11 @@ export const useDebts = create<DebtsState>((set, get) => {
 
         async share(id) {
             await shareDebt(id);
+        },
+
+        async recordNotice(id, accountId) {
+            await recordPaymentNotice(id, accountId);
+            await refresh();
         },
 
         async pay(id, input) {

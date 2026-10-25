@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
-import { aUser, connect, eventually } from "./people";
+import { addAccount, aUser, connect, eventually } from "./people";
 
 /**
  * RF8, RF9 and RF12b in real browsers against the local stack: a debt Ana
  * registers with Beto, connected and reviewing what she adjudicates him,
  * reaches him to answer; raising it asks him again; and deleting it removes
- * it for both, telling him.
+ * it for both, telling him. A payment Beto registers counts on Ana's side
+ * too, and she records it in her account without counting it twice.
  */
 
 test("a shared debt reaches the other side, waits for an answer, and goes for both", async ({
@@ -78,6 +79,84 @@ test("a shared debt reaches the other side, waits for an answer, and goes for bo
     });
     await beto.page.goto(betoSide);
     await expect(beto.page.getByText(/no existe o fue eliminada/)).toBeVisible();
+
+    await ana.context.close();
+    await beto.context.close();
+});
+
+test("a payment one side registers counts on both, and the other records it once", async ({
+    browser,
+}) => {
+    const ana = await aUser(browser, "http://localhost:5176", "Ana");
+    const beto = await aUser(browser, "http://127.0.0.1:5176", "Beto");
+    await addAccount(ana.page, "Cuenta RUT");
+    await addAccount(beto.page, "Cuenta de Beto");
+    await connect(ana, beto, { inviter: "Ana", invited: "Beto" }, /sin revisarlas/);
+
+    // Ana registers what Beto owes her, which counts for him right away.
+    await ana.page.goto("/deudas/nueva");
+    await ana.page.getByText("Me deben").click();
+    await ana.page.getByLabel("Nombre").fill("Asado");
+    await ana.page.getByLabel("Persona").selectOption({ label: "Beto" });
+    await ana.page.getByLabel("Categoría").selectOption({ index: 1 });
+    await ana.page.getByLabel(/^Monto/).fill("30.000");
+    await ana.page.getByRole("button", { name: "Registrar deuda" }).click();
+    await expect(ana.page).toHaveURL(/\/deudas$/);
+    await ana.page.getByRole("link", { name: /Asado/ }).click();
+    const anaSide = ana.page.url();
+
+    // Beto pays 10.000 of it.
+    await beto.page.goto("/deudas");
+    await eventually(beto.page, async () => {
+        await expect(beto.page.getByRole("link", { name: /Asado/ })).toBeVisible({
+            timeout: 1500,
+        });
+    });
+    await beto.page.getByRole("link", { name: /Asado/ }).click();
+    await expect(beto.page.getByText(/La aceptaste|Cuenta en tu presupuesto/)).toBeVisible();
+    await beto.page.getByRole("link", { name: "Registrar pago" }).click();
+    await expect(beto.page.getByRole("heading", { name: /^Pagar deuda$/ })).toBeVisible();
+    await beto.page.getByLabel("Monto (CLP)").fill("10000");
+    await beto.page.getByRole("button", { name: "Registrar pago" }).click();
+    await expect(beto.page.getByText("Queda", { exact: true }).locator("xpath=..")).toContainText(
+        "$20.000",
+    );
+
+    // It counts on Ana's side, and she records it in her account once.
+    await ana.page.goto(anaSide);
+    await eventually(ana.page, async () => {
+        await expect(
+            ana.page.getByRole("list", { name: "Pagos registrados por la otra persona" }),
+        ).toContainText("Beto pagó", { timeout: 1500 });
+    });
+    await expect(ana.page.getByText("Queda", { exact: true }).locator("xpath=..")).toContainText(
+        "$20.000",
+    );
+    await ana.page.getByRole("button", { name: "Anotar en Cuenta RUT" }).click();
+    await expect(ana.page.getByRole("link", { name: "Anotado en tu cuenta" })).toBeVisible();
+    await expect(ana.page.getByText("Queda", { exact: true }).locator("xpath=..")).toContainText(
+        "$20.000",
+    );
+
+    // Recording it is not told back to Beto as another payment.
+    await ana.page.goto("/dashboard");
+    await eventually(ana.page, async () => {
+        await expect(ana.page.getByRole("link", { name: "Al día" })).toBeVisible({ timeout: 1500 });
+    });
+    const betoSide = beto.page.url();
+    await beto.page.goto("/dashboard");
+    await eventually(beto.page, async () => {
+        await expect(beto.page.getByRole("link", { name: "Al día" })).toBeVisible({
+            timeout: 1500,
+        });
+    });
+    await beto.page.goto(betoSide);
+    await expect(beto.page.getByText("Queda", { exact: true }).locator("xpath=..")).toContainText(
+        "$20.000",
+    );
+    await expect(
+        beto.page.getByRole("list", { name: "Pagos registrados por la otra persona" }),
+    ).toHaveCount(0);
 
     await ana.context.close();
     await beto.context.close();

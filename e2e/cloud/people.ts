@@ -52,6 +52,17 @@ export async function eventually(page: Page, check: () => Promise<void>): Promis
 }
 
 /**
+ * Adds a sight account in pesos.
+ */
+export async function addAccount(page: Page, name: string): Promise<void> {
+    await page.goto("/cuentas/nueva");
+    await page.getByLabel("Nombre").fill(name);
+    await page.getByLabel("Banco o institución").fill("BancoEstado");
+    await page.getByRole("button", { name: "Agregar cuenta" }).click();
+    await expect(page).toHaveURL(/\/cuentas$/);
+}
+
+/**
  * Adds a person to the user's circle and opens them.
  */
 export async function addPerson(page: Page, name: string): Promise<void> {

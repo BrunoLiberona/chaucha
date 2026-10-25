@@ -494,6 +494,7 @@ async function touchedDebts(pulled: Pulled[]): Promise<Set<string>> {
     const transactionIds = new Set<string>();
     for (const { table, row } of pulled) {
         if (table === "debts") debts.add(row.id);
+        if (table === "debtPaymentNotices") debts.add(row.debtId as string);
         if (table === "transactions") transactionIds.add(row.id);
         if (table === "transactionItems") transactionIds.add(row.transactionId as string);
     }

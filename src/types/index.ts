@@ -504,6 +504,22 @@ export interface Debt extends Entity {
     decisionAt?: string | null;
 }
 
+/**
+ * RF12b. A payment the other side of a shared debt registered, written by the
+ * server on the user's own row of that debt (decision 118). It counts in what
+ * was paid, and `transactionId` is the user's own transaction that records
+ * it in an account, if any, which never counts by itself. `sourceId` is the
+ * other side's payment, an id only; `deletedAt`, that they deleted it.
+ */
+export interface DebtPaymentNotice extends Entity {
+    userId: string;
+    debtId: string;
+    sourceId: string;
+    amount: number;
+    paidAt: string;
+    transactionId: string | null;
+}
+
 /** Where a transaction came from (RF4); derived from its references, never stored. */
 export type TransactionOrigin = "MANUAL" | "DEBT_PAYMENT" | "SCHEDULED" | "TRANSFER";
 

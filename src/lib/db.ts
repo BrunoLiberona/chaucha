@@ -12,6 +12,7 @@ import type {
     Contact,
     CreditStatement,
     Debt,
+    DebtPaymentNotice,
     InstallmentPurchase,
     Notification,
     RecurringSplit,
@@ -51,6 +52,7 @@ class AppDatabase extends Dexie {
     creditStatements!: EntityTable<CreditStatement, "id">;
     installmentPurchases!: EntityTable<InstallmentPurchase, "id">;
     notifications!: EntityTable<Notification, "id">;
+    debtPaymentNotices!: EntityTable<DebtPaymentNotice, "id">;
     outbox!: EntityTable<OutboxEntry, "key">;
     syncState!: EntityTable<SyncStateEntry, "key">;
     discarded!: EntityTable<DiscardedEdit, "id">;
@@ -265,6 +267,13 @@ class AppDatabase extends Dexie {
         // server writes and the pull brings (decision 113).
         this.version(17).stores({
             notifications: "id, userId, updatedAt",
+        });
+
+        // RF12b. The payments the other side of a shared debt registered, by
+        // debt, to derive what was paid, and by the transaction that records
+        // one, which never counts by itself (decision 118).
+        this.version(18).stores({
+            debtPaymentNotices: "id, userId, debtId, transactionId, updatedAt",
         });
 
         this.use(

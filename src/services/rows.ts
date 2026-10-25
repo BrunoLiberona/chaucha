@@ -21,6 +21,7 @@ export const REMOTE_TABLES: Record<SyncedTable, string> = {
     transactionItems: "transaction_items",
     debts: "debts",
     notifications: "notifications",
+    debtPaymentNotices: "debt_payment_notices",
 };
 
 /**
@@ -40,10 +41,18 @@ export const OWNED_COLUMNS: Partial<
     debts: [
         { columns: ["createdByUserId", "sharedId"], stamp: null },
         {
-            columns: ["name", "amount", "currency", "dueDate", "direction", "deletedAt"],
+            columns: ["name", "amount", "currency", "dueDate", "direction", "deletedAt", "status"],
             stamp: "termsAt",
         },
         { columns: ["approvalStatus"], stamp: "decisionAt" },
+    ],
+    // A notice is the server's but for the transaction that records it
+    // (decision 118).
+    debtPaymentNotices: [
+        {
+            columns: ["debtId", "sourceId", "amount", "paidAt", "deletedAt", "createdAt"],
+            stamp: null,
+        },
     ],
 };
 

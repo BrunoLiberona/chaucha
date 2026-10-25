@@ -8,6 +8,7 @@ import type {
     Contact,
     CreditStatement,
     Debt,
+    DebtPaymentNotice,
     InstallmentPurchase,
     Notification,
     RecurringSplit,
@@ -48,6 +49,7 @@ interface Rows {
     transactionItems: TransactionItem;
     debts: Debt;
     notifications: Notification;
+    debtPaymentNotices: DebtPaymentNotice;
 }
 
 const stamps = {
@@ -246,6 +248,15 @@ const rows: { [T in SyncedTable]: Required<Rows[T]> } = {
         contactId: "contact-1",
         name: "Pauly",
     },
+    debtPaymentNotices: {
+        ...stamps,
+        userId: "user-1",
+        debtId: "debt-1",
+        sourceId: "payment-of-pauly",
+        amount: 3000,
+        paidAt: "2026-10-14T12:00:00.000Z",
+        transactionId: null,
+    },
 };
 
 const stampColumns = ["created_at", "deleted_at", "id", "updated_at"];
@@ -388,6 +399,14 @@ const columns: Record<string, string[]> = {
         "user_id",
     ],
     notifications: ["contact_id", "kind", "name", "user_id"],
+    debt_payment_notices: [
+        "amount",
+        "debt_id",
+        "paid_at",
+        "source_id",
+        "transaction_id",
+        "user_id",
+    ],
 };
 
 describe("toRemoteRow", () => {

@@ -29,7 +29,7 @@ import { useDebts } from "../stores/debts";
 import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
-import type { Account, Contact, Debt, TransactionType, User } from "../types";
+import type { Account, Contact, Debt, DebtPaymentNotice, TransactionType, User } from "../types";
 
 /**
  * RF9: registering a debt (`/deudas/nueva`), or seeing, editing, paying,
@@ -44,6 +44,7 @@ export default function DebtEditor(): JSX.Element | null {
     const user = useSession((s) => s.user);
     const status = useDebts((s) => s.status);
     const debts = useDebts((s) => s.debts);
+    const allNotices = useDebts((s) => s.notices);
     const load = useDebts((s) => s.load);
     const contactsStatus = useContacts((s) => s.status);
     const contacts = useContacts((s) => s.contacts);
@@ -74,7 +75,12 @@ export default function DebtEditor(): JSX.Element | null {
         (s) => s === "ready",
     );
     const debt = debts.find((candidate) => candidate.id === id && !candidate.deletedAt);
-    const payments = transactions.filter((transaction) => transaction.paidDebtId === debt?.id);
+    const notices = allNotices.filter((notice) => notice.debtId === debt?.id);
+    // A transaction that records a notice shows with it, not as a payment.
+    const recorded = new Set(notices.map((notice) => notice.transactionId));
+    const payments = transactions.filter(
+        (transaction) => transaction.paidDebtId === debt?.id && !recorded.has(transaction.id),
+    );
     const origin = transactions.find((transaction) =>
         transaction.items.some((item) => item.id === debt?.originId),
     );
@@ -128,6 +134,17 @@ export default function DebtEditor(): JSX.Element | null {
                         payments={payments}
                         origin={origin}
                         types={types}
+                        user={user}
+                    />
+                )}
+
+                {ready && debt && notices.length > 0 && (
+                    <PaymentNotices
+                        debt={debt}
+                        notices={notices}
+                        person={person}
+                        accounts={accounts}
+                        transactions={transactions}
                         user={user}
                     />
                 )}
@@ -348,6 +365,135 @@ function DebtStatus({
                         ))}
                     </ul>
                 )}
+            </div>
+        </Card>
+    );
+}
+
+/**
+ * What the other side of a shared debt paid or collected (decision 118).
+ * Each payment already counts in what was paid; recording it in an account
+ * of the user's moves that account's balance too, without counting it twice.
+ * One the other side deleted after it was recorded leaves the user's movement
+ * without a payment behind, which the user may delete.
+ */
+function PaymentNotices({
+    debt,
+    notices,
+    person,
+    accounts,
+    transactions,
+    user,
+}: {
+    debt: Debt;
+    notices: DebtPaymentNotice[];
+    person: Contact | undefined;
+    accounts: Account[];
+    transactions: TransactionWithItems[];
+    user: User;
+}): JSX.Element {
+    const recordNotice = useDebts((s) => s.recordNotice);
+    const loadTransactions = useTransactions((s) => s.load);
+    const usable = accounts.filter(
+        (account) => !account.deletedAt && account.currency === debt.currency,
+    );
+    const [accountId, setAccountId] = useState(usable[0]?.id ?? "");
+    const [failure, setFailure] = useState<string | null>(null);
+    const who = person?.name ?? "La otra persona";
+    const verb = debt.direction === "RECEIVABLE" ? "pagó" : "cobró";
+    const movement = (notice: DebtPaymentNotice): TransactionWithItems | undefined =>
+        transactions.find((transaction) => transaction.id === notice.transactionId);
+    const shown = notices.filter((notice) => !notice.deletedAt || movement(notice));
+
+    /**
+     * Records a notice in the account chosen.
+     */
+    async function record(notice: DebtPaymentNotice): Promise<void> {
+        setFailure(null);
+        try {
+            await recordNotice(notice.id, accountId);
+            await loadTransactions();
+        } catch (error) {
+            setFailure(error instanceof Error ? error.message : "No se pudo anotar");
+        }
+    }
+
+    return (
+        <Card
+            title={`Lo que registró ${who}`}
+            description={`Ya cuenta en lo ${debt.direction === "RECEIVABLE" ? "cobrado" : "pagado"}. Anótalo en una cuenta tuya para que también mueva su saldo.`}
+        >
+            <div className="space-y-3">
+                {usable.length > 1 && (
+                    <Field label="Cuenta donde anotarlo">
+                        <Select
+                            value={accountId}
+                            onChange={(event) => {
+                                setAccountId(event.target.value);
+                            }}
+                        >
+                            {usable.map((account) => (
+                                <option key={account.id} value={account.id}>
+                                    {account.name}
+                                </option>
+                            ))}
+                        </Select>
+                    </Field>
+                )}
+                <ul
+                    aria-label="Pagos registrados por la otra persona"
+                    className="divide-y divide-slate-100 text-sm"
+                >
+                    {shown.map((notice) => {
+                        const recordedIn = movement(notice);
+                        return (
+                            <li key={notice.id} className="space-y-1 py-2">
+                                <p className="flex justify-between gap-3 text-slate-700">
+                                    <span>
+                                        {dayToText(timestampToDay(notice.paidAt, user.timezone))} ·{" "}
+                                        {who} {verb}
+                                    </span>
+                                    <span className="shrink-0 tabular-nums">
+                                        {formatMoney(notice.amount, debt.currency)}
+                                    </span>
+                                </p>
+                                {notice.deletedAt && recordedIn && (
+                                    <p className="text-amber-700">
+                                        {who} lo eliminó: tu{" "}
+                                        <Link
+                                            to={`/movimientos/${recordedIn.id}`}
+                                            className="font-medium underline underline-offset-2"
+                                        >
+                                            movimiento
+                                        </Link>{" "}
+                                        quedó sin pago detrás.
+                                    </p>
+                                )}
+                                {!notice.deletedAt && recordedIn && (
+                                    <Link
+                                        to={`/movimientos/${recordedIn.id}`}
+                                        className="text-slate-600 underline underline-offset-2"
+                                    >
+                                        Anotado en tu cuenta
+                                    </Link>
+                                )}
+                                {!notice.deletedAt && !recordedIn && usable.length > 0 && (
+                                    <Button variant="secondary" onClick={() => void record(notice)}>
+                                        {usable.length === 1
+                                            ? `Anotar en ${usable[0].name}`
+                                            : "Anotar en la cuenta"}
+                                    </Button>
+                                )}
+                                {!notice.deletedAt && !recordedIn && usable.length === 0 && (
+                                    <p className="text-slate-500">
+                                        Para anotarlo necesitas una cuenta en {debt.currency}.
+                                    </p>
+                                )}
+                            </li>
+                        );
+                    })}
+                </ul>
+                {failure && <Alert>{failure}</Alert>}
             </div>
         </Card>
     );

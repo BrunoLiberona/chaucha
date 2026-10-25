@@ -306,6 +306,48 @@ describe("pullChanges", () => {
             expect((await db.debts.get(created.id))?.approvalStatus).toBe("ACCEPTED");
         });
 
+        it("counts what the other side paid as soon as its notice comes down", async () => {
+            // A payment counts on both sides of a shared debt (decision 118).
+            await ensureDefaultTypes(user.id);
+            const salud = (await listTypes(user.id)).find((t) => t.name === "Salud");
+            if (!salud) throw new Error("No default types");
+            const pauly = await createContact(user.id, { name: "Pauly" });
+            const debt = await createDebt(user.id, {
+                direction: "RECEIVABLE",
+                contactId: pauly.id,
+                typeId: salud.id,
+                name: "Asado",
+                currency: "CLP",
+                amount: 30000,
+                exchangeRate: 1,
+                dueDate: null,
+            });
+            await db.outbox.clear();
+            inCloud(
+                "debt_payment_notices",
+                {
+                    id: "notice-1",
+                    userId: user.id,
+                    debtId: debt.id,
+                    sourceId: "payment-of-pauly",
+                    amount: 10000,
+                    paidAt: "2026-10-12T15:00:00.000Z",
+                    transactionId: null,
+                    createdAt: "2026-10-12T15:00:01.000Z",
+                    updatedAt: "2026-10-12T15:00:01.000Z",
+                    deletedAt: null,
+                },
+                "2026-10-14T10:00:00.000000+00:00",
+            );
+
+            await pullChanges();
+
+            expect(await db.debts.get(debt.id)).toMatchObject({
+                paidAmount: 10000,
+                status: "PARTIALLY_PAID",
+            });
+        });
+
         it("takes a link written without moving the person's stamp", async () => {
             // Linking does not change `updatedAt`, so it never beats an edit.
             const contact = await createContact(user.id, { name: "Pauly" });

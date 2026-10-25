@@ -168,6 +168,7 @@ export async function updateDebt(id: string, input: DebtInput): Promise<Debt> {
         db.users,
         db.transactions,
         db.transactionItems,
+        db.debtPaymentNotices,
     ];
     return db.transaction("rw", tables, async () => {
         const current = await requireDebt(id);
@@ -336,6 +337,8 @@ async function paymentsOf(
  * status that follows (decision 17): the sum is recomputed, never added to,
  * so two payments made offline on two devices both count. A payment leaves
  * the account on a debt the user owes and enters it on one owed to them.
+ * On a shared debt, what the other side paid counts too, by its notices, and
+ * a transaction that records a notice does not count again (decision 118).
  * `paidAt` is the day of the last payment once the debt is covered. A
  * cancelled debt stays cancelled. Runs inside the caller's transaction.
  */
@@ -344,13 +347,20 @@ export async function refreshPaid(debtId: string, timestamp: string): Promise<De
     if (!debt) throw new Error(`No existe la deuda ${debtId}`);
 
     const sign = debt.direction === "PAYABLE" ? -1 : 1;
-    const payments = await paymentsOf(debtId);
+    const notices = await db.debtPaymentNotices.where("debtId").equals(debtId).toArray();
+    const recorded = new Set(notices.map((notice) => notice.transactionId));
+    const payments = (await paymentsOf(debtId)).filter(
+        ({ transaction }) => !recorded.has(transaction.id),
+    );
+    const told = notices.filter((notice) => !notice.deletedAt);
     const paidAmount = payments.reduce(
         (sum, { items }) => items.reduce((total, item) => total + sign * item.amount, sum),
-        0,
+        told.reduce((sum, notice) => sum + notice.amount, 0),
     );
-    const last = payments
-        .map(({ transaction }) => transaction.timestamp)
+    const last = [
+        ...payments.map(({ transaction }) => transaction.timestamp),
+        ...told.map((notice) => notice.paidAt),
+    ]
         .sort()
         .at(-1);
     const status = statusOf(debt.status, debt.amount, paidAmount);

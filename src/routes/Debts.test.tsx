@@ -623,6 +623,43 @@ describe("a shared debt", () => {
         expect(screen.getByText(/Ana la verá al sincronizar/)).toBeInTheDocument();
     });
 
+    it("shows what the other side paid, and records it in an account of the user's", async () => {
+        const events = userEvent.setup();
+        const recordNotice = vi.fn().mockResolvedValue(undefined);
+        useDebts.setState({
+            debts: [
+                aDebt("Asado", {
+                    direction: "RECEIVABLE",
+                    sharedId: "Asado",
+                    approvalStatus: "ACCEPTED",
+                    paidAmount: 10000,
+                    status: "PARTIALLY_PAID",
+                }),
+            ],
+            notices: [
+                {
+                    ...stamps,
+                    id: "notice-1",
+                    userId: "user-1",
+                    debtId: "Asado",
+                    sourceId: "payment-of-ana",
+                    amount: 10000,
+                    paidAt: "2026-10-12T15:00:00.000Z",
+                    transactionId: null,
+                },
+            ],
+            recordNotice,
+        });
+        renderAt("/deudas/Asado");
+
+        const list = screen.getByRole("list", { name: "Pagos registrados por la otra persona" });
+        expect(list).toHaveTextContent("12/10/2026 · Ana pagó");
+        expect(list).toHaveTextContent("$10.000");
+        await events.click(screen.getByRole("button", { name: "Anotar en Cuenta RUT" }));
+
+        expect(recordNotice).toHaveBeenCalledWith("notice-1", "rut");
+    });
+
     it("says in the list which debts wait for an answer", () => {
         useDebts.setState({
             debts: [
