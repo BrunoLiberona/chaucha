@@ -10,6 +10,8 @@ import { createAccountInCloud } from "./stack";
 export interface Device {
     context: BrowserContext;
     page: Page;
+    email: string;
+    password: string;
 }
 
 /**
@@ -37,7 +39,7 @@ export async function aUser(browser: Browser, origin: string, name: string): Pro
     await eventually(page, async () => {
         await expect(page.getByRole("link", { name: "Al día" })).toBeVisible({ timeout: 1500 });
     });
-    return { context, page };
+    return { context, page, email, password };
 }
 
 /**

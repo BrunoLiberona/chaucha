@@ -35,6 +35,7 @@ import type { YearMonth } from "../types";
  */
 export default function Dashboard(): JSX.Element | null {
     const user = useSession((s) => s.user);
+    const isSignedIn = useSession((s) => s.isSignedIn);
     const sync = useSync();
     const notices = useNotifications((s) => s.notifications.length);
     const loadNotifications = useNotifications((s) => s.load);
@@ -166,8 +167,17 @@ export default function Dashboard(): JSX.Element | null {
                     <div>
                         <h1 className="text-xl font-semibold text-slate-900">Hola, {user.name}</h1>
                         {/* An account backs the device even when it opened offline
-                            and could not confirm the session (decision 62). */}
-                        {user.uid ? (
+                            and could not confirm the session (decision 62). One
+                            whose session closed syncs nothing, and says so before
+                            anything else (decision 122). */}
+                        {user.uid && !isSignedIn ? (
+                            <p className="text-sm font-medium text-amber-700">
+                                Tu sesión se cerró: no se sincroniza.{" "}
+                                <Link to="/entrar" className="underline underline-offset-2">
+                                    Iniciar sesión
+                                </Link>
+                            </p>
+                        ) : user.uid ? (
                             <Link
                                 to="/sincronizacion"
                                 className={`text-sm underline-offset-2 hover:underline ${syncHeadline(sync).warning ? "font-medium text-amber-700" : "text-slate-600"}`}

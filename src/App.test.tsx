@@ -307,6 +307,73 @@ describe("with an account signed in", () => {
     });
 });
 
+describe("with an account whose session closed (decision 122)", () => {
+    beforeEach(() => {
+        useSession.setState({
+            status: "ready",
+            user: { ...user, uid: "auth-uid", email: "bruno@correo.com" },
+            isSignedIn: false,
+        });
+    });
+
+    it("says so on the dashboard instead of claiming to be up to date, and offers to sign in", () => {
+        renderAt("/dashboard");
+
+        expect(screen.getByText(/Tu sesión se cerró/)).toBeVisible();
+        expect(screen.getByRole("link", { name: "Iniciar sesión" })).toHaveAttribute(
+            "href",
+            "/entrar",
+        );
+        expect(screen.queryByRole("link", { name: "Al día" })).not.toBeInTheDocument();
+    });
+});
+
+describe("an invitation link (decision 121)", () => {
+    beforeEach(() => {
+        localStorage.clear();
+    });
+
+    it("opens with no user on the device, asking for an account", () => {
+        useSession.setState({ status: "ready" });
+        renderAt("/conectar#abc");
+
+        expect(screen.getByText("¿Ya tienes cuenta en la App?")).toBeVisible();
+    });
+
+    it("opens again once signed in, from where signing in lands", async () => {
+        localStorage.setItem(
+            "pending-invite",
+            JSON.stringify({ token: "abc", savedAt: new Date().toISOString() }),
+        );
+        useSession.setState({
+            status: "ready",
+            user: { ...user, uid: "auth-uid", email: "bruno@correo.com" },
+            isSignedIn: true,
+        });
+        renderAt("/dashboard");
+
+        await waitFor(() => {
+            expect(window.location.pathname + window.location.hash).toBe("/conectar#abc");
+        });
+        expect(screen.getByRole("heading", { name: "Invitación" })).toBeVisible();
+    });
+
+    it("does not pull the user back to it from any other screen", () => {
+        localStorage.setItem(
+            "pending-invite",
+            JSON.stringify({ token: "abc", savedAt: new Date().toISOString() }),
+        );
+        useSession.setState({
+            status: "ready",
+            user: { ...user, uid: "auth-uid", email: "bruno@correo.com" },
+            isSignedIn: true,
+        });
+        renderAt("/personas");
+
+        expect(window.location.pathname).toBe("/personas");
+    });
+});
+
 describe("other tabs", () => {
     it("starts over when another tab signed out and wiped the replica", async () => {
         // This tab would otherwise keep the user in memory, writing to a
