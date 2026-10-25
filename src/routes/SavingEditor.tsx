@@ -180,13 +180,13 @@ export default function SavingEditor(): JSX.Element | null {
 
                 {ready && !id && !hasAccounts && (
                     <Alert tone="info">
-                        Un ahorro mueve plata entre dos de tus cuentas, así que necesitas al menos
-                        dos.{" "}
+                        Un ahorro mueve plata entre dos de tus cuentas bancarias, así que necesitas
+                        al menos dos.{" "}
                         <Link
                             to="/cuentas/nueva"
                             className="font-medium underline underline-offset-2"
                         >
-                            Crear una cuenta
+                            Agregar una cuenta bancaria
                         </Link>
                     </Alert>
                 )}

@@ -272,7 +272,7 @@ describe("a new account", () => {
         await events.type(screen.getByLabelText("Día de facturación"), "20");
         await events.type(screen.getByLabelText("Día de pago"), "5");
         await events.selectOptions(screen.getByLabelText(/Cuenta de pago/), "rut");
-        await events.click(screen.getByRole("button", { name: "Crear cuenta" }));
+        await events.click(screen.getByRole("button", { name: "Agregar cuenta" }));
 
         expect(create).toHaveBeenCalledWith({
             name: "Visa Signature",
@@ -310,7 +310,7 @@ describe("a new account", () => {
         await events.type(screen.getByLabelText("Banco o institución"), "Santander");
         await events.selectOptions(screen.getByLabelText("Tipo"), "CREDIT_CARD");
         await events.type(screen.getByLabelText("Cupo"), "0");
-        await events.click(screen.getByRole("button", { name: "Crear cuenta" }));
+        await events.click(screen.getByRole("button", { name: "Agregar cuenta" }));
 
         expect(await screen.findByText("El cupo tiene que ser mayor que cero")).toBeInTheDocument();
         expect(create).not.toHaveBeenCalled();
@@ -391,7 +391,7 @@ describe("a new account", () => {
 
         await events.type(screen.getByLabelText("Nombre"), "Cuenta RUT");
         await events.type(screen.getByLabelText("Banco o institución"), "BancoEstado");
-        await events.click(screen.getByRole("button", { name: "Crear cuenta" }));
+        await events.click(screen.getByRole("button", { name: "Agregar cuenta" }));
 
         expect(await screen.findByRole("alert")).toHaveTextContent(
             "La cuenta de pago está eliminada",

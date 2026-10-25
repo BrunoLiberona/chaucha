@@ -162,7 +162,7 @@ export default function InstallmentEditor(): JSX.Element | null {
                             to="/cuentas/nueva"
                             className="font-medium underline underline-offset-2"
                         >
-                            Registrar una tarjeta
+                            Agregar una tarjeta de crédito
                         </Link>
                     </Alert>
                 )}
@@ -623,12 +623,10 @@ function InstallmentForm({
                         />
                         <span>
                             <span className="block text-sm font-medium text-slate-700">
-                                El disponible que registré de {card.name} ya la descontaba
+                                Ya estaba descontada del disponible que registraste de {card.name}
                             </span>
                             <span className="block text-xs text-slate-500">
-                                La compra es anterior al registro de la tarjeta. Márcalo solo si el
-                                disponible que escribiste entonces ya la descontaba: así no cambia.
-                                Si no, la compra lo toma como cualquier otra.
+                                Márcalo solo si la compra es anterior al registro de la tarjeta.
                             </span>
                         </span>
                     </label>

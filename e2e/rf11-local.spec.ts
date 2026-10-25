@@ -29,7 +29,7 @@ async function startWithAna(page: Page): Promise<void> {
     await page.goto("/cuentas/nueva");
     await page.getByLabel("Nombre").fill("Cuenta RUT");
     await page.getByLabel("Banco o institución").fill("BancoEstado");
-    await page.getByRole("button", { name: "Crear cuenta" }).click();
+    await page.getByRole("button", { name: "Agregar cuenta" }).click();
     await expect(page).toHaveURL(/\/cuentas$/);
 
     await page.goto("/personas");

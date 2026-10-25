@@ -266,7 +266,7 @@ function DeletedAccounts({ deleted }: { deleted: Account[] }): JSX.Element {
     return (
         <Card
             title="Eliminadas"
-            description="No aparecen en selectores ni totales, pero su nombre se sigue viendo en el historial."
+            description="No aparecen al elegir una cuenta ni en totales, pero su nombre se sigue viendo en el historial."
         >
             <ul className="space-y-3">
                 {deleted.map((account) => (

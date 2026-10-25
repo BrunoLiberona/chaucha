@@ -95,7 +95,7 @@ async function createRut(page: Page): Promise<void> {
     await page.getByLabel("Nombre").fill("Cuenta RUT");
     await page.getByLabel("Banco o institución").fill("BancoEstado");
     await page.getByLabel(/Saldo hoy/).fill("100000");
-    await page.getByRole("button", { name: "Crear cuenta" }).click();
+    await page.getByRole("button", { name: "Agregar cuenta" }).click();
     await expect(page).toHaveURL(/\/cuentas$/);
 }
 
@@ -263,7 +263,7 @@ test("a card statement edited and paid on one device reaches the other, with not
     await first.page.getByLabel("Día de facturación").fill("28");
     await first.page.getByLabel("Día de pago").fill("5");
     await first.page.getByLabel(/Cuenta de pago/).selectOption({ label: "Cuenta RUT" });
-    await first.page.getByRole("button", { name: "Crear cuenta" }).click();
+    await first.page.getByRole("button", { name: "Agregar cuenta" }).click();
     await expect(first.page).toHaveURL(/\/cuentas$/);
 
     // A purchase on the card today, in its open period.

@@ -269,12 +269,12 @@ export default function TransferEditor(): JSX.Element | null {
 
                 {ready && !id && !hasAccounts && (
                     <Alert tone="info">
-                        Para registrar un traspaso necesitas al menos dos cuentas.{" "}
+                        Para registrar un traspaso necesitas al menos dos cuentas bancarias.{" "}
                         <Link
                             to="/cuentas/nueva"
                             className="font-medium underline underline-offset-2"
                         >
-                            Crear una cuenta
+                            Agregar una cuenta bancaria
                         </Link>
                     </Alert>
                 )}

@@ -46,7 +46,7 @@ async function startWithBudget(page: Page): Promise<void> {
         await page.getByLabel("Nombre").fill(name);
         await page.getByLabel("Banco o institución").fill("BancoEstado");
         await page.getByLabel("Tipo").selectOption(type);
-        await page.getByRole("button", { name: "Crear cuenta" }).click();
+        await page.getByRole("button", { name: "Agregar cuenta" }).click();
         await expect(page).toHaveURL(/\/cuentas$/);
     }
 

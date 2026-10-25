@@ -143,7 +143,7 @@ export default function Sync(): JSX.Element | null {
                 {sync.discardedEdits.length > 0 && (
                     <Card
                         title="Cambios reemplazados"
-                        description="Se perdieron antes de subir, porque otra versión les ganó."
+                        description="Otro dispositivo los cambió después y quedó su versión."
                     >
                         <ul className="divide-y divide-slate-100 text-sm">
                             {sync.discardedEdits.map((edit) => (

@@ -113,12 +113,12 @@ export default function RecurringEditor(): JSX.Element | null {
 
                 {ready && !id && !hasAccounts && (
                     <Alert tone="info">
-                        Para registrar una recurrencia necesitas una cuenta.{" "}
+                        Para registrar una recurrencia necesitas una cuenta bancaria.{" "}
                         <Link
                             to="/cuentas/nueva"
                             className="font-medium underline underline-offset-2"
                         >
-                            Crear una cuenta
+                            Agregar una cuenta bancaria
                         </Link>
                     </Alert>
                 )}

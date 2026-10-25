@@ -116,18 +116,6 @@ export default function Installments(): JSX.Element | null {
                     </div>
                 </header>
 
-                <section className="rounded-2xl bg-white p-4 text-sm text-slate-600 shadow-sm">
-                    <p>
-                        El monto de la compra toma el cupo de la tarjeta desde el primer día. Cada
-                        cuota se cobra en una facturación de la tarjeta y cuenta en el presupuesto
-                        de su categoría ese mes.
-                    </p>
-                    <p className="mt-2">
-                        Lo que pagas desde tu cuenta es la facturación, no la cuota: al pagarla, la
-                        cuota ya está dentro y no se registra dos veces.
-                    </p>
-                </section>
-
                 {ready && month !== null && (
                     <Alert tone="info">
                         Las cuotas por cobrar de {formatYearMonth(month)}
@@ -146,7 +134,16 @@ export default function Installments(): JSX.Element | null {
                     </section>
                 ) : purchases.length === 0 ? (
                     <section className="rounded-2xl bg-white p-6 text-sm text-slate-600 shadow-sm">
-                        Todavía no registras ninguna compra en cuotas.
+                        <p>Todavía no registras ninguna compra en cuotas.</p>
+                        <p className="mt-2">
+                            El monto de la compra toma el cupo de la tarjeta desde el primer día.
+                            Cada cuota se cobra en una facturación de la tarjeta y cuenta en el
+                            presupuesto de su categoría ese mes.
+                        </p>
+                        <p className="mt-2">
+                            Lo que pagas desde tu cuenta es la facturación, no la cuota: al pagarla,
+                            la cuota ya está dentro y no se registra dos veces.
+                        </p>
                     </section>
                 ) : (
                     <ul className="divide-y divide-slate-100 rounded-2xl bg-white shadow-sm">

@@ -525,7 +525,9 @@ describe("a new transaction", () => {
         useAccounts.setState({ accounts: [closed] });
         renderAt("/movimientos/nueva");
 
-        expect(screen.getByRole("link", { name: "Crear una cuenta" })).toBeInTheDocument();
+        expect(
+            screen.getByRole("link", { name: "Agregar una cuenta bancaria" }),
+        ).toBeInTheDocument();
         expect(screen.queryByLabelText("Nombre")).not.toBeInTheDocument();
     });
 });
