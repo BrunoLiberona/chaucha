@@ -289,7 +289,7 @@ export function Alert({
 }
 
 /**
- * Centred container for the welcome and sign-in screens.
+ * Centred container for the welcome and sign-in screens, under the app's name.
  */
 export function Screen({
     title,
@@ -301,8 +301,12 @@ export function Screen({
     children: ReactNode;
 }): JSX.Element {
     return (
-        <div className="flex min-h-dvh items-center justify-center bg-canvas p-4">
-            <div className="w-full max-w-md rounded-2xl border border-line bg-surface p-6 sm:p-8">
+        <div className="flex min-h-dvh flex-col items-center justify-center gap-6 bg-canvas p-4">
+            <p className="flex items-center gap-2.5 text-xl font-semibold tracking-tight text-ink">
+                <img src="/favicon.svg" alt="" className="size-8" />
+                Chaucha
+            </p>
+            <div className="w-full max-w-md rounded-2xl bg-surface p-6 shadow-sm sm:p-8">
                 <h1 className="text-xl font-semibold text-ink">{title}</h1>
                 {subtitle && <p className="mt-1.5 text-sm text-ink-soft">{subtitle}</p>}
                 <div className="mt-6">{children}</div>

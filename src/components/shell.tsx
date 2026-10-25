@@ -73,8 +73,9 @@ function Sidebar(): JSX.Element {
         <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col gap-6 overflow-y-auto border-r border-line bg-surface px-4 py-6 lg:flex">
             <Link
                 to={backTo("/dashboard")}
-                className="px-3 text-xl font-semibold tracking-tight text-ink"
+                className="flex items-center gap-2.5 px-3 text-xl font-semibold tracking-tight text-ink"
             >
+                <img src="/favicon.svg" alt="" className="size-7" />
                 Chaucha
             </Link>
             <Link to="/movimientos/nueva" className={`mx-1 ${buttonClass()}`}>
