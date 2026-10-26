@@ -45,7 +45,7 @@ export default function Onboarding(): JSX.Element {
     if (mode === "choose") {
         return (
             <Screen
-                title="Bienvenido"
+                title="Te damos la bienvenida"
                 subtitle="Elige cómo quieres usar la aplicación. Puedes cambiar de opinión después."
             >
                 <div className="space-y-3">

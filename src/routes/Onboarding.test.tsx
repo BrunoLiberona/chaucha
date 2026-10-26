@@ -65,7 +65,7 @@ describe("choosing how to start", () => {
         await user.click(screen.getByRole("button", { name: /Usar sin cuenta/ }));
         await user.click(screen.getByRole("button", { name: "Atrás" }));
 
-        expect(screen.getByRole("heading", { name: "Bienvenido" })).toBeVisible();
+        expect(screen.getByRole("heading", { name: "Te damos la bienvenida" })).toBeVisible();
     });
 });
 

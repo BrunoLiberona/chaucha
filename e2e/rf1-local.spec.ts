@@ -26,7 +26,7 @@ test("the first visit asks how to start", async ({ page }) => {
     await page.goto("/");
 
     await expect(page).toHaveURL(/\/bienvenida$/);
-    await expect(page.getByRole("heading", { name: "Bienvenido" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Te damos la bienvenida" })).toBeVisible();
     await expect(page.getByRole("button", { name: /Usar sin cuenta/ })).toBeEnabled();
 });
 
