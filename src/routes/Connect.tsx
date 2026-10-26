@@ -8,6 +8,7 @@ import { previewInvite, type InvitePreview } from "../services/connections";
 import { useContacts } from "../stores/contacts";
 import { useSession } from "../stores/session";
 import type { DebtPermission, User } from "../types";
+import { BackLink, PageHeader } from "../components/ui";
 
 /**
  * RF8, RF12b: answering an invitation (`/conectar#<token>`, decision 110).
@@ -30,8 +31,8 @@ export default function Connect(): JSX.Element {
 
     if (sessionStatus === "loading") {
         return (
-            <div className="flex min-h-dvh items-center justify-center bg-slate-100">
-                <p className="text-sm text-slate-500">Cargando…</p>
+            <div className="flex min-h-dvh items-center justify-center bg-canvas">
+                <p className="text-sm text-muted">Cargando…</p>
             </div>
         );
     }
@@ -53,20 +54,19 @@ export default function Connect(): JSX.Element {
  */
 function Page({ children }: { children: ReactNode }): JSX.Element {
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">Invitación</h1>
-                    <Link
-                        to="/personas"
-                        onClick={() => {
-                            rememberPendingInvite(null);
-                        }}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader
+                    title="Invitación"
+                    back={
+                        <BackLink
+                            to="/personas"
+                            onClick={() => {
+                                rememberPendingInvite(null);
+                            }}
+                        />
+                    }
+                />
                 {children}
             </div>
         </div>
@@ -103,7 +103,7 @@ function SignInFirst({
                 description="Para responder la invitación necesitas entrar con tu cuenta de la App. Después se abre sola."
             >
                 {locked && (
-                    <p className="text-sm text-slate-700">
+                    <p className="text-sm text-ink-soft">
                         Confirma tu correo para seguir: busca el enlace que te mandamos.{" "}
                         <Link to="/confirmar" className="font-medium underline underline-offset-2">
                             Ver la confirmación
@@ -112,13 +112,13 @@ function SignInFirst({
                 )}
                 {!locked && user?.uid && (
                     <div className="space-y-3">
-                        <p className="text-sm text-slate-700">Tu sesión se cerró.</p>
+                        <p className="text-sm text-ink-soft">Tu sesión se cerró.</p>
                         <Button onClick={() => void navigate("/entrar")}>Iniciar sesión</Button>
                     </div>
                 )}
                 {!locked && !user?.uid && (
                     <div className="space-y-3">
-                        <p className="text-sm text-slate-700">¿Ya tienes cuenta en la App?</p>
+                        <p className="text-sm text-ink-soft">¿Ya tienes cuenta en la App?</p>
                         <div className="flex flex-wrap gap-2">
                             <Button onClick={() => void navigate("/entrar")}>
                                 Sí, iniciar sesión
@@ -131,7 +131,7 @@ function SignInFirst({
                             </Button>
                         </div>
                         {user && (
-                            <p className="text-sm text-slate-500">
+                            <p className="text-sm text-muted">
                                 La creas en Ajustes, y lo que tienes en este dispositivo pasa a tu
                                 cuenta.
                             </p>
@@ -207,7 +207,7 @@ function AnswerInvite({ token }: { token: string }): JSX.Element {
 
     return (
         <Page>
-            {!preview && !failure && <p className="text-sm text-slate-500">Cargando…</p>}
+            {!preview && !failure && <p className="text-sm text-muted">Cargando…</p>}
 
             {rejected && <Alert tone="info">Rechazaste la invitación.</Alert>}
 

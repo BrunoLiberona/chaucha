@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { Shell } from "./shell";
+
+/**
+ * The frame of every screen: the sections it leads to, and when the phone's
+ * bottom bar steps aside.
+ */
+
+/**
+ * The shell around a stand-in for each screen, opened at `path`.
+ */
+function renderAt(path: string): void {
+    render(
+        <MemoryRouter initialEntries={[path]}>
+            <Routes>
+                <Route element={<Shell />}>
+                    <Route path="/dashboard" element={<p>Pantalla de inicio</p>} />
+                    <Route path="/movimientos/nueva" element={<p>Formulario</p>} />
+                    <Route path="/categorias" element={<p>Pantalla de categorías</p>} />
+                </Route>
+            </Routes>
+        </MemoryRouter>,
+    );
+}
+
+describe("the phone's bottom bar", () => {
+    it("keeps under Más what does not fit, and closes it on going to one", async () => {
+        const events = userEvent.setup();
+        renderAt("/dashboard");
+
+        expect(screen.queryByRole("navigation", { name: "Más secciones" })).toBeNull();
+        await events.click(screen.getByRole("button", { name: "Más" }));
+        const more = screen.getByRole("navigation", { name: "Más secciones" });
+        expect(within(more).queryByRole("link", { name: "Inicio" })).toBeNull();
+
+        await events.click(within(more).getByRole("link", { name: "Categorías" }));
+
+        expect(screen.getByText("Pantalla de categorías")).toBeInTheDocument();
+        expect(screen.queryByRole("navigation", { name: "Más secciones" })).toBeNull();
+    });
+
+    it("closes Más on Escape, without leaving the screen", async () => {
+        const events = userEvent.setup();
+        renderAt("/dashboard");
+
+        await events.click(screen.getByRole("button", { name: "Más" }));
+        await events.keyboard("{Escape}");
+
+        expect(screen.queryByRole("navigation", { name: "Más secciones" })).toBeNull();
+        expect(screen.getByText("Pantalla de inicio")).toBeInTheDocument();
+    });
+
+    it("steps aside on a form, so it never covers the button that saves it", () => {
+        renderAt("/movimientos/nueva");
+
+        expect(screen.getByText("Formulario")).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Más" })).toBeNull();
+    });
+});
+
+describe("the sections", () => {
+    it("mark the one the user is in, also on a screen that hangs from it", () => {
+        renderAt("/movimientos/nueva");
+
+        const sidebar = screen.getByRole("navigation", { name: "Secciones" });
+        expect(within(sidebar).getByRole("link", { name: "Movimientos" })).toHaveAttribute(
+            "aria-current",
+            "page",
+        );
+        expect(within(sidebar).getByRole("link", { name: "Inicio" })).not.toHaveAttribute(
+            "aria-current",
+        );
+    });
+});

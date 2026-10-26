@@ -11,6 +11,7 @@ import {
     DateInput,
     Field,
     Input,
+    SaveBar,
     Select,
 } from "../components/form";
 import { dayToText } from "../lib/dates";
@@ -21,7 +22,6 @@ import { SAVING_MODE_LABELS, occurrenceAmount, savingsOfMonth } from "../lib/sav
 import { cuotaNumber, cuotasOf, isEstimated, purchasesMissingValues } from "../lib/installments";
 import { statementFigures } from "../lib/statements";
 import { transferSchema, type TransferFormValues, type TransferValues } from "../lib/schemas";
-import { BACK } from "../lib/scroll";
 import { dayToTimestamp, latestRate, timestampToDay } from "../lib/transactions";
 import { selectableTypes, typeLabel } from "../lib/transactionTypes";
 import { transferLegs } from "../lib/transfers";
@@ -44,6 +44,7 @@ import type {
     TransactionType,
     User,
 } from "../types";
+import { BackLink, PageHeader } from "../components/ui";
 
 /** The two legs of a stored transfer, as the form reads them. */
 interface Legs {
@@ -229,34 +230,32 @@ export default function TransferEditor(): JSX.Element | null {
     const paid = statements.find((candidate) => candidate.id === paidId);
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">
-                        {id
+                <PageHeader
+                    title={
+                        id
                             ? "Editar traspaso"
                             : occurrenceId
                               ? "Ahorrar"
                               : statementId
                                 ? "Pagar facturación"
-                                : "Nuevo traspaso"}
-                    </h1>
-                    <Link
-                        to={
-                            saving
-                                ? `/ahorros/${saving.id}`
-                                : statementId
-                                  ? `/facturaciones/${statementId}`
-                                  : backTo("/movimientos")
-                        }
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                                : "Nuevo traspaso"
+                    }
+                    back={
+                        <BackLink
+                            to={
+                                saving
+                                    ? `/ahorros/${saving.id}`
+                                    : statementId
+                                      ? `/facturaciones/${statementId}`
+                                      : backTo("/movimientos")
+                            }
+                        />
+                    }
+                />
 
-                {!ready && <p className="text-sm text-slate-500">Cargando…</p>}
+                {!ready && <p className="text-sm text-muted">Cargando…</p>}
 
                 {ready && id && !legs && (
                     <Alert tone="info">
@@ -424,8 +423,8 @@ function CuotaValues({
                         </Field>
                     ) : (
                         <div key={cuota.id} className="text-sm">
-                            <p className="text-slate-500">Cuota {number}</p>
-                            <p className="font-medium text-slate-900 tabular-nums">
+                            <p className="text-muted">Cuota {number}</p>
+                            <p className="font-medium text-ink tabular-nums">
                                 {formatMoney(cuota.amount, purchase.currency)}
                             </p>
                         </div>
@@ -489,7 +488,7 @@ function ExecutableNotice({ executable }: { executable: Executable }): JSX.Eleme
                     </button>
                 </span>
             )}
-            {failure && <span className="mt-2 block text-red-700">{failure}</span>}
+            {failure && <span className="mt-2 block text-danger">{failure}</span>}
         </Alert>
     );
 }
@@ -699,17 +698,19 @@ function TransferForm({
 
                 {failure && <Alert>{failure}</Alert>}
 
-                <Button type="submit" disabled={isSubmitting}>
-                    {isSubmitting
-                        ? "Guardando…"
-                        : legs
-                          ? "Guardar cambios"
-                          : executable
-                            ? "Ahorrar"
-                            : payable
-                              ? "Pagar"
-                              : "Registrar traspaso"}
-                </Button>
+                <SaveBar>
+                    <Button type="submit" disabled={isSubmitting}>
+                        {isSubmitting
+                            ? "Guardando…"
+                            : legs
+                              ? "Guardar cambios"
+                              : executable
+                                ? "Ahorrar"
+                                : payable
+                                  ? "Pagar"
+                                  : "Registrar traspaso"}
+                    </Button>
+                </SaveBar>
             </form>
         </Card>
     );
@@ -904,11 +905,13 @@ function DeleteTransfer({ legs }: { legs: Legs }): JSX.Element {
         >
             {confirming ? (
                 <div className="space-y-3">
-                    <p className="text-sm text-slate-700">
+                    <p className="text-sm text-ink-soft">
                         ¿Eliminar <strong>{legs.from.name}</strong>? No se puede deshacer.
                     </p>
                     <div className="flex gap-2">
-                        <Button onClick={() => void confirm()}>Eliminar</Button>
+                        <Button variant="danger" onClick={() => void confirm()}>
+                            Eliminar
+                        </Button>
                         <Button
                             variant="secondary"
                             onClick={() => {
@@ -921,7 +924,7 @@ function DeleteTransfer({ legs }: { legs: Legs }): JSX.Element {
                 </div>
             ) : (
                 <Button
-                    variant="secondary"
+                    variant="danger"
                     onClick={() => {
                         setConfirming(true);
                     }}

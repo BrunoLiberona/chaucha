@@ -1,7 +1,8 @@
 import type { JSX } from "react";
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { ScrollKeeper } from "./components/scroll";
+import { Shell } from "./components/shell";
 import { onAuthChange } from "./services/auth";
 import { readPendingInvite } from "./lib/pendingInvite";
 import { onOtherTabs, startOver } from "./lib/tabs";
@@ -49,14 +50,17 @@ import { useSync } from "./stores/sync";
 import { useTransactions } from "./stores/transactions";
 import { useTransactionTypes } from "./stores/transactionTypes";
 
+// The design system specimen exists only in development, out of the production bundle.
+const Design = import.meta.env.DEV ? lazy(() => import("./routes/Design")) : null;
+
 /**
  * Waiting screen shown while it is resolved whether this device already had a
  * user.
  */
 function Loading(): JSX.Element {
     return (
-        <div className="flex min-h-dvh items-center justify-center bg-slate-100">
-            <p className="text-sm text-slate-500">Cargando…</p>
+        <div className="flex min-h-dvh items-center justify-center bg-canvas">
+            <p className="text-sm text-muted">Cargando…</p>
         </div>
     );
 }
@@ -219,253 +223,45 @@ function App(): JSX.Element {
                     and the screen itself tells a valid link from an expired one. */}
                 <Route path="/restablecer" element={<ResetPassword />} />
                 <Route
-                    path="/dashboard"
                     element={
                         <RequireUser>
-                            <Dashboard />
+                            <Shell />
                         </RequireUser>
                     }
-                />
-                <Route
-                    path="/cuentas"
-                    element={
-                        <RequireUser>
-                            <Accounts />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/cuentas/nueva"
-                    element={
-                        <RequireUser>
-                            <AccountEditor />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/cuentas/:id"
-                    element={
-                        <RequireUser>
-                            <AccountEditor />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/cuentas/:id/facturaciones"
-                    element={
-                        <RequireUser>
-                            <Statements />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/facturaciones/:id"
-                    element={
-                        <RequireUser>
-                            <StatementDetail />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/categorias"
-                    element={
-                        <RequireUser>
-                            <TransactionTypes />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/categorias/nueva"
-                    element={
-                        <RequireUser>
-                            <TransactionTypeEditor />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/categorias/:id"
-                    element={
-                        <RequireUser>
-                            <TransactionTypeEditor />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/movimientos"
-                    element={
-                        <RequireUser>
-                            <Transactions />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/movimientos/nueva"
-                    element={
-                        <RequireUser>
-                            <TransactionEditor />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/movimientos/traspasos/nuevo"
-                    element={
-                        <RequireUser>
-                            <TransferEditor />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/movimientos/traspasos/:id"
-                    element={
-                        <RequireUser>
-                            <TransferEditor />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/movimientos/:id"
-                    element={
-                        <RequireUser>
-                            <TransactionEditor />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/recurrentes"
-                    element={
-                        <RequireUser>
-                            <Occurrences />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/recurrentes/nueva"
-                    element={
-                        <RequireUser>
-                            <RecurringEditor />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/recurrentes/todas"
-                    element={
-                        <RequireUser>
-                            <Recurring />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/recurrentes/:id"
-                    element={
-                        <RequireUser>
-                            <RecurringEditor />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/deudas"
-                    element={
-                        <RequireUser>
-                            <Debts />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/deudas/nueva"
-                    element={
-                        <RequireUser>
-                            <DebtEditor />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/deudas/:id"
-                    element={
-                        <RequireUser>
-                            <DebtEditor />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/ahorros"
-                    element={
-                        <RequireUser>
-                            <Savings />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/ahorros/nuevo"
-                    element={
-                        <RequireUser>
-                            <SavingEditor />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/ahorros/:id"
-                    element={
-                        <RequireUser>
-                            <SavingEditor />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/cuotas"
-                    element={
-                        <RequireUser>
-                            <Installments />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/cuotas/nueva"
-                    element={
-                        <RequireUser>
-                            <InstallmentEditor />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/cuotas/:id"
-                    element={
-                        <RequireUser>
-                            <InstallmentEditor />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/personas"
-                    element={
-                        <RequireUser>
-                            <Contacts />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/personas/:id"
-                    element={
-                        <RequireUser>
-                            <ContactEditor />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/ajustes"
-                    element={
-                        <RequireUser>
-                            <Settings />
-                        </RequireUser>
-                    }
-                />
-                <Route
-                    path="/sincronizacion"
-                    element={
-                        <RequireUser>
-                            <Sync />
-                        </RequireUser>
-                    }
-                />
+                >
+                    <Route path="/dashboard" element={<Dashboard />} />
+                    <Route path="/cuentas" element={<Accounts />} />
+                    <Route path="/cuentas/nueva" element={<AccountEditor />} />
+                    <Route path="/cuentas/:id" element={<AccountEditor />} />
+                    <Route path="/cuentas/:id/facturaciones" element={<Statements />} />
+                    <Route path="/facturaciones/:id" element={<StatementDetail />} />
+                    <Route path="/categorias" element={<TransactionTypes />} />
+                    <Route path="/categorias/nueva" element={<TransactionTypeEditor />} />
+                    <Route path="/categorias/:id" element={<TransactionTypeEditor />} />
+                    <Route path="/movimientos" element={<Transactions />} />
+                    <Route path="/movimientos/nueva" element={<TransactionEditor />} />
+                    <Route path="/movimientos/traspasos/nuevo" element={<TransferEditor />} />
+                    <Route path="/movimientos/traspasos/:id" element={<TransferEditor />} />
+                    <Route path="/movimientos/:id" element={<TransactionEditor />} />
+                    <Route path="/recurrentes" element={<Occurrences />} />
+                    <Route path="/recurrentes/nueva" element={<RecurringEditor />} />
+                    <Route path="/recurrentes/todas" element={<Recurring />} />
+                    <Route path="/recurrentes/:id" element={<RecurringEditor />} />
+                    <Route path="/deudas" element={<Debts />} />
+                    <Route path="/deudas/nueva" element={<DebtEditor />} />
+                    <Route path="/deudas/:id" element={<DebtEditor />} />
+                    <Route path="/ahorros" element={<Savings />} />
+                    <Route path="/ahorros/nuevo" element={<SavingEditor />} />
+                    <Route path="/ahorros/:id" element={<SavingEditor />} />
+                    <Route path="/cuotas" element={<Installments />} />
+                    <Route path="/cuotas/nueva" element={<InstallmentEditor />} />
+                    <Route path="/cuotas/:id" element={<InstallmentEditor />} />
+                    <Route path="/personas" element={<Contacts />} />
+                    <Route path="/personas/:id" element={<ContactEditor />} />
+                    <Route path="/ajustes" element={<Settings />} />
+                    <Route path="/sincronizacion" element={<Sync />} />
+                    <Route path="/avisos" element={<Notifications />} />
+                </Route>
                 <Route
                     path="/conectar"
                     element={
@@ -474,14 +270,16 @@ function App(): JSX.Element {
                         <Connect />
                     }
                 />
-                <Route
-                    path="/avisos"
-                    element={
-                        <RequireUser>
-                            <Notifications />
-                        </RequireUser>
-                    }
-                />
+                {Design && (
+                    <Route
+                        path="/diseno"
+                        element={
+                            <Suspense fallback={<Loading />}>
+                                <Design />
+                            </Suspense>
+                        }
+                    />
+                )}
                 <Route path="*" element={<Navigate to="/dashboard" replace />} />
             </Routes>
         </BrowserRouter>

@@ -120,7 +120,7 @@ test("holds the purchase, confirms a cuota in its statement and frees what it pa
     await page.getByLabel("Monto (CLP)").fill("110.000");
     await page.getByRole("button", { name: "Registrar pago" }).click();
     await expect(page).toHaveURL(/\/cuotas\/.+$/);
-    await expect(page.getByRole("listitem").first()).toContainText("Confirmada");
+    await expect(page.getByRole("main").getByRole("listitem").first()).toContainText("Confirmada");
 
     // Paying October asks first for what the other cuotas are worth.
     await openOctober(page);
@@ -195,7 +195,7 @@ test("registers a purchase already being billed, keeping the credit the card was
     // Its cuotas are listed one by one, the first three billed before.
     await page.goto("/cuotas");
     await row.click();
-    const list = page.getByRole("listitem");
+    const list = page.getByRole("main").getByRole("listitem");
     await expect(list.nth(0)).toContainText("Cobrada antes de registrarla");
     await expect(list.nth(3)).toContainText("Por confirmar");
     await expect(list.nth(4)).toContainText("Por cobrar");

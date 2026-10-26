@@ -1,1 +1,120 @@
 @import "tailwindcss";
+@import "@fontsource-variable/figtree";
+
+/* Chaucha's tokens. Screens use these roles, never a raw palette color, so
+   dark mode is one set of overrides below and nothing else. */
+@theme {
+    --font-sans: "Figtree Variable", ui-sans-serif, system-ui, sans-serif;
+
+    /* Surfaces, from the page back to the controls on top of it. */
+    --color-canvas: #f2f4f1;
+    --color-surface: #ffffff;
+    --color-subtle: #f6f8f6;
+    --color-sunken: #e9ede9;
+    --color-pressed: #dde3de;
+    --color-raised: #ffffff;
+    --color-line: #e1e6e2;
+    --color-line-strong: #c6cfc9;
+
+    /* Text, by how much it should stand out. */
+    --color-ink: #1d2a28;
+    --color-ink-soft: #43524d;
+    --color-muted: #62706b;
+
+    /* The one action color, also what is free or comes in. */
+    --color-primary: #1f5c4d;
+    --color-primary-hover: #194c40;
+    --color-on-primary: #ffffff;
+    --color-positive: #1f6b55;
+    --color-positive-soft: #e5f1ec;
+    --color-positive-line: #b9d8cc;
+    --color-positive-bar: #3f8f75;
+    --color-positive-bar-soft: #a9d3c4;
+
+    /* What is pending: committed, due, waiting for an answer. */
+    --color-pending: #8a5a0b;
+    --color-pending-soft: #f7efdd;
+    --color-pending-line: #e6d3a8;
+    --color-pending-bar: #d2a54f;
+
+    /* What went wrong or over: overdraft, overdue, errors. */
+    --color-danger: #a8364a;
+    --color-danger-soft: #f8e9eb;
+    --color-danger-line: #ebc4ca;
+    --color-danger-bar: #c4556a;
+    --color-danger-bar-soft: #e8b3bd;
+}
+
+@layer base {
+    :root {
+        color-scheme: light dark;
+    }
+
+    body {
+        @apply bg-canvas text-ink antialiased;
+    }
+
+    /* Every collapsible block opens the same way: its title on the left and
+       a chevron on the right that turns when it opens. */
+    details > summary {
+        @apply flex items-center justify-between gap-2;
+        list-style: none;
+    }
+
+    details > summary::-webkit-details-marker {
+        display: none;
+    }
+
+    details > summary::after {
+        @apply text-lg leading-none text-muted transition-transform;
+        content: "›";
+        transform: rotate(90deg);
+    }
+
+    details[open] > summary::after {
+        transform: rotate(-90deg);
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        * {
+            transition: none !important;
+        }
+    }
+}
+
+@media (prefers-color-scheme: dark) {
+    :root {
+        --color-canvas: #111715;
+        --color-surface: #18201e;
+        --color-subtle: #1c2422;
+        --color-sunken: #212a27;
+        --color-pressed: #2a3431;
+        --color-raised: #34403c;
+        --color-line: #26302d;
+        --color-line-strong: #3a4642;
+
+        --color-ink: #e4ebe7;
+        --color-ink-soft: #b3bfba;
+        --color-muted: #8c9994;
+
+        --color-primary: #7cc2aa;
+        --color-primary-hover: #95d0bb;
+        --color-on-primary: #0e1a16;
+        --color-positive: #7cc2aa;
+        --color-positive-soft: #18302a;
+        --color-positive-line: #2b4a40;
+        --color-positive-bar: #5fa98f;
+        --color-positive-bar-soft: #2f5a4c;
+
+        --color-pending: #e3b865;
+        --color-pending-soft: #352b18;
+        --color-pending-line: #574627;
+        --color-pending-bar: #b98c3a;
+
+        --color-danger: #f0939f;
+        --color-danger-soft: #3a1f24;
+        --color-danger-line: #5e2f37;
+        --color-danger-bar: #d0687b;
+        --color-danger-bar-soft: #6b3640;
+    }
+}

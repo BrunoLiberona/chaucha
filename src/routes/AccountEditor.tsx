@@ -11,6 +11,7 @@ import {
     DateInput,
     Field,
     Input,
+    SaveBar,
     Select,
 } from "../components/form";
 import {
@@ -30,7 +31,6 @@ import { dayToText, parseDay } from "../lib/dates";
 import { INSTALLMENT_RELEASE_LABELS } from "../lib/installments";
 import { amountToText, formatAmountInput, formatMoney, parseAmount } from "../lib/money";
 import { accountSchema, type AccountFormValues, type AccountValues } from "../lib/schemas";
-import { BACK } from "../lib/scroll";
 import { timestampToDay } from "../lib/transactions";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
@@ -41,6 +41,7 @@ import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import type { Account, CreditStatement, Currency } from "../types";
+import { BackLink, PageHeader } from "../components/ui";
 
 /**
  * RF2: registering an account (`/cuentas/nueva`), or editing and deleting one
@@ -103,20 +104,11 @@ export default function AccountEditor(): JSX.Element {
     const title = id ? "Editar cuenta" : "Nueva cuenta";
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
-                    <Link
-                        to="/cuentas"
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader title={title} back={<BackLink to="/cuentas" />} />
 
-                {!ready && <p className="text-sm text-slate-500">Cargando…</p>}
+                {!ready && <p className="text-sm text-muted">Cargando…</p>}
 
                 {ready && id && !account && (
                     <Alert tone="info">
@@ -457,9 +449,15 @@ function AccountForm({
 
                 {failure && <Alert>{failure}</Alert>}
 
-                <Button type="submit" disabled={isSubmitting}>
-                    {isSubmitting ? "Guardando…" : account ? "Guardar cambios" : "Agregar cuenta"}
-                </Button>
+                <SaveBar>
+                    <Button type="submit" disabled={isSubmitting}>
+                        {isSubmitting
+                            ? "Guardando…"
+                            : account
+                              ? "Guardar cambios"
+                              : "Agregar cuenta"}
+                    </Button>
+                </SaveBar>
             </form>
         </Card>
     );
@@ -571,9 +569,9 @@ function Derivation({
 
     const count = (n: number): string => `${String(n)} movimiento${n === 1 ? "" : "s"}`;
     return (
-        <p className="rounded-lg bg-slate-50 px-3 py-2 text-sm text-slate-600">
+        <p className="rounded-lg bg-subtle px-3 py-2 text-sm text-ink-soft">
             {credit ? "Deuda inicial calculada: " : "Saldo inicial calculado: "}
-            <span className="font-medium text-slate-900 tabular-nums">
+            <span className="font-medium text-ink tabular-nums">
                 {formatMoney(credit ? -initialBalance : initialBalance, currency)}
             </span>
             . Descuenta {count(upTo.length)} hasta el {dayToText(day.value)}
@@ -613,12 +611,14 @@ function DeleteAccount({ account }: { account: Account }): JSX.Element {
         >
             {confirming ? (
                 <div className="space-y-3">
-                    <p className="text-sm text-slate-700">
+                    <p className="text-sm text-ink-soft">
                         ¿Eliminar <strong>{account.name}</strong>? Podrás restaurarla desde la lista
                         de cuentas.
                     </p>
                     <div className="flex gap-2">
-                        <Button onClick={() => void confirm()}>Eliminar</Button>
+                        <Button variant="danger" onClick={() => void confirm()}>
+                            Eliminar
+                        </Button>
                         <Button
                             variant="secondary"
                             onClick={() => {
@@ -631,7 +631,7 @@ function DeleteAccount({ account }: { account: Account }): JSX.Element {
                 </div>
             ) : (
                 <Button
-                    variant="secondary"
+                    variant="danger"
                     onClick={() => {
                         setConfirming(true);
                     }}

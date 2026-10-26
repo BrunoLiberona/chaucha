@@ -10,8 +10,6 @@ import {
     savingsByMonth,
     type MonthSavings,
 } from "../lib/savings";
-import { backTo } from "../lib/listSearch";
-import { BACK } from "../lib/scroll";
 import { timestampToDay } from "../lib/transactions";
 import { currentYearMonth } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
@@ -23,6 +21,8 @@ import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, SavingSchedule, ScheduledOccurrence, YearMonth } from "../types";
+import { buttonClass } from "../lib/styles";
+import { PageHeader } from "../components/ui";
 
 /**
  * RF10: the user's savings, what this month sets aside, and each saving with
@@ -131,35 +131,25 @@ export default function Savings(): JSX.Element | null {
     const money = (amount: number): string => formatMoney(amount, user.baseCurrency);
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
-            <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">Ahorros</h1>
-                    <div className="flex gap-1">
-                        <Link
-                            to="/ahorros/nuevo"
-                            className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
-                        >
+        <div className="p-4 sm:p-8">
+            <div className="mx-auto w-full max-w-lg space-y-4 lg:max-w-3xl">
+                <PageHeader
+                    title="Ahorros"
+                    actions={
+                        <Link to="/ahorros/nuevo" className={buttonClass()}>
                             Nuevo ahorro
                         </Link>
-                        <Link
-                            to={backTo("/dashboard")}
-                            state={BACK}
-                            className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                        >
-                            Volver
-                        </Link>
-                    </div>
-                </header>
+                    }
+                />
 
                 {!ready ? (
-                    <p className="text-sm text-slate-500">Cargando…</p>
+                    <p className="text-sm text-muted">Cargando…</p>
                 ) : (
                     <>
                         {month && (
                             <section
                                 aria-label="Ahorro de este mes"
-                                className="grid grid-cols-3 gap-4 rounded-2xl bg-white p-6 shadow-sm"
+                                className="grid grid-cols-3 gap-4 rounded-2xl border border-line bg-surface p-6"
                             >
                                 {(
                                     [
@@ -169,8 +159,8 @@ export default function Savings(): JSX.Element | null {
                                     ] as const
                                 ).map(([label, value]) => (
                                     <div key={label}>
-                                        <p className="text-sm text-slate-500">{label}</p>
-                                        <p className="text-lg font-semibold text-slate-900 tabular-nums">
+                                        <p className="text-sm text-muted">{label}</p>
+                                        <p className="text-lg font-semibold text-ink tabular-nums">
                                             {money(value)}
                                         </p>
                                     </div>
@@ -178,14 +168,14 @@ export default function Savings(): JSX.Element | null {
                             </section>
                         )}
 
-                        <section className="rounded-2xl bg-white shadow-sm">
+                        <section className="rounded-2xl border border-line bg-surface">
                             {savings.length === 0 ? (
-                                <p className="p-6 text-sm text-slate-600">
+                                <p className="p-6 text-sm text-ink-soft">
                                     Todavía no programas ahorros. Un ahorro mueve plata a otra de
                                     tus cuentas bancarias cada mes, un monto fijo o lo que sobre.
                                 </p>
                             ) : (
-                                <ul aria-label="Ahorros" className="divide-y divide-slate-100">
+                                <ul aria-label="Ahorros" className="divide-y divide-line">
                                     {savings.map((saving) => {
                                         const next = nextOf.get(saving.id);
                                         const ofNext = next
@@ -248,33 +238,33 @@ function SavingRow({
         <li>
             <Link
                 to={`/ahorros/${saving.id}`}
-                className="flex items-start justify-between gap-4 p-4 transition hover:bg-slate-50"
+                className="flex items-start justify-between gap-4 p-4 transition hover:bg-subtle"
             >
                 <div className="min-w-0">
-                    <p className="truncate font-medium text-slate-900">{saving.name}</p>
-                    <p className="text-sm text-slate-600">
+                    <p className="truncate font-medium text-ink">{saving.name}</p>
+                    <p className="text-sm text-ink-soft">
                         {describeAmount(saving)} ·{" "}
                         {RECURRENCE_LABELS[saving.recurrence].toLowerCase()}
                     </p>
-                    <p className="text-sm text-slate-500">
+                    <p className="text-sm text-muted">
                         {name(saving.sourceAccountId)} → {name(saving.accountId)}
                     </p>
                 </div>
                 <div className="shrink-0 text-right text-sm">
                     {saving.status !== "ACTIVE" && (
-                        <p className="font-medium text-slate-700">
+                        <p className="font-medium text-ink-soft">
                             {SCHEDULE_STATUS_LABELS[saving.status]}
                         </p>
                     )}
                     {next && (
-                        <p className="text-slate-600">
+                        <p className="text-ink-soft">
                             Próximo {dayToText(next.date)}
                             {nextAmount !== null &&
                                 ` · ${formatMoney(nextAmount, saving.currency)}`}
                         </p>
                     )}
                     {overdue > 0 && (
-                        <p className="font-medium text-red-700">
+                        <p className="font-medium text-danger">
                             {overdue === 1 ? "1 atrasado" : `${String(overdue)} atrasados`}
                         </p>
                     )}

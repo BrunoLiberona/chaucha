@@ -92,20 +92,17 @@ export default function SignIn(): JSX.Element {
                 </Button>
             </form>
 
-            <p className="mt-4 text-center text-sm text-slate-600">
-                <Link
-                    to="/recuperar"
-                    className="font-medium text-slate-900 underline underline-offset-2"
-                >
+            <p className="mt-4 text-center text-sm text-ink-soft">
+                <Link to="/recuperar" className="font-medium text-ink underline underline-offset-2">
                     ¿Olvidaste tu contraseña?
                 </Link>
             </p>
 
-            <p className="mt-6 text-center text-sm text-slate-600">
+            <p className="mt-6 text-center text-sm text-ink-soft">
                 <Link
                     to={hasLocalUser ? "/ajustes" : "/bienvenida"}
                     state={BACK}
-                    className="font-medium text-slate-900 underline underline-offset-2"
+                    className="font-medium text-ink underline underline-offset-2"
                 >
                     Volver
                 </Link>

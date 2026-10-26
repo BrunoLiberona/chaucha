@@ -4,8 +4,6 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Alert } from "../components/form";
 import { cuotaNumber, cuotasOf, isEstimated, purchaseFigures } from "../lib/installments";
 import { formatMoney } from "../lib/money";
-import { backTo } from "../lib/listSearch";
-import { BACK } from "../lib/scroll";
 import { formatYearMonth } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
 import { useHoldings, useInstallments } from "../stores/installments";
@@ -15,6 +13,8 @@ import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { ScheduledOccurrence } from "../types";
+import { buttonClass } from "../lib/styles";
+import { PageHeader } from "../components/ui";
 
 /**
  * RF13: the user's purchases in installments, each with what it has paid,
@@ -95,26 +95,16 @@ export default function Installments(): JSX.Element | null {
               );
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
-            <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">Compras en cuotas</h1>
-                    <div className="flex gap-1">
-                        <Link
-                            to="/cuotas/nueva"
-                            className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
-                        >
+        <div className="p-4 sm:p-8">
+            <div className="mx-auto w-full max-w-lg space-y-4 lg:max-w-3xl">
+                <PageHeader
+                    title="Compras en cuotas"
+                    actions={
+                        <Link to="/cuotas/nueva" className={buttonClass()}>
                             Nueva compra
                         </Link>
-                        <Link
-                            to={backTo("/dashboard")}
-                            state={BACK}
-                            className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                        >
-                            Volver
-                        </Link>
-                    </div>
-                </header>
+                    }
+                />
 
                 {ready && month !== null && (
                     <Alert tone="info">
@@ -127,13 +117,13 @@ export default function Installments(): JSX.Element | null {
                 )}
 
                 {!ready ? (
-                    <p className="text-sm text-slate-500">Cargando…</p>
+                    <p className="text-sm text-muted">Cargando…</p>
                 ) : shown.length === 0 && month !== null ? (
-                    <section className="rounded-2xl bg-white p-6 text-sm text-slate-600 shadow-sm">
+                    <section className="rounded-2xl border border-line bg-surface p-6 text-sm text-ink-soft">
                         No hay cuotas por cobrar ese mes.
                     </section>
                 ) : purchases.length === 0 ? (
-                    <section className="rounded-2xl bg-white p-6 text-sm text-slate-600 shadow-sm">
+                    <section className="rounded-2xl border border-line bg-surface p-6 text-sm text-ink-soft">
                         <p>Todavía no registras ninguna compra en cuotas.</p>
                         <p className="mt-2">
                             El monto de la compra toma el cupo de la tarjeta desde el primer día.
@@ -146,7 +136,7 @@ export default function Installments(): JSX.Element | null {
                         </p>
                     </section>
                 ) : (
-                    <ul className="divide-y divide-slate-100 rounded-2xl bg-white shadow-sm">
+                    <ul className="divide-y divide-line rounded-2xl border border-line bg-surface">
                         {shown.map((purchase) => {
                             const due = dueOf(purchase.id);
                             const card = accounts.find(
@@ -164,23 +154,23 @@ export default function Installments(): JSX.Element | null {
                                 <li key={purchase.id}>
                                     <Link
                                         to={`/cuotas/${purchase.id}`}
-                                        className="flex items-start justify-between gap-4 p-4 transition hover:bg-slate-50"
+                                        className="flex items-start justify-between gap-4 p-4 transition hover:bg-subtle"
                                     >
                                         <div className="min-w-0">
-                                            <p className="truncate font-medium text-slate-900">
+                                            <p className="truncate font-medium text-ink">
                                                 {purchase.name}
                                             </p>
-                                            <p className="text-sm text-slate-600">
+                                            <p className="text-sm text-ink-soft">
                                                 {card?.name ?? "Sin tarjeta"} · {figures.billed} de{" "}
                                                 {purchase.installments} cuotas cobradas
                                             </p>
-                                            <p className="mt-0.5 text-xs text-slate-500">
+                                            <p className="mt-0.5 text-xs text-muted">
                                                 Pagado {money(figures.paid)} · falta{" "}
                                                 {money(figures.left)}
                                                 {figures.estimated && " (estimado)"}
                                             </p>
                                             {due && (
-                                                <p className="mt-0.5 text-xs text-slate-500">
+                                                <p className="mt-0.5 text-xs text-muted">
                                                     En {formatYearMonth(month ?? "")}, cuota{" "}
                                                     {cuotaNumber(purchase, due)}:{" "}
                                                     {money(due.amount)}
@@ -189,10 +179,10 @@ export default function Installments(): JSX.Element | null {
                                             )}
                                         </div>
                                         <div className="shrink-0 text-right">
-                                            <p className="font-medium text-slate-900 tabular-nums">
+                                            <p className="font-medium text-ink tabular-nums">
                                                 {money(figures.held)}
                                             </p>
-                                            <p className="text-xs text-slate-500">
+                                            <p className="text-xs text-muted">
                                                 del cupo, de {money(purchase.amount)}
                                             </p>
                                         </div>

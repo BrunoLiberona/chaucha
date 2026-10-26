@@ -45,7 +45,7 @@ export default function ResetPassword(): JSX.Element {
     if (status === "loading") {
         return (
             <Screen title="Elige una contraseña nueva">
-                <p className="text-sm text-slate-500">Cargando…</p>
+                <p className="text-sm text-muted">Cargando…</p>
             </Screen>
         );
     }
@@ -59,10 +59,10 @@ export default function ResetPassword(): JSX.Element {
                         El enlace no es válido o ya expiró. Los enlaces sirven una sola vez y por
                         tiempo limitado.
                     </Alert>
-                    <p className="text-center text-sm text-slate-600">
+                    <p className="text-center text-sm text-ink-soft">
                         <Link
                             to="/recuperar"
-                            className="font-medium text-slate-900 underline underline-offset-2"
+                            className="font-medium text-ink underline underline-offset-2"
                         >
                             Pide otro enlace
                         </Link>

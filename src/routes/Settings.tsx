@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate } from "react-router-dom";
 import { ConfirmationPending, ResendConfirmation } from "../components/account";
+import { PageHeader } from "../components/ui";
 import { Alert, Button, Card, Field, Input, PasswordInput, Select } from "../components/form";
 import { COMMON_CURRENCIES, listTimezones } from "../lib/currencies";
 import {
@@ -14,8 +15,6 @@ import {
     type NewPasswordValues,
     type ProfileValues,
 } from "../lib/schemas";
-import { backTo } from "../lib/listSearch";
-import { BACK } from "../lib/scroll";
 import { useSession, type Unsent } from "../stores/session";
 import type { User } from "../types";
 
@@ -23,7 +22,6 @@ import type { User } from "../types";
  * Settings: preferences, account creation from local mode, and sign-out.
  */
 export default function Settings(): JSX.Element | null {
-    const navigate = useNavigate();
     const user = useSession((s) => s.user);
     const isSignedIn = useSession((s) => s.isSignedIn);
     const cloudAvailable = useSession((s) => s.cloudAvailable);
@@ -31,17 +29,9 @@ export default function Settings(): JSX.Element | null {
     if (!user) return null;
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">Ajustes</h1>
-                    <Button
-                        variant="ghost"
-                        onClick={() => navigate(backTo("/dashboard"), { state: BACK })}
-                    >
-                        Volver
-                    </Button>
-                </header>
+                <PageHeader title="Ajustes" />
 
                 <PreferencesCard user={user} />
 
@@ -51,11 +41,11 @@ export default function Settings(): JSX.Element | null {
                     closed elsewhere: creating another account would be the wrong offer. */}
                 {!isSignedIn && user.uid && (
                     <Card title="Cuenta">
-                        <p className="text-sm text-slate-600">
+                        <p className="text-sm text-ink-soft">
                             Tu sesión se cerró.{" "}
                             <Link
                                 to="/entrar"
-                                className="font-medium text-slate-900 underline underline-offset-2"
+                                className="font-medium text-ink underline underline-offset-2"
                             >
                                 Inicia sesión
                             </Link>{" "}
@@ -111,7 +101,7 @@ function SignOutCard({ email }: { email: string | null }): JSX.Element {
             )}
 
             {unsent && (
-                <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                <div className="rounded-lg border border-danger-line bg-danger-soft p-3 text-sm text-danger">
                     {unsent.pending > 0 && (
                         <p>
                             {unsent.pending === 1
@@ -269,9 +259,9 @@ function CreateAccountCard(): JSX.Element {
                         <ConfirmationPending /> Tus datos de este dispositivo se subirán la primera
                         vez que inicies sesión.
                     </Alert>
-                    <p className="text-sm text-slate-600">
+                    <p className="text-sm text-ink-soft">
                         Esperando la confirmación de{" "}
-                        <span className="font-medium text-slate-900">{pending.email}</span>.
+                        <span className="font-medium text-ink">{pending.email}</span>.
                     </p>
                     <ResendConfirmation email={pending.email} />
                     <Button type="button" variant="ghost" onClick={abandonSignUp}>
@@ -309,12 +299,9 @@ function CreateAccountCard(): JSX.Element {
                 </Button>
             </form>
 
-            <p className="mt-4 text-sm text-slate-600">
+            <p className="mt-4 text-sm text-ink-soft">
                 ¿Ya tienes una cuenta?{" "}
-                <Link
-                    to="/entrar"
-                    className="font-medium text-slate-900 underline underline-offset-2"
-                >
+                <Link to="/entrar" className="font-medium text-ink underline underline-offset-2">
                     Inicia sesión
                 </Link>
                 , teniendo en cuenta que los datos de este dispositivo se reemplazarán por los de

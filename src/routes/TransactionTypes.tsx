@@ -4,13 +4,13 @@ import { Link } from "react-router-dom";
 import { Alert, Button, Card } from "../components/form";
 import { TypeIcon } from "../components/transactionType";
 import { formatMoney } from "../lib/money";
-import { backTo } from "../lib/listSearch";
-import { BACK } from "../lib/scroll";
 import { currentYearMonth, plannedBudget } from "../lib/transactionTypes";
 import type { PurgePreview } from "../repositories/transactionTypes";
 import { useSession } from "../stores/session";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { TransactionType, TypeKind } from "../types";
+import { buttonClass } from "../lib/styles";
+import { PageHeader } from "../components/ui";
 
 /**
  * RF3: the user's transaction types as a tree grouped by kind, with this
@@ -35,21 +35,12 @@ export default function TransactionTypes(): JSX.Element {
     };
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
-            <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">Categorías</h1>
-                    <Link
-                        to={backTo("/dashboard")}
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                    >
-                        Volver
-                    </Link>
-                </header>
+        <div className="p-4 sm:p-8">
+            <div className="mx-auto w-full max-w-lg space-y-4 lg:max-w-3xl">
+                <PageHeader title="Categorías" />
 
                 {status !== "ready" ? (
-                    <p className="text-sm text-slate-500">Cargando…</p>
+                    <p className="text-sm text-muted">Cargando…</p>
                 ) : (
                     <>
                         {(Object.keys(headings) as TypeKind[]).map((kind) => (
@@ -60,10 +51,7 @@ export default function TransactionTypes(): JSX.Element {
                             />
                         ))}
 
-                        <Link
-                            to="/categorias/nueva"
-                            className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
-                        >
+                        <Link to="/categorias/nueva" className={buttonClass()}>
                             Nueva categoría
                         </Link>
 
@@ -89,18 +77,21 @@ function KindGroup({
     const roots = types.filter((type) => type.parentId === null);
 
     return (
-        <section aria-labelledby={`kind-${heading}`} className="rounded-2xl bg-white shadow-sm">
-            <h2 id={`kind-${heading}`} className="px-4 pt-4 text-sm font-medium text-slate-500">
+        <section
+            aria-labelledby={`kind-${heading}`}
+            className="rounded-2xl border border-line bg-surface"
+        >
+            <h2 id={`kind-${heading}`} className="px-4 pt-4 text-sm font-medium text-muted">
                 {heading}
             </h2>
-            <ul className="divide-y divide-slate-100">
+            <ul className="divide-y divide-line">
                 {roots.map((root) => {
                     const children = types.filter((type) => type.parentId === root.id);
                     return (
                         <li key={root.id}>
                             <TypeRow type={root} subtypes={children} />
                             {children.length > 0 && (
-                                <ul className="border-t border-slate-100">
+                                <ul className="border-t border-line">
                                     {children.map((child) => (
                                         <li key={child.id} className="pl-8">
                                             <TypeRow type={child} subtypes={[]} />
@@ -145,23 +136,23 @@ function TypeRow({
     return (
         <Link
             to={`/categorias/${type.id}`}
-            className="flex items-center justify-between gap-4 p-4 transition hover:bg-slate-50"
+            className="flex items-center justify-between gap-4 p-4 transition hover:bg-subtle"
         >
             <div className="flex min-w-0 items-center gap-3">
                 <TypeIcon type={type} />
-                <p className="truncate font-medium text-slate-900">{type.name}</p>
+                <p className="truncate font-medium text-ink">{type.name}</p>
                 {type.isSystem && (
-                    <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">
+                    <span className="shrink-0 rounded bg-sunken px-1.5 py-0.5 text-xs text-muted">
                         Sistema
                     </span>
                 )}
             </div>
             {budget !== null && user && (
                 <div className="shrink-0 text-right">
-                    <p className="font-medium text-slate-900 tabular-nums">
+                    <p className="font-medium text-ink tabular-nums">
                         {formatMoney(budget, user.baseCurrency)}
                     </p>
-                    <p className="text-xs text-slate-500">este mes</p>
+                    <p className="text-xs text-muted">este mes</p>
                 </div>
             )}
         </Link>
@@ -204,7 +195,7 @@ function DeletedTypes({ deleted }: { deleted: TransactionType[] }): JSX.Element 
                         <div className="flex items-center justify-between gap-2">
                             <div className="flex min-w-0 items-center gap-3">
                                 <TypeIcon type={type} />
-                                <p className="truncate text-slate-900">{type.name}</p>
+                                <p className="truncate text-ink">{type.name}</p>
                             </div>
                             <div className="flex shrink-0 gap-1">
                                 <Button
@@ -274,7 +265,7 @@ function PurgeWarning({
         `${String(n)} ${n === 1 ? one : many}`;
 
     return (
-        <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+        <div className="rounded-lg border border-danger-line bg-danger-soft p-3 text-sm text-danger">
             <p>
                 Purgar <strong>{type.name}</strong> la borra definitivamente.{" "}
                 {count(preview.transactions, "transacción", "transacciones")},{" "}
@@ -285,7 +276,9 @@ function PurgeWarning({
                 separarlas después. Su presupuesto se elimina. No se puede deshacer.
             </p>
             <div className="mt-3 flex gap-2">
-                <Button onClick={onConfirm}>Purgar definitivamente</Button>
+                <Button variant="danger" onClick={onConfirm}>
+                    Purgar definitivamente
+                </Button>
                 <Button variant="secondary" onClick={onCancel}>
                     Cancelar
                 </Button>

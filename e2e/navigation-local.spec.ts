@@ -18,7 +18,9 @@ async function startOnCategories(page: Page): Promise<void> {
     await page.getByRole("button", { name: "Empezar" }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
 
-    await page.getByRole("link", { name: "Categorías" }).first().click();
+    // On a phone, the categories are under "Más" in the bottom bar.
+    await page.getByRole("button", { name: "Más" }).click();
+    await page.getByRole("link", { name: "Categorías" }).click();
     await expect(page).toHaveURL(/\/categorias$/);
 }
 

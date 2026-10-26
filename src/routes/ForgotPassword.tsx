@@ -79,11 +79,8 @@ export default function ForgotPassword(): JSX.Element {
                 </form>
             )}
 
-            <p className="mt-6 text-center text-sm text-slate-600">
-                <Link
-                    to="/entrar"
-                    className="font-medium text-slate-900 underline underline-offset-2"
-                >
+            <p className="mt-6 text-center text-sm text-ink-soft">
+                <Link to="/entrar" className="font-medium text-ink underline underline-offset-2">
                     Volver a iniciar sesión
                 </Link>
             </p>

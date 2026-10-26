@@ -19,6 +19,7 @@
         "preview": "vite preview"
     },
     "dependencies": {
+        "@fontsource-variable/figtree": "^5.2.10",
         "@hookform/resolvers": "^5.4.0",
         "@supabase/supabase-js": "^2.108.1",
         "date-fns": "^4.4.0",

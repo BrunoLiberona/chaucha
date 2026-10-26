@@ -11,6 +11,7 @@ import {
     DateInput,
     Field,
     Input,
+    SaveBar,
     Select,
 } from "../components/form";
 import { dayToText } from "../lib/dates";
@@ -34,7 +35,6 @@ import {
     type SavingFormValues,
     type SavingValues,
 } from "../lib/schemas";
-import { BACK } from "../lib/scroll";
 import { latestRate, timestampToDay } from "../lib/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useDebts } from "../stores/debts";
@@ -54,6 +54,8 @@ import type {
     User,
     YearMonth,
 } from "../types";
+import { BackLink, PageHeader, Segmented } from "../components/ui";
+import { buttonClass } from "../lib/styles";
 
 /**
  * RF10: registering a saving (`/ahorros/nuevo`), or seeing, editing, pausing
@@ -155,22 +157,14 @@ export default function SavingEditor(): JSX.Element | null {
             : new Map<YearMonth, MonthSavings>();
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">
-                        {id ? (saving?.name ?? "Ahorro") : "Nuevo ahorro"}
-                    </h1>
-                    <Link
-                        to="/ahorros"
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader
+                    title={id ? (saving?.name ?? "Ahorro") : "Nuevo ahorro"}
+                    back={<BackLink to="/ahorros" />}
+                />
 
-                {!ready && <p className="text-sm text-slate-500">Cargando…</p>}
+                {!ready && <p className="text-sm text-muted">Cargando…</p>}
 
                 {ready && id && !saving && (
                     <Alert tone="info">
@@ -304,9 +298,9 @@ function SavingOccurrences({
             }
         >
             {shown.length === 0 ? (
-                <p className="text-sm text-slate-600">No tiene instancias por ahora.</p>
+                <p className="text-sm text-ink-soft">No tiene instancias por ahora.</p>
             ) : (
-                <ul aria-label="Instancias del ahorro" className="divide-y divide-slate-100">
+                <ul aria-label="Instancias del ahorro" className="divide-y divide-line">
                     {shown.map((occurrence) => {
                         const month = months.get(occurrence.date.slice(0, 7));
                         return (
@@ -362,10 +356,10 @@ function OccurrenceRow({
         <li className="space-y-2 py-3">
             <div className="flex items-center justify-between gap-3">
                 <div className="text-sm">
-                    <p className="font-medium text-slate-900">
+                    <p className="font-medium text-ink">
                         {dayToText(occurrence.date)} · {formatMoney(amount, saving.currency)}
                     </p>
-                    <p className={overdue ? "text-red-700" : "text-slate-500"}>
+                    <p className={overdue ? "text-danger" : "text-muted"}>
                         {overdue ? "Atrasada" : OCCURRENCE_STATUS_LABELS[occurrence.status]}
                         {occurrence.status === "PAID" && " (ahorrada)"}
                         {occurrence.edited && occurrence.status === "PENDING" && " · editada"}
@@ -376,7 +370,7 @@ function OccurrenceRow({
                         <>
                             <Link
                                 to={`/movimientos/traspasos/nuevo?ahorro=${occurrence.id}`}
-                                className="rounded-lg bg-slate-900 px-3 py-1.5 text-sm font-medium text-white transition hover:bg-slate-800"
+                                className={buttonClass("primary", "sm")}
                             >
                                 Ahorrar
                             </Link>
@@ -467,7 +461,7 @@ function EditOccurrence({
     return (
         <form
             onSubmit={handleSubmit(onSubmit)}
-            className="space-y-3 rounded-lg border border-slate-200 p-3"
+            className="space-y-3 rounded-lg border border-line p-3"
         >
             <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Fecha" error={errors.date?.message}>
@@ -630,7 +624,7 @@ function SavingForm({
                     </Field>
                 ) : (
                     <>
-                        <p className="text-sm text-slate-600">
+                        <p className="text-sm text-ink-soft">
                             {amountMode === "REMAINING_BUDGET"
                                 ? "Ahorra lo que quede del presupuesto del mes al ahorrar cada instancia."
                                 : "Ahorra lo que quede del ingreso esperado del mes tras lo gastado y lo comprometido."}{" "}
@@ -683,33 +677,16 @@ function SavingForm({
                 </div>
 
                 <fieldset>
-                    <legend className="mb-1.5 text-sm font-medium text-slate-700">Termina</legend>
-                    <div className="grid grid-cols-3 gap-2">
-                        {(
-                            [
-                                ["NEVER", "Nunca"],
-                                ["DATE", "En una fecha"],
-                                ["COUNT", "Tras N veces"],
-                            ] as const
-                        ).map(([value, label]) => (
-                            <label
-                                key={value}
-                                className={`cursor-pointer rounded-lg border px-3 py-2 text-center text-sm transition ${
-                                    ending === value
-                                        ? "border-slate-900 bg-slate-900 text-white"
-                                        : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-                                }`}
-                            >
-                                <input
-                                    {...register("ending")}
-                                    type="radio"
-                                    value={value}
-                                    className="sr-only"
-                                />
-                                {label}
-                            </label>
-                        ))}
-                    </div>
+                    <legend className="mb-1.5 text-sm font-medium text-ink-soft">Termina</legend>
+                    <Segmented
+                        options={[
+                            ["NEVER", "Nunca"],
+                            ["DATE", "En una fecha"],
+                            ["COUNT", "Tras N veces"],
+                        ]}
+                        selected={ending}
+                        input={register("ending")}
+                    />
                 </fieldset>
 
                 {ending === "DATE" && (
@@ -753,9 +730,15 @@ function SavingForm({
 
                 {failure && <Alert>{failure}</Alert>}
 
-                <Button type="submit" disabled={isSubmitting}>
-                    {isSubmitting ? "Guardando…" : saving ? "Guardar cambios" : "Registrar ahorro"}
-                </Button>
+                <SaveBar>
+                    <Button type="submit" disabled={isSubmitting}>
+                        {isSubmitting
+                            ? "Guardando…"
+                            : saving
+                              ? "Guardar cambios"
+                              : "Registrar ahorro"}
+                    </Button>
+                </SaveBar>
             </form>
         </Card>
     );
@@ -854,11 +837,13 @@ function DeleteSaving({ saving }: { saving: SavingSchedule }): JSX.Element {
         >
             {confirming ? (
                 <div className="space-y-3">
-                    <p className="text-sm text-slate-700">
+                    <p className="text-sm text-ink-soft">
                         ¿Eliminar <strong>{saving.name}</strong>? No se puede deshacer.
                     </p>
                     <div className="flex gap-2">
-                        <Button onClick={() => void confirm()}>Eliminar</Button>
+                        <Button variant="danger" onClick={() => void confirm()}>
+                            Eliminar
+                        </Button>
                         <Button
                             variant="secondary"
                             onClick={() => {
@@ -871,7 +856,7 @@ function DeleteSaving({ saving }: { saving: SavingSchedule }): JSX.Element {
                 </div>
             ) : (
                 <Button
-                    variant="secondary"
+                    variant="danger"
                     onClick={() => {
                         setConfirming(true);
                     }}

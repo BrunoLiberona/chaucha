@@ -14,10 +14,10 @@ export function MonthPicker({
     onChange: (month: YearMonth) => void;
 }): JSX.Element {
     const step =
-        "flex size-10 items-center justify-center rounded-lg text-xl text-slate-600 transition hover:bg-slate-100 hover:text-slate-900";
+        "flex size-10 items-center justify-center rounded-full text-xl text-ink-soft transition hover:bg-sunken hover:text-ink focus-visible:outline-2 focus-visible:outline-primary";
 
     return (
-        <div className="flex items-center justify-between rounded-2xl bg-white p-2 shadow-sm">
+        <div className="flex items-center gap-1">
             <button
                 type="button"
                 aria-label="Mes anterior"
@@ -28,7 +28,10 @@ export function MonthPicker({
             >
                 ‹
             </button>
-            <p aria-live="polite" className="font-medium text-slate-900 first-letter:uppercase">
+            <p
+                aria-live="polite"
+                className="min-w-44 text-center text-lg font-semibold text-ink first-letter:uppercase"
+            >
                 {formatYearMonth(month)}
             </p>
             <button

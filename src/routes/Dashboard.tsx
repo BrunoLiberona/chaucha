@@ -2,12 +2,15 @@ import type { JSX } from "react";
 import { useEffect, useId, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { MonthPicker } from "../components/monthPicker";
+import { TypeIcon } from "../components/transactionType";
+import { Bar, EmptyState } from "../components/ui";
 import { monthFigures, type CategoryFigures } from "../lib/budget";
 import { isMirror } from "../lib/debts";
 import { useRememberSearch } from "../lib/listSearch";
 import { formatMoney } from "../lib/money";
 import { addDays, addMonths } from "../lib/recurrence";
 import { savingsOfMonth } from "../lib/savings";
+import { buttonClass } from "../lib/styles";
 import { syncHeadline } from "../lib/syncStatus";
 import { currentYearMonth, formatYearMonth } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
@@ -160,93 +163,89 @@ export default function Dashboard(): JSX.Element | null {
     const money = (amount: number): string =>
         (amount < 0 ? "-" : "") + formatMoney(Math.abs(amount), user.baseCurrency);
 
+    // The bands of what asks for the user, before anything else.
+    const bands: { to: string; text: string }[] = [
+        ...(notices > 0
+            ? [
+                  {
+                      to: "/avisos",
+                      text:
+                          notices === 1
+                              ? "1 aviso de tus conexiones"
+                              : `${String(notices)} avisos de tus conexiones`,
+                  },
+              ]
+            : []),
+        ...(awaiting > 0
+            ? [
+                  {
+                      to: "/deudas",
+                      text:
+                          awaiting === 1
+                              ? "1 deuda espera tu respuesta"
+                              : `${String(awaiting)} deudas esperan tu respuesta`,
+                  },
+              ]
+            : []),
+        ...(unanswered.length > 0
+            ? [
+                  {
+                      to: unanswered[0].contactId
+                          ? `/personas/${unanswered[0].contactId}`
+                          : "/personas",
+                      text:
+                          unanswered.length === 1
+                              ? "1 gasto compartido espera tu respuesta"
+                              : `${String(unanswered.length)} gastos compartidos esperan tu respuesta`,
+                  },
+              ]
+            : []),
+    ];
+    const over = figures.spent + figures.committed > figures.planned;
+
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
-            <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex flex-wrap items-center justify-between gap-2">
+        <div className="p-4 sm:p-8">
+            <div className="mx-auto w-full max-w-lg space-y-6 lg:max-w-5xl">
+                <header className="space-y-3">
                     <div>
-                        <h1 className="text-xl font-semibold text-slate-900">Hola, {user.name}</h1>
+                        <h1 className="text-2xl font-semibold tracking-tight text-ink">
+                            Hola, {user.name}
+                        </h1>
                         {/* An account backs the device even when it opened offline
                             and could not confirm the session (decision 62). One
                             whose session closed syncs nothing, and says so before
                             anything else (decision 122). */}
-                        {user.uid && !isSignedIn ? (
-                            <p className="text-sm font-medium text-amber-700">
-                                Tu sesión se cerró: no se sincroniza.{" "}
-                                <Link to="/entrar" className="underline underline-offset-2">
-                                    Iniciar sesión
-                                </Link>
-                            </p>
-                        ) : user.uid ? (
+                        {user.uid && !isSignedIn ? null : user.uid ? (
                             <Link
                                 to="/sincronizacion"
-                                className={`text-sm underline-offset-2 hover:underline ${syncHeadline(sync).warning ? "font-medium text-amber-700" : "text-slate-600"}`}
+                                className={`text-sm underline-offset-2 hover:underline ${syncHeadline(sync).warning ? "font-medium text-pending" : "text-muted"}`}
                             >
                                 {syncHeadline(sync).text}
                             </Link>
                         ) : (
-                            <p className="text-sm text-slate-600">
+                            <p className="text-sm text-muted">
                                 Modo local — solo en este dispositivo
                             </p>
                         )}
-                        {notices > 0 && (
-                            <Link
-                                to="/avisos"
-                                className="block text-sm font-medium text-amber-700 underline-offset-2 hover:underline"
-                            >
-                                {notices === 1
-                                    ? "1 aviso de tus conexiones"
-                                    : `${String(notices)} avisos de tus conexiones`}
-                            </Link>
-                        )}
-                        {awaiting > 0 && (
-                            <Link
-                                to="/deudas"
-                                className="block text-sm font-medium text-amber-700 underline-offset-2 hover:underline"
-                            >
-                                {awaiting === 1
-                                    ? "1 deuda espera tu respuesta"
-                                    : `${String(awaiting)} deudas esperan tu respuesta`}
-                            </Link>
-                        )}
-                        {unanswered.length > 0 && (
-                            <Link
-                                to={
-                                    unanswered[0].contactId
-                                        ? `/personas/${unanswered[0].contactId}`
-                                        : "/personas"
-                                }
-                                className="block text-sm font-medium text-amber-700 underline-offset-2 hover:underline"
-                            >
-                                {unanswered.length === 1
-                                    ? "1 gasto compartido espera tu respuesta"
-                                    : `${String(unanswered.length)} gastos compartidos esperan tu respuesta`}
-                            </Link>
-                        )}
                     </div>
-                    <nav className="flex flex-wrap gap-1">
-                        {(
-                            [
-                                ["/movimientos", "Movimientos"],
-                                ["/recurrentes", "Recurrentes"],
-                                ["/ahorros", "Ahorros"],
-                                ["/cuotas", "Cuotas"],
-                                ["/deudas", "Deudas"],
-                                ["/personas", "Personas"],
-                                ["/cuentas", "Cuentas"],
-                                ["/categorias", "Categorías"],
-                                ["/ajustes", "Ajustes"],
-                            ] as const
-                        ).map(([to, label]) => (
-                            <Link
-                                key={to}
-                                to={to}
-                                className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                            >
-                                {label}
+                    {user.uid && !isSignedIn && (
+                        <p className="rounded-xl border border-pending-line bg-pending-soft px-4 py-3 text-sm font-medium text-pending">
+                            Tu sesión se cerró: no se sincroniza.{" "}
+                            <Link to="/entrar" className="underline underline-offset-2">
+                                Iniciar sesión
                             </Link>
-                        ))}
-                    </nav>
+                        </p>
+                    )}
+                    {bands.map((band) => (
+                        <Link
+                            key={band.to + band.text}
+                            to={band.to}
+                            className="flex items-center justify-between gap-3 rounded-xl border border-pending-line bg-pending-soft px-4 py-3 text-sm font-medium text-pending transition hover:brightness-95"
+                        >
+                            {band.text}
+                            <span aria-hidden="true">›</span>
+                        </Link>
+                    ))}
                 </header>
 
                 <MonthPicker
@@ -257,172 +256,189 @@ export default function Dashboard(): JSX.Element | null {
                 />
 
                 {!ready ? (
-                    <p className="text-sm text-slate-500">Cargando…</p>
+                    <p className="text-sm text-muted">Cargando…</p>
                 ) : (
-                    <>
-                        <section
-                            aria-labelledby="month-summary"
-                            className="space-y-4 rounded-2xl bg-white p-6 shadow-sm"
-                        >
-                            <h2 id="month-summary" className="font-semibold text-slate-900">
-                                Presupuesto del mes
-                            </h2>
-                            <dl className="grid grid-cols-2 gap-4">
-                                <Figure
-                                    label="Presupuestado"
-                                    value={money(figures.planned)}
-                                    info="La suma de los presupuestos de tus categorías este mes."
-                                />
-                                <Figure
-                                    label="Gastado"
-                                    value={money(figures.spent)}
-                                    hint={
-                                        figures.adjudicated > 0
-                                            ? `Además pagaste ${money(figures.adjudicated)} por otros`
-                                            : undefined
-                                    }
-                                    info="Lo que gastaste para ti este mes. Lo que pagaste por otras personas no cuenta: queda en las deudas que te deben."
-                                />
-                                <Figure
-                                    label="Comprometido"
-                                    value={money(figures.committed)}
-                                    hint="Deudas y recurrencias pendientes"
-                                    info="Lo que debes y vence este mes, más las recurrencias de gasto que faltan. Pesa en el presupuesto desde ya."
-                                />
-                                <Figure
-                                    label="Disponible"
-                                    value={money(figures.available)}
-                                    hint="Presupuestado − gastado − comprometido"
-                                    info="Lo que te queda del presupuesto para gastar este mes."
-                                    alert={figures.available < 0}
-                                />
-                            </dl>
-                            <Progress
-                                spent={figures.spent}
-                                committed={figures.committed}
-                                planned={figures.planned}
-                            />
-                            <dl className="grid grid-cols-2 gap-4 border-t border-slate-100 pt-4">
-                                <Figure
-                                    label="Ingreso esperado"
-                                    value={money(figures.expectedIncome)}
-                                    hint={
-                                        figures.pendingIncome > 0
-                                            ? `${money(figures.income)} recibido, ${money(figures.pendingIncome)} por recibir`
-                                            : undefined
-                                    }
-                                    info="Lo que ya recibiste este mes más lo que esperan tus recurrencias de ingreso pendientes."
-                                />
-                                {figures.shortfall > 0 && (
-                                    <Figure
-                                        label="Sobregiro del mes anterior"
-                                        value={money(figures.shortfall)}
-                                        hint={`Cuentas corrientes y vista al cierre de ${previousMonth}`}
-                                        info="Lo que tus cuentas corrientes y vista terminaron sobregiradas el mes anterior. Lo pagas con el ingreso de este mes, así que se descuenta de lo que queda, sin tocar ninguna categoría."
-                                    />
-                                )}
-                                <Figure
-                                    label="Queda del ingreso"
-                                    value={money(figures.incomeLeft)}
-                                    hint={
-                                        figures.shortfall > 0
-                                            ? "Ingreso esperado − gastado − comprometido − sobregiro"
-                                            : "Ingreso esperado − gastado − comprometido"
-                                    }
-                                    info="Lo que te sobra del ingreso del mes, contando con que te devuelvan lo que pagaste por otros."
-                                    alert={figures.incomeLeft < 0}
-                                />
-                                {receivable > 0 && (
-                                    <Figure
-                                        label="Por cobrar"
-                                        value={money(receivable)}
-                                        hint="De este mes y los anteriores"
-                                        info="Lo que te deben hoy, de cualquier mes. Cobrarlo no cambia el presupuesto: entra al saldo de tus cuentas."
-                                    />
-                                )}
-                            </dl>
-                            <div className="flex flex-wrap gap-x-4 gap-y-1">
-                                {(figures.committed > 0 || figures.pendingIncome > 0) && (
-                                    <Link
-                                        to={pendingOfMonth}
-                                        className="inline-block text-sm font-medium text-slate-600 underline underline-offset-2 hover:text-slate-900"
-                                    >
-                                        Ver lo pendiente del mes
-                                    </Link>
-                                )}
-                                {receivable > 0 && (
-                                    <Link
-                                        to="/deudas?tipo=a-favor"
-                                        className="inline-block text-sm font-medium text-slate-600 underline underline-offset-2 hover:text-slate-900"
-                                    >
-                                        Ver lo que te deben
-                                    </Link>
-                                )}
-                            </div>
-                        </section>
-
-                        {saved.total > 0 && (
+                    <div className="space-y-6 lg:grid lg:grid-cols-2 lg:items-start lg:gap-6 lg:space-y-0">
+                        <div className="space-y-6">
                             <section
-                                aria-labelledby="month-savings"
-                                className="space-y-3 rounded-2xl bg-white p-6 shadow-sm"
+                                aria-labelledby="month-summary"
+                                className="space-y-5 rounded-2xl bg-surface p-6 shadow-sm"
                             >
-                                <h2 id="month-savings" className="font-semibold text-slate-900">
-                                    Ahorros del mes
+                                <h2 id="month-summary" className="text-sm font-medium text-muted">
+                                    Presupuesto del mes
                                 </h2>
-                                <dl className="grid grid-cols-2 gap-4">
+                                <dl className="space-y-4">
                                     <Figure
-                                        label="Ahorro del mes"
-                                        value={money(saved.total)}
+                                        prominent
+                                        label="Disponible"
+                                        value={money(figures.available)}
+                                        hint="Presupuestado − gastado − comprometido"
+                                        info="Lo que te queda del presupuesto para gastar este mes."
+                                        alert={figures.available < 0}
+                                    />
+                                    <Bar
+                                        total={figures.planned}
+                                        segments={[
+                                            {
+                                                value: figures.spent,
+                                                tone: over ? "danger" : "positive",
+                                            },
+                                            {
+                                                value: figures.committed,
+                                                tone: over ? "danger-soft" : "pending",
+                                            },
+                                        ]}
+                                    />
+                                    <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+                                        <Figure
+                                            dot={over ? "bg-danger-bar" : "bg-positive-bar"}
+                                            label="Gastado"
+                                            value={money(figures.spent)}
+                                            hint={
+                                                figures.adjudicated > 0
+                                                    ? `Además pagaste ${money(figures.adjudicated)} por otros`
+                                                    : undefined
+                                            }
+                                            info="Lo que gastaste para ti este mes. Lo que pagaste por otras personas no cuenta: queda en las deudas que te deben."
+                                        />
+                                        <Figure
+                                            dot={over ? "bg-danger-bar-soft" : "bg-pending-bar"}
+                                            label="Comprometido"
+                                            value={money(figures.committed)}
+                                            hint="Deudas y recurrencias pendientes"
+                                            info="Lo que debes y vence este mes, más las recurrencias de gasto que faltan. Pesa en el presupuesto desde ya."
+                                        />
+                                        <Figure
+                                            label="Presupuestado"
+                                            value={money(figures.planned)}
+                                            info="La suma de los presupuestos de tus categorías este mes."
+                                        />
+                                    </div>
+                                </dl>
+                                <dl className="grid grid-cols-2 gap-4 border-t border-line pt-5">
+                                    <Figure
+                                        label="Ingreso esperado"
+                                        value={money(figures.expectedIncome)}
                                         hint={
-                                            saved.pending > 0
-                                                ? `${money(saved.executed)} ahorrado, ${money(saved.pending)} por ahorrar`
+                                            figures.pendingIncome > 0
+                                                ? `${money(figures.income)} recibido, ${money(figures.pendingIncome)} por recibir`
                                                 : undefined
                                         }
-                                        info="Lo que tus ahorros apartan este mes, ya ahorrado o por ahorrar. No pesa en ninguna categoría."
+                                        info="Lo que ya recibiste este mes más lo que esperan tus recurrencias de ingreso pendientes."
                                     />
+                                    {figures.shortfall > 0 && (
+                                        <Figure
+                                            label="Sobregiro del mes anterior"
+                                            value={money(figures.shortfall)}
+                                            hint={`Cuentas corrientes y vista al cierre de ${previousMonth}`}
+                                            info="Lo que tus cuentas corrientes y vista terminaron sobregiradas el mes anterior. Lo pagas con el ingreso de este mes, así que se descuenta de lo que queda, sin tocar ninguna categoría."
+                                        />
+                                    )}
                                     <Figure
-                                        label="Del ingreso"
-                                        value={
-                                            figures.incomeLeft > 0
-                                                ? `${String(Math.round((saved.total / figures.incomeLeft) * 100))} %`
-                                                : "—"
+                                        label="Queda del ingreso"
+                                        value={money(figures.incomeLeft)}
+                                        hint={
+                                            figures.shortfall > 0
+                                                ? "Ingreso esperado − gastado − comprometido − sobregiro"
+                                                : "Ingreso esperado − gastado − comprometido"
                                         }
-                                        hint="Lo que el ahorro toma de lo que queda del ingreso"
-                                        info="El ahorro sale de lo que te sobra del ingreso, no del presupuesto de gastos. Sobre 100 % estás ahorrando más de lo que te sobra."
+                                        info="Lo que te sobra del ingreso del mes, contando con que te devuelvan lo que pagaste por otros."
+                                        alert={figures.incomeLeft < 0}
                                     />
+                                    {receivable > 0 && (
+                                        <Figure
+                                            label="Por cobrar"
+                                            value={money(receivable)}
+                                            hint="De este mes y los anteriores"
+                                            info="Lo que te deben hoy, de cualquier mes. Cobrarlo no cambia el presupuesto: entra al saldo de tus cuentas."
+                                        />
+                                    )}
                                 </dl>
-                                <Link
-                                    to="/ahorros"
-                                    className="inline-block text-sm font-medium text-slate-600 underline underline-offset-2 hover:text-slate-900"
-                                >
-                                    Ver tus ahorros
-                                </Link>
+                                {(figures.committed > 0 ||
+                                    figures.pendingIncome > 0 ||
+                                    receivable > 0) && (
+                                    <div className="flex flex-wrap gap-2">
+                                        {(figures.committed > 0 || figures.pendingIncome > 0) && (
+                                            <Link
+                                                to={pendingOfMonth}
+                                                className={buttonClass("secondary", "sm")}
+                                            >
+                                                Ver lo pendiente del mes
+                                            </Link>
+                                        )}
+                                        {receivable > 0 && (
+                                            <Link
+                                                to="/deudas?tipo=a-favor"
+                                                className={buttonClass("secondary", "sm")}
+                                            >
+                                                Ver lo que te deben
+                                            </Link>
+                                        )}
+                                    </div>
+                                )}
                             </section>
-                        )}
 
-                        <section
-                            aria-labelledby="by-category"
-                            className="rounded-2xl bg-white shadow-sm"
-                        >
-                            <h2
-                                id="by-category"
-                                className="px-6 pt-6 pb-2 font-semibold text-slate-900"
-                            >
+                            {saved.total > 0 && (
+                                <section
+                                    aria-labelledby="month-savings"
+                                    className="space-y-4 rounded-2xl border border-line p-6"
+                                >
+                                    <h2
+                                        id="month-savings"
+                                        className="text-sm font-medium text-muted"
+                                    >
+                                        Ahorros del mes
+                                    </h2>
+                                    <dl className="grid grid-cols-2 gap-4">
+                                        <Figure
+                                            label="Ahorro del mes"
+                                            value={money(saved.total)}
+                                            hint={
+                                                saved.pending > 0
+                                                    ? `${money(saved.executed)} ahorrado, ${money(saved.pending)} por ahorrar`
+                                                    : undefined
+                                            }
+                                            info="Lo que tus ahorros apartan este mes, ya ahorrado o por ahorrar. No pesa en ninguna categoría."
+                                        />
+                                        <Figure
+                                            label="Del ingreso"
+                                            value={
+                                                figures.incomeLeft > 0
+                                                    ? `${String(Math.round((saved.total / figures.incomeLeft) * 100))} %`
+                                                    : "—"
+                                            }
+                                            hint="Lo que el ahorro toma de lo que queda del ingreso"
+                                            info="El ahorro sale de lo que te sobra del ingreso, no del presupuesto de gastos. Sobre 100 % estás ahorrando más de lo que te sobra."
+                                        />
+                                    </dl>
+                                    <Link
+                                        to="/ahorros"
+                                        className="inline-block text-sm font-medium text-ink-soft underline-offset-2 hover:text-ink hover:underline"
+                                    >
+                                        Ver tus ahorros
+                                    </Link>
+                                </section>
+                            )}
+                        </div>
+
+                        <section aria-labelledby="by-category" className="space-y-3">
+                            <h2 id="by-category" className="text-lg font-semibold text-ink">
                                 Por categoría
                             </h2>
                             {figures.categories.length === 0 ? (
-                                <p className="px-6 pb-6 text-sm text-slate-600">
-                                    Este mes no tiene presupuesto ni gastos.{" "}
-                                    <Link
-                                        to="/categorias"
-                                        className="font-medium underline underline-offset-2"
-                                    >
-                                        Define tus presupuestos
-                                    </Link>
-                                    .
-                                </p>
+                                <EmptyState
+                                    title="Este mes no tiene presupuesto ni gastos."
+                                    action={
+                                        <Link
+                                            to="/categorias"
+                                            className={buttonClass("secondary", "sm")}
+                                        >
+                                            Define tus presupuestos
+                                        </Link>
+                                    }
+                                />
                             ) : (
-                                <ul className="divide-y divide-slate-100">
+                                <ul className="divide-y divide-line overflow-hidden rounded-2xl border border-line bg-surface">
                                     {figures.categories.map((category) => (
                                         <CategoryRow
                                             key={category.type.id}
@@ -435,7 +451,7 @@ export default function Dashboard(): JSX.Element | null {
                                 </ul>
                             )}
                         </section>
-                    </>
+                    </div>
                 )}
             </div>
         </div>
@@ -445,7 +461,8 @@ export default function Dashboard(): JSX.Element | null {
 /**
  * One figure of the month with its label, red when it went negative. What it
  * is opens beside the label on hovering, focusing or tapping it, since a
- * phone has no hover.
+ * phone has no hover. The prominent one is the answer the screen opens on,
+ * and a dot ties a figure to its part of the bar.
  */
 function Figure({
     label,
@@ -453,26 +470,33 @@ function Figure({
     hint,
     info,
     alert = false,
+    prominent = false,
+    dot,
 }: {
     label: string;
     value: string;
     hint?: string;
     info: string;
     alert?: boolean;
+    prominent?: boolean;
+    dot?: string;
 }): JSX.Element {
     const [open, setOpen] = useState(false);
     const tooltipId = useId();
 
     return (
-        <div>
-            <dt className="relative flex items-center gap-1 text-sm text-slate-500">
+        <div className="min-w-0">
+            <dt className="relative flex items-center gap-1.5 text-sm text-muted">
+                {dot && (
+                    <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${dot}`} />
+                )}
                 {label}
                 <button
                     type="button"
                     aria-label={`Qué es ${label}`}
                     aria-expanded={open}
                     aria-describedby={open ? tooltipId : undefined}
-                    className="rounded-full text-slate-400 hover:text-slate-600 focus-visible:text-slate-600"
+                    className="rounded-full text-muted opacity-60 hover:text-ink-soft hover:opacity-100 focus-visible:text-ink-soft focus-visible:opacity-100"
                     onClick={() => {
                         setOpen(true);
                     }}
@@ -506,54 +530,20 @@ function Figure({
                     <span
                         id={tooltipId}
                         role="tooltip"
-                        className="absolute top-full left-0 z-10 mt-1 w-64 rounded-lg bg-slate-900 px-3 py-2 text-xs text-white shadow-lg"
+                        className="absolute top-full left-0 z-10 mt-1 w-64 rounded-lg bg-ink px-3 py-2 text-xs text-canvas shadow-lg"
                     >
                         {info}
                     </span>
                 )}
             </dt>
             <dd
-                className={`text-lg font-semibold tabular-nums ${
-                    alert ? "text-red-700" : "text-slate-900"
-                }`}
+                className={`font-semibold tracking-tight tabular-nums ${
+                    prominent ? "text-4xl" : "text-lg"
+                } ${alert ? "text-danger" : "text-ink"}`}
             >
                 {value}
             </dd>
-            {hint && <dd className="text-xs text-slate-400">{hint}</dd>}
-        </div>
-    );
-}
-
-/**
- * How much of a budget is used, what was spent solid and what is committed
- * lighter after it. Once exceeded it fills up red, both parts in proportion to
- * each other; a missing budget with spending is exceeded too (decision 38).
- */
-function Progress({
-    spent,
-    committed,
-    planned,
-}: {
-    spent: number;
-    committed: number;
-    planned: number;
-}): JSX.Element {
-    const used = Math.max(spent, 0) + Math.max(committed, 0);
-    const over = used > planned;
-    const scale = Math.max(planned, used);
-    const percent = (amount: number): string =>
-        `${String(scale > 0 ? (Math.max(amount, 0) / scale) * 100 : 0)}%`;
-
-    return (
-        <div className="flex h-2 overflow-hidden rounded-full bg-slate-100" aria-hidden="true">
-            <div
-                className={`h-full ${over ? "bg-red-500" : "bg-emerald-500"}`}
-                style={{ width: percent(spent) }}
-            />
-            <div
-                className={`h-full ${over ? "bg-red-300" : "bg-emerald-300"}`}
-                style={{ width: percent(committed) }}
-            />
+            {hint && <dd className="text-xs text-muted">{hint}</dd>}
         </div>
     );
 }
@@ -561,11 +551,11 @@ function Progress({
 /**
  * A category of the month, linking to its movements, to its pending
  * occurrences, payable debts and cuotas of purchases in installments when it
- * has something committed, and to the
- * debts born from it when it adjudicated part of its spending, with what is
- * still to collect of them apart. What it committed shows added after what
- * it spent, since both weigh on its budget, and so do its subcategories'
- * listed under it.
+ * has something committed, and to the debts born from it when it adjudicated
+ * part of its spending, with what is still to collect of them apart. What it
+ * committed shows added after what it spent, since both weigh on its budget,
+ * and so do its subcategories' listed under it. Its bar fills up red once
+ * exceeded; a missing budget with spending is exceeded too (decision 38).
  */
 function CategoryRow({
     category,
@@ -592,32 +582,41 @@ function CategoryRow({
     } = category;
     const excess = spent + committed - (planned ?? 0);
     const committedOccurrences = committed - committedDebts - committedCuotas - committedShared;
+    const detail = "text-ink-soft underline-offset-2 hover:text-ink hover:underline";
 
     return (
-        <li className="px-6 py-4">
+        <li className="px-4 py-4">
             <Link
                 to={`/movimientos?mes=${month}&categoria=${type.id}`}
-                className="block space-y-2 rounded-lg transition hover:opacity-80"
+                className="-m-1 block space-y-2 rounded-lg p-1 transition hover:bg-subtle"
             >
                 <div className="flex items-center justify-between gap-3">
-                    <p className="flex min-w-0 items-center gap-2 font-medium text-slate-900">
-                        <span aria-hidden="true">{type.icon}</span>
+                    <p className="flex min-w-0 items-center gap-2.5 font-medium text-ink">
+                        <TypeIcon type={type} />
                         <span className="truncate">
                             {type.name}
                             {type.deletedAt ? " (eliminada)" : ""}
                         </span>
                     </p>
-                    <p className="shrink-0 text-sm text-slate-600 tabular-nums">
+                    <p className="shrink-0 text-sm text-ink-soft tabular-nums">
                         {money(spent)}
                         {committed > 0 && (
-                            <span className="text-slate-400"> + {money(committed)}</span>
+                            <span className="text-pending"> + {money(committed)}</span>
                         )}
-                        {planned === null ? " · sin presupuesto" : ` de ${money(planned)}`}
+                        <span className="text-muted">
+                            {planned === null ? " · sin presupuesto" : ` de ${money(planned)}`}
+                        </span>
                     </p>
                 </div>
-                <Progress spent={spent} committed={committed} planned={planned ?? 0} />
+                <Bar
+                    total={planned ?? 0}
+                    segments={[
+                        { value: spent, tone: over ? "danger" : "positive" },
+                        { value: committed, tone: over ? "danger-soft" : "pending" },
+                    ]}
+                />
                 {over && (
-                    <p className="text-sm font-medium text-red-700">Excedida por {money(excess)}</p>
+                    <p className="text-sm font-medium text-danger">Excedida por {money(excess)}</p>
                 )}
             </Link>
             {(committedOccurrences > 0 ||
@@ -625,43 +624,34 @@ function CategoryRow({
                 committedCuotas > 0 ||
                 committedShared > 0 ||
                 adjudicated > 0) && (
-                <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-slate-600">
+                <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm">
                     {committedOccurrences > 0 && (
-                        <Link
-                            to={`${pendingOfMonth}&categoria=${type.id}`}
-                            className="underline underline-offset-2 hover:text-slate-900"
-                        >
+                        <Link to={`${pendingOfMonth}&categoria=${type.id}`} className={detail}>
                             {money(committedOccurrences)} comprometido
                         </Link>
                     )}
                     {committedCuotas > 0 && (
-                        <Link
-                            to={`/cuotas?mes=${month}&categoria=${type.id}`}
-                            className="underline underline-offset-2 hover:text-slate-900"
-                        >
+                        <Link to={`/cuotas?mes=${month}&categoria=${type.id}`} className={detail}>
                             {money(committedCuotas)} en cuotas
                         </Link>
                     )}
                     {committedDebts > 0 && (
                         <Link
                             to={`/deudas?tipo=en-contra&vence=${month}&categoria=${type.id}`}
-                            className="underline underline-offset-2 hover:text-slate-900"
+                            className={detail}
                         >
                             {money(committedDebts)} en deudas por pagar
                         </Link>
                     )}
                     {committedShared > 0 && (
-                        <Link
-                            to="/personas"
-                            className="underline underline-offset-2 hover:text-slate-900"
-                        >
+                        <Link to="/personas" className={detail}>
                             {money(committedShared)} que te comparten
                         </Link>
                     )}
                     {adjudicated > 0 && (
                         <Link
                             to={`/deudas?tipo=a-favor&estado=todas&origen=${month}&categoria=${type.id}`}
-                            className="underline underline-offset-2 hover:text-slate-900"
+                            className={detail}
                         >
                             {money(adjudicated)} adjudicado a otros
                         </Link>
@@ -669,7 +659,7 @@ function CategoryRow({
                     {collectable > 0 && (
                         <Link
                             to={`/deudas?tipo=a-favor&origen=${month}&categoria=${type.id}`}
-                            className="underline underline-offset-2 hover:text-slate-900"
+                            className={detail}
                         >
                             {money(collectable)} por cobrar
                         </Link>
@@ -679,13 +669,13 @@ function CategoryRow({
             {category.children.length > 0 && (
                 <ul
                     aria-label={`Subcategorías de ${type.name}`}
-                    className="mt-3 space-y-1 border-l border-slate-200 pl-3 text-sm"
+                    className="mt-3 ml-4 space-y-1 border-l border-line pl-5 text-sm"
                 >
                     {category.children.map((child) => (
                         <li key={child.type.id}>
                             <Link
                                 to={`/movimientos?mes=${month}&categoria=${child.type.id}`}
-                                className="flex justify-between gap-3 text-slate-600 hover:text-slate-900"
+                                className="flex justify-between gap-3 py-0.5 text-ink-soft hover:text-ink"
                             >
                                 <span className="truncate">
                                     {child.type.name}
@@ -693,7 +683,7 @@ function CategoryRow({
                                 </span>
                                 <span
                                     className={`shrink-0 tabular-nums ${
-                                        child.over ? "font-medium text-red-700" : ""
+                                        child.over ? "font-medium text-danger" : ""
                                     }`}
                                 >
                                     {money(child.spent)}

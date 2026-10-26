@@ -106,13 +106,13 @@ describe("with no user on the device", () => {
     it("sends the dashboard to onboarding", () => {
         renderAt("/dashboard");
 
-        expect(screen.getByRole("heading", { name: "Bienvenido" })).toBeVisible();
+        expect(screen.getByRole("heading", { name: "Te damos la bienvenida" })).toBeVisible();
     });
 
     it("sends settings to onboarding too", () => {
         renderAt("/ajustes");
 
-        expect(screen.getByRole("heading", { name: "Bienvenido" })).toBeVisible();
+        expect(screen.getByRole("heading", { name: "Te damos la bienvenida" })).toBeVisible();
     });
 
     it("still allows signing in, for someone who has an account on another device", () => {

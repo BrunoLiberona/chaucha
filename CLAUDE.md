@@ -61,6 +61,8 @@ Lo que el linter exige:
 - Nada de promesas flotantes, ni `!` para silenciar un posible null, ni `==`.
 - `TODO`, `FIXME`, `HACK`, `HOTFIX`, `XXX`, `DEBUG`, `WIP` **en cualquier parte** de un comentario se avisan como deuda técnica. Antes miraba solo el comienzo porque los comentarios estaban en español, donde "todo" es una palabra corriente; ahora están en inglés.
 
+Los colores salen de los tokens de `src/index.css` (`canvas`, `surface`, `ink`, `muted`, `primary`, `pending`, `danger` y sus variantes), nunca de la paleta de Tailwind (`slate-900`, `red-600`): el modo oscuro es redefinir esos tokens según `prefers-color-scheme`, y una clase de la paleta se vería igual en los dos modos.
+
 Lo que el linter no puede verificar y hay que respetar igual:
 
 - **No sobre-modularizar.** No extraer una función auxiliar que se usa una sola vez, salvo que el padre quede demasiado largo o muy anidado. Tres líneas parecidas son mejores que una abstracción prematura.
@@ -138,7 +140,7 @@ Cómo está organizado, en el orden en que fluye una escritura:
 | Repositorios | `src/repositories/` | Lectura y escritura sobre la réplica, con las reglas de borrado y purgado |
 | Stores | `src/stores/` | Zustand. `session` para el usuario y la autenticación; uno por entidad para lo demás |
 | Nube | `src/services/sync.ts`, `src/services/pull.ts`, `src/services/push.ts`, `supabase/migrations/` | `sync.ts` adopta la sesión y corre el ciclo, que baja y después sube; `pull.ts` baja lo nuevo por `synced_at` y repite los purgados de `purges` (`0014_purges.sql`); `push.ts` agrupa la cola en unidades y la sube por `push_changes` (`0013_sync.sql`), que decide cada conflicto por `updatedAt` en una sola transacción de Postgres |
-| Pantallas | `src/routes/`, `src/components/` | Rutas en español (`/cuentas`, `/categorias`, `/ajustes`) protegidas por los guards de `App.tsx`. En la interfaz los tipos de transacción se llaman "categorías" |
+| Pantallas | `src/routes/`, `src/components/` | Rutas en español (`/cuentas`, `/categorias`, `/ajustes`) protegidas por los guards de `App.tsx`, dentro de `Shell` (`src/components/shell.tsx`), que pone la barra lateral o la inferior. Las piezas comunes están en `src/components/ui.tsx` y se ven juntas en `/diseno`, solo en desarrollo. En la interfaz los tipos de transacción se llaman "categorías" |
 
 Los montos se escriben al estilo chileno (punto de miles, coma decimal) y se leen solo con `parseAmount` de `src/lib/money.ts`, que rechaza lo ambiguo en vez de adivinar. Las fechas se escriben y muestran como DD/MM/AAAA con `DateInput` y `parseDay` (`src/lib/dates.ts`), nunca con `<input type="date">`, que sigue el idioma del navegador y en inglés muestra el mes primero.
 

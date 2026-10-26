@@ -11,6 +11,7 @@ import {
     DateInput,
     Field,
     Input,
+    SaveBar,
     Select,
 } from "../components/form";
 import { SplitsFieldset, type SplitsForm } from "../components/splits";
@@ -18,7 +19,6 @@ import { dayToText } from "../lib/dates";
 import { amountToText, formatAmountInput } from "../lib/money";
 import { RECURRENCE_LABELS, SCHEDULE_STATUS_LABELS } from "../lib/recurrence";
 import { recurringSchema, type RecurringFormValues, type RecurringValues } from "../lib/schemas";
-import { BACK } from "../lib/scroll";
 import { latestRate, timestampToDay } from "../lib/transactions";
 import { TYPE_KIND_LABELS, selectableTypes, typeLabel } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
@@ -37,6 +37,8 @@ import type {
     TransactionType,
     User,
 } from "../types";
+import { BackLink, PageHeader, Segmented } from "../components/ui";
+import { buttonClass } from "../lib/styles";
 
 /**
  * RF7: registering a recurring transaction (`/recurrentes/nueva`), or
@@ -82,22 +84,14 @@ export default function RecurringEditor(): JSX.Element | null {
     const items = transactions.flatMap((transaction) => transaction.items);
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">
-                        {id ? "Editar recurrencia" : "Nueva recurrencia"}
-                    </h1>
-                    <Link
-                        to="/recurrentes/todas"
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader
+                    title={id ? "Editar recurrencia" : "Nueva recurrencia"}
+                    back={<BackLink to="/recurrentes/todas" />}
+                />
 
-                {!ready && <p className="text-sm text-slate-500">Cargando…</p>}
+                {!ready && <p className="text-sm text-muted">Cargando…</p>}
 
                 {ready && id && !recurring && (
                     <Alert tone="info">
@@ -188,7 +182,7 @@ function RecurringStatus({ recurring }: { recurring: RecurringTransaction }): JS
                 )}
                 <Link
                     to={`/recurrentes?recurrencia=${recurring.id}&estado=todas`}
-                    className="inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                    className={buttonClass("ghost")}
                 >
                     Ver sus instancias
                 </Link>
@@ -386,33 +380,16 @@ function RecurringForm({
                 )}
 
                 <fieldset>
-                    <legend className="mb-1.5 text-sm font-medium text-slate-700">Termina</legend>
-                    <div className="grid grid-cols-3 gap-2">
-                        {(
-                            [
-                                ["NEVER", "Nunca"],
-                                ["DATE", "En una fecha"],
-                                ["COUNT", "Tras N veces"],
-                            ] as const
-                        ).map(([value, label]) => (
-                            <label
-                                key={value}
-                                className={`cursor-pointer rounded-lg border px-3 py-2 text-center text-sm transition ${
-                                    ending === value
-                                        ? "border-slate-900 bg-slate-900 text-white"
-                                        : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-                                }`}
-                            >
-                                <input
-                                    {...register("ending")}
-                                    type="radio"
-                                    value={value}
-                                    className="sr-only"
-                                />
-                                {label}
-                            </label>
-                        ))}
-                    </div>
+                    <legend className="mb-1.5 text-sm font-medium text-ink-soft">Termina</legend>
+                    <Segmented
+                        options={[
+                            ["NEVER", "Nunca"],
+                            ["DATE", "En una fecha"],
+                            ["COUNT", "Tras N veces"],
+                        ]}
+                        selected={ending}
+                        input={register("ending")}
+                    />
                 </fieldset>
 
                 {ending === "DATE" && (
@@ -467,7 +444,7 @@ function RecurringForm({
                         </Field>
                     ) : (
                         known !== null && (
-                            <p className="text-sm text-slate-600">
+                            <p className="text-sm text-ink-soft">
                                 Las instancias se proyectan con el último tipo de cambio que usaste
                                 en {currency}: {formatRate(known)} {user.baseCurrency}.
                             </p>
@@ -476,13 +453,15 @@ function RecurringForm({
 
                 {failure && <Alert>{failure}</Alert>}
 
-                <Button type="submit" disabled={isSubmitting}>
-                    {isSubmitting
-                        ? "Guardando…"
-                        : recurring
-                          ? "Guardar cambios"
-                          : "Registrar recurrencia"}
-                </Button>
+                <SaveBar>
+                    <Button type="submit" disabled={isSubmitting}>
+                        {isSubmitting
+                            ? "Guardando…"
+                            : recurring
+                              ? "Guardar cambios"
+                              : "Registrar recurrencia"}
+                    </Button>
+                </SaveBar>
             </form>
         </Card>
     );
@@ -595,11 +574,13 @@ function DeleteRecurring({ recurring }: { recurring: RecurringTransaction }): JS
         >
             {confirming ? (
                 <div className="space-y-3">
-                    <p className="text-sm text-slate-700">
+                    <p className="text-sm text-ink-soft">
                         ¿Eliminar <strong>{recurring.name}</strong>? No se puede deshacer.
                     </p>
                     <div className="flex gap-2">
-                        <Button onClick={() => void confirm()}>Eliminar</Button>
+                        <Button variant="danger" onClick={() => void confirm()}>
+                            Eliminar
+                        </Button>
                         <Button
                             variant="secondary"
                             onClick={() => {
@@ -612,7 +593,7 @@ function DeleteRecurring({ recurring }: { recurring: RecurringTransaction }): JS
                 </div>
             ) : (
                 <Button
-                    variant="secondary"
+                    variant="danger"
                     onClick={() => {
                         setConfirming(true);
                     }}

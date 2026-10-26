@@ -45,7 +45,7 @@ export default function Onboarding(): JSX.Element {
     if (mode === "choose") {
         return (
             <Screen
-                title="Bienvenido"
+                title="Te damos la bienvenida"
                 subtitle="Elige cómo quieres usar la aplicación. Puedes cambiar de opinión después."
             >
                 <div className="space-y-3">
@@ -68,11 +68,11 @@ export default function Onboarding(): JSX.Element {
                 </div>
 
                 {cloudAvailable && (
-                    <p className="mt-6 text-center text-sm text-slate-600">
+                    <p className="mt-6 text-center text-sm text-ink-soft">
                         ¿Ya tienes una cuenta?{" "}
                         <Link
                             to="/entrar"
-                            className="font-medium text-slate-900 underline underline-offset-2"
+                            className="font-medium text-ink underline underline-offset-2"
                         >
                             Inicia sesión
                         </Link>
@@ -113,10 +113,10 @@ function ModeCard({
             type="button"
             onClick={onClick}
             disabled={disabled}
-            className="w-full rounded-xl border border-slate-200 p-4 text-left transition hover:border-slate-400 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-slate-200 disabled:hover:bg-white"
+            className="w-full rounded-xl border border-line p-4 text-left transition hover:border-line-strong hover:bg-subtle disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:border-line disabled:hover:bg-surface"
         >
-            <span className="block font-medium text-slate-900">{title}</span>
-            <span className="mt-1 block text-sm text-slate-600">
+            <span className="block font-medium text-ink">{title}</span>
+            <span className="mt-1 block text-sm text-ink-soft">
                 {disabled && disabledReason ? disabledReason : description}
             </span>
         </button>

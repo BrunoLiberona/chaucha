@@ -11,15 +11,22 @@ import {
     DateInput,
     Field,
     Input,
+    SaveBar,
     Select,
 } from "../components/form";
 import { COMMON_CURRENCIES } from "../lib/currencies";
 import { dayToText } from "../lib/dates";
-import { DEBT_STATUS_LABELS, contactName, isMirror, remaining, surplus } from "../lib/debts";
+import {
+    DEBT_STATUS_LABELS,
+    DEBT_STATUS_TONES,
+    contactName,
+    isMirror,
+    remaining,
+    surplus,
+} from "../lib/debts";
 import { backTo } from "../lib/listSearch";
 import { amountToText, formatMoney, parseRate } from "../lib/money";
 import { debtSchema, type DebtFormValues, type DebtValues } from "../lib/schemas";
-import { BACK } from "../lib/scroll";
 import { latestRate, timestampToDay } from "../lib/transactions";
 import { formatYearMonth, selectableTypes, typeLabel } from "../lib/transactionTypes";
 import type { TransactionWithItems } from "../repositories/transactions";
@@ -30,6 +37,8 @@ import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, Contact, Debt, DebtPaymentNotice, TransactionType, User } from "../types";
+import { BackLink, Badge, PageHeader, Segmented } from "../components/ui";
+import { buttonClass } from "../lib/styles";
 
 /**
  * RF9: registering a debt (`/deudas/nueva`), or seeing, editing, paying,
@@ -89,22 +98,14 @@ export default function DebtEditor(): JSX.Element | null {
     const person = contacts.find((contact) => contact.id === debt?.contactId);
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">
-                        {id ? (debt?.name ?? "Deuda") : "Nueva deuda"}
-                    </h1>
-                    <Link
-                        to={backTo("/deudas")}
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader
+                    title={id ? (debt?.name ?? "Deuda") : "Nueva deuda"}
+                    back={<BackLink to={backTo("/deudas")} />}
+                />
 
-                {!ready && <p className="text-sm text-slate-500">Cargando…</p>}
+                {!ready && <p className="text-sm text-muted">Cargando…</p>}
 
                 {ready && id && !debt && (
                     <Alert tone="info">
@@ -237,28 +238,30 @@ function DebtStatus({
             <div className="space-y-4">
                 <dl className="grid grid-cols-3 gap-4">
                     <div>
-                        <dt className="text-sm text-slate-500">Monto</dt>
-                        <dd className="font-semibold text-slate-900 tabular-nums">
+                        <dt className="text-sm text-muted">Monto</dt>
+                        <dd className="font-semibold text-ink tabular-nums">
                             {money(debt.amount)}
                         </dd>
                     </div>
                     <div>
-                        <dt className="text-sm text-slate-500">
+                        <dt className="text-sm text-muted">
                             {debt.direction === "PAYABLE" ? "Pagado" : "Cobrado"}
                         </dt>
-                        <dd className="font-semibold text-slate-900 tabular-nums">
+                        <dd className="font-semibold text-ink tabular-nums">
                             {money(debt.paidAmount)}
                         </dd>
                     </div>
                     <div>
-                        <dt className="text-sm text-slate-500">Queda</dt>
-                        <dd className="font-semibold text-slate-900 tabular-nums">
+                        <dt className="text-sm text-muted">Queda</dt>
+                        <dd className="font-semibold text-ink tabular-nums">
                             {money(remaining(debt))}
                         </dd>
                     </div>
                 </dl>
-                <p className="text-sm text-slate-600">
-                    {DEBT_STATUS_LABELS[debt.status]}
+                <p className="text-sm text-ink-soft">
+                    <Badge tone={DEBT_STATUS_TONES[debt.status]}>
+                        {DEBT_STATUS_LABELS[debt.status]}
+                    </Badge>
                     {debt.dueDate && ` · vence el ${dayToText(debt.dueDate)}`}
                     {debt.paidAt &&
                         ` · saldada el ${dayToText(timestampToDay(debt.paidAt, user.timezone))}`}
@@ -271,16 +274,13 @@ function DebtStatus({
                             Esta deuda no tiene persona: asígnale una para poder pagarla.
                         </Alert>
                     ) : (
-                        <Link
-                            to={`/movimientos/nueva?deuda=${debt.id}`}
-                            className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
-                        >
+                        <Link to={`/movimientos/nueva?deuda=${debt.id}`} className={buttonClass()}>
                             {debt.direction === "PAYABLE" ? "Registrar pago" : "Registrar cobro"}
                         </Link>
                     ))}
 
                 {origin && (
-                    <p className="text-sm text-slate-600">
+                    <p className="text-sm text-ink-soft">
                         Adjudicada desde{" "}
                         <Link
                             to={`/movimientos/${origin.id}`}
@@ -298,7 +298,7 @@ function DebtStatus({
                 )}
 
                 {reversed && (
-                    <p className="text-sm text-slate-600">
+                    <p className="text-sm text-ink-soft">
                         Es el excedente de{" "}
                         <Link
                             to={`/deudas/${reversed.id}`}
@@ -336,13 +336,13 @@ function DebtStatus({
                 {payments.length > 0 && (
                     <ul
                         aria-label="Pagos"
-                        className="divide-y divide-slate-100 border-t border-slate-100 text-sm"
+                        className="divide-y divide-line border-t border-line text-sm"
                     >
                         {payments.map((payment) => (
                             <li key={payment.id}>
                                 <Link
                                     to={`/movimientos/${payment.id}`}
-                                    className="flex justify-between gap-3 py-2 text-slate-700 hover:text-slate-900"
+                                    className="flex justify-between gap-3 py-2 text-ink-soft hover:text-ink"
                                 >
                                     <span>
                                         {dayToText(
@@ -442,13 +442,13 @@ function PaymentNotices({
                 )}
                 <ul
                     aria-label="Pagos registrados por la otra persona"
-                    className="divide-y divide-slate-100 text-sm"
+                    className="divide-y divide-line text-sm"
                 >
                     {shown.map((notice) => {
                         const recordedIn = movement(notice);
                         return (
                             <li key={notice.id} className="space-y-1 py-2">
-                                <p className="flex justify-between gap-3 text-slate-700">
+                                <p className="flex justify-between gap-3 text-ink-soft">
                                     <span>
                                         {dayToText(timestampToDay(notice.paidAt, user.timezone))} ·{" "}
                                         {who} {verb}
@@ -458,7 +458,7 @@ function PaymentNotices({
                                     </span>
                                 </p>
                                 {notice.deletedAt && recordedIn && (
-                                    <p className="text-amber-700">
+                                    <p className="text-pending">
                                         {who} lo eliminó: tu{" "}
                                         <Link
                                             to={`/movimientos/${recordedIn.id}`}
@@ -472,7 +472,7 @@ function PaymentNotices({
                                 {!notice.deletedAt && recordedIn && (
                                     <Link
                                         to={`/movimientos/${recordedIn.id}`}
-                                        className="text-slate-600 underline underline-offset-2"
+                                        className="text-ink-soft underline underline-offset-2"
                                     >
                                         Anotado en tu cuenta
                                     </Link>
@@ -485,7 +485,7 @@ function PaymentNotices({
                                     </Button>
                                 )}
                                 {!notice.deletedAt && !recordedIn && usable.length === 0 && (
-                                    <p className="text-slate-500">
+                                    <p className="text-muted">
                                         Para anotarlo necesitas una cuenta en {debt.currency}.
                                     </p>
                                 )}
@@ -573,7 +573,7 @@ function SharedDebt({
                 }
             >
                 <div className="space-y-3">
-                    <p className="text-sm text-slate-700">
+                    <p className="text-sm text-ink-soft">
                         {
                             {
                                 PENDING:
@@ -636,7 +636,7 @@ function SharedDebt({
                 title={`Compartida con ${who}`}
                 description={`La ve en su App. Lo que cambies le llega, y si la eliminas se elimina también para ${who}.`}
             >
-                <p className="text-sm text-slate-700">
+                <p className="text-sm text-ink-soft">
                     {
                         {
                             PENDING: `Espera que ${who} la acepte. Mientras tanto no cuenta en tu presupuesto.`,
@@ -842,39 +842,22 @@ function DebtForm({
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
                 <fieldset disabled={cancelled} className="space-y-4">
                     <fieldset>
-                        <legend className="mb-1.5 text-sm font-medium text-slate-700">
+                        <legend className="mb-1.5 text-sm font-medium text-ink-soft">
                             Quién le debe a quién
                         </legend>
                         {debt?.originId != null ? (
-                            <p className="text-sm text-slate-600">
+                            <p className="text-sm text-ink-soft">
                                 Te la deben: se adjudicó desde una transacción tuya.
                             </p>
                         ) : (
-                            <div className="grid grid-cols-2 gap-2">
-                                {(
-                                    [
-                                        ["RECEIVABLE", "Me deben"],
-                                        ["PAYABLE", "Debo yo"],
-                                    ] as const
-                                ).map(([value, label]) => (
-                                    <label
-                                        key={value}
-                                        className={`cursor-pointer rounded-lg border px-3 py-2 text-center text-sm transition ${
-                                            direction === value
-                                                ? "border-slate-900 bg-slate-900 text-white"
-                                                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
-                                        }`}
-                                    >
-                                        <input
-                                            {...register("direction")}
-                                            type="radio"
-                                            value={value}
-                                            className="sr-only"
-                                        />
-                                        {label}
-                                    </label>
-                                ))}
-                            </div>
+                            <Segmented
+                                options={[
+                                    ["RECEIVABLE", "Me deben"],
+                                    ["PAYABLE", "Debo yo"],
+                                ]}
+                                selected={direction}
+                                input={register("direction")}
+                            />
                         )}
                     </fieldset>
 
@@ -1000,9 +983,15 @@ function DebtForm({
                 {message && <Alert tone={message.tone}>{message.text}</Alert>}
 
                 {!cancelled && (
-                    <Button type="submit" disabled={isSubmitting}>
-                        {isSubmitting ? "Guardando…" : debt ? "Guardar cambios" : "Registrar deuda"}
-                    </Button>
+                    <SaveBar>
+                        <Button type="submit" disabled={isSubmitting}>
+                            {isSubmitting
+                                ? "Guardando…"
+                                : debt
+                                  ? "Guardar cambios"
+                                  : "Registrar deuda"}
+                        </Button>
+                    </SaveBar>
                 )}
             </form>
         </Card>
@@ -1117,13 +1106,13 @@ function CloseDebt({
         >
             {confirming ? (
                 <div className="space-y-3">
-                    <p className="text-sm text-slate-700">
+                    <p className="text-sm text-ink-soft">
                         ¿{confirming === "cancel" ? "Anular" : "Eliminar"}{" "}
                         <strong>{debt.name}</strong>?{warning}
                         {confirming === "delete" && " No se puede deshacer."}
                     </p>
                     <div className="flex gap-2">
-                        <Button onClick={() => void confirm()}>
+                        <Button variant="danger" onClick={() => void confirm()}>
                             {confirming === "cancel" ? "Anular" : "Eliminar"}
                         </Button>
                         <Button
@@ -1149,7 +1138,7 @@ function CloseDebt({
                         </Button>
                     )}
                     <Button
-                        variant="secondary"
+                        variant="danger"
                         onClick={() => {
                             setConfirming("delete");
                         }}

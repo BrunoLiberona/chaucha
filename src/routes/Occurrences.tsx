@@ -5,7 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useSearchParams } from "react-router-dom";
 import { Alert, AmountInput, Button, DateInput, Field, Input, Select } from "../components/form";
 import { dayToText, parseDay } from "../lib/dates";
-import { backTo, useRememberSearch } from "../lib/listSearch";
+import { useRememberSearch } from "../lib/listSearch";
 import { NO_ACCOUNT } from "../lib/movementFilters";
 import { amountToText, formatMoney } from "../lib/money";
 import {
@@ -17,7 +17,6 @@ import {
 } from "../lib/occurrenceFilters";
 import { OCCURRENCE_STATUS_LABELS, occurrenceShares } from "../lib/recurrence";
 import { occurrenceSchema, type OccurrenceFormValues, type OccurrenceValues } from "../lib/schemas";
-import { BACK } from "../lib/scroll";
 import { timestampToDay } from "../lib/transactions";
 import { TYPE_KIND_LABELS, typeLabel } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
@@ -34,6 +33,8 @@ import type {
     TransactionType,
     User,
 } from "../types";
+import { buttonClass } from "../lib/styles";
+import { Badge, PageHeader } from "../components/ui";
 
 /**
  * RF7: the occurrences of the user's recurrences, pending by default, the
@@ -104,7 +105,7 @@ export default function Occurrences(): JSX.Element | null {
     // arrow, so it keeps the user known to be there.
     const list = (items: ScheduledOccurrence[]): JSX.Element => {
         return (
-            <ul className="divide-y divide-slate-100">
+            <ul className="divide-y divide-line">
                 {items.map((occurrence) => {
                     const parent = recurring.find(
                         (candidate) => candidate.id === occurrence.recurringTransactionId,
@@ -145,30 +146,15 @@ export default function Occurrences(): JSX.Element | null {
     };
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
-            <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">Recurrentes</h1>
-                    <Link
-                        to={backTo("/dashboard")}
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                    >
-                        Volver
-                    </Link>
-                </header>
+        <div className="p-4 sm:p-8">
+            <div className="mx-auto w-full max-w-lg space-y-4 lg:max-w-3xl">
+                <PageHeader title="Recurrentes" />
 
                 <div className="flex flex-wrap gap-2">
-                    <Link
-                        to="/recurrentes/nueva"
-                        className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
-                    >
+                    <Link to="/recurrentes/nueva" className={buttonClass()}>
                         Nueva recurrencia
                     </Link>
-                    <Link
-                        to="/recurrentes/todas"
-                        className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
-                    >
+                    <Link to="/recurrentes/todas" className={buttonClass("secondary")}>
                         Ver recurrencias
                     </Link>
                 </div>
@@ -200,10 +186,10 @@ export default function Occurrences(): JSX.Element | null {
                 )}
 
                 {!ready ? (
-                    <p className="text-sm text-slate-500">Cargando…</p>
+                    <p className="text-sm text-muted">Cargando…</p>
                 ) : shown.length === 0 ? (
-                    <section className="rounded-2xl bg-white p-6 shadow-sm">
-                        <p className="text-sm text-slate-600">
+                    <section className="rounded-2xl border border-line bg-surface p-6">
+                        <p className="text-sm text-ink-soft">
                             {recurring.length === 0
                                 ? "Todavía no registras transacciones recurrentes."
                                 : "Ninguna instancia coincide con los filtros."}
@@ -212,8 +198,8 @@ export default function Occurrences(): JSX.Element | null {
                 ) : (
                     <>
                         {past.length > 0 && (
-                            <details className="rounded-2xl bg-white shadow-sm">
-                                <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-slate-700">
+                            <details className="rounded-2xl border border-line bg-surface">
+                                <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-ink-soft">
                                     Meses anteriores ({past.length})
                                 </summary>
                                 {list(past)}
@@ -221,17 +207,17 @@ export default function Occurrences(): JSX.Element | null {
                         )}
                         <section
                             aria-label={grouped ? "Este mes" : undefined}
-                            className="rounded-2xl bg-white shadow-sm"
+                            className="rounded-2xl border border-line bg-surface"
                         >
                             {current.length > 0 ? (
                                 list(current)
                             ) : (
-                                <p className="p-6 text-sm text-slate-600">Nada este mes.</p>
+                                <p className="p-6 text-sm text-ink-soft">Nada este mes.</p>
                             )}
                         </section>
                         {future.length > 0 && (
-                            <details className="rounded-2xl bg-white shadow-sm">
-                                <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-slate-700">
+                            <details className="rounded-2xl border border-line bg-surface">
+                                <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-ink-soft">
                                     Próximos meses ({future.length})
                                 </summary>
                                 {list(future)}
@@ -320,9 +306,9 @@ function FilterPanel({
             onToggle={(event) => {
                 setOpen(event.currentTarget.open);
             }}
-            className="rounded-2xl bg-white shadow-sm"
+            className="rounded-2xl border border-line bg-surface"
         >
-            <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-slate-700">
+            <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-ink-soft">
                 Filtros
             </summary>
             <div className="space-y-4 px-4 pb-4">
@@ -475,18 +461,18 @@ function OccurrenceRow({
         <li className="space-y-2 p-4">
             <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0">
-                    <p className="flex items-center gap-2 font-medium text-slate-900">
+                    <p className="flex items-center gap-2 font-medium text-ink">
                         <span aria-hidden="true">{type?.icon}</span>
                         <span className="truncate">{recurring.name}</span>
                     </p>
-                    <p className="text-sm text-slate-600">
+                    <p className="text-sm text-ink-soft">
                         {dayToText(occurrence.date)}
                         {occurrence.date !== occurrence.scheduledDate &&
                             ` (era el ${dayToText(occurrence.scheduledDate)})`}
                         {type ? ` · ${typeLabel(type, types)}` : ""}
                     </p>
                     {shares.length > 0 && (
-                        <p className="text-xs text-slate-500">
+                        <p className="text-xs text-muted">
                             Tu parte{" "}
                             {formatMoney(
                                 occurrence.amount -
@@ -502,15 +488,23 @@ function OccurrenceRow({
                 </div>
                 <div className="shrink-0 text-right">
                     <p
-                        className={`font-medium tabular-nums ${income ? "text-emerald-700" : "text-slate-900"}`}
+                        className={`font-medium tabular-nums ${income ? "text-positive" : "text-ink"}`}
                     >
                         {formatMoney(occurrence.amount, recurring.currency)}
                     </p>
-                    <p
-                        className={`text-xs ${overdue ? "font-medium text-amber-700" : "text-slate-500"}`}
+                    <Badge
+                        tone={
+                            overdue
+                                ? "danger"
+                                : occurrence.status === "PENDING"
+                                  ? "pending"
+                                  : occurrence.status === "PAID"
+                                    ? "positive"
+                                    : "neutral"
+                        }
                     >
                         {overdue ? "Atrasada" : OCCURRENCE_STATUS_LABELS[occurrence.status]}
-                    </p>
+                    </Badge>
                 </div>
             </div>
 
@@ -518,16 +512,17 @@ function OccurrenceRow({
                 <div className="flex flex-wrap gap-1">
                     <Link
                         to={`/movimientos/nueva?instancia=${occurrence.id}`}
-                        className="inline-flex items-center justify-center rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800"
+                        className={buttonClass("primary", "sm")}
                     >
                         {income ? "Registrar" : "Pagar"}
                     </Link>
-                    <Button type="button" variant="ghost" onClick={() => void run(skip)}>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => void run(skip)}>
                         Omitir
                     </Button>
                     <Button
                         type="button"
                         variant="ghost"
+                        size="sm"
                         onClick={() => {
                             setEditing(true);
                         }}
@@ -547,15 +542,12 @@ function OccurrenceRow({
                 />
             )}
             {occurrence.status === "SKIPPED" && (
-                <Button type="button" variant="ghost" onClick={() => void run(unskip)}>
+                <Button type="button" variant="ghost" size="sm" onClick={() => void run(unskip)}>
                     Deshacer omisión
                 </Button>
             )}
             {occurrence.status === "PAID" && paymentId && (
-                <Link
-                    to={`/movimientos/${paymentId}`}
-                    className="inline-flex items-center justify-center rounded-lg px-4 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-                >
+                <Link to={`/movimientos/${paymentId}`} className={buttonClass("ghost", "sm")}>
                     Ver transacción
                 </Link>
             )}
@@ -612,7 +604,7 @@ function OccurrenceForm({
         <form
             onSubmit={handleSubmit(onSubmit)}
             aria-label="Editar instancia"
-            className="space-y-3 rounded-lg border border-slate-200 p-3"
+            className="space-y-3 rounded-lg border border-line p-3"
         >
             <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Fecha" error={errors.date?.message}>
@@ -628,7 +620,7 @@ function OccurrenceForm({
                 </Field>
             </div>
             {currency !== user.baseCurrency && (
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-muted">
                     Se proyecta con el último tipo de cambio de {currency}.
                 </p>
             )}

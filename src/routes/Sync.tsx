@@ -5,11 +5,11 @@ import { Button, Card } from "../components/form";
 import { dayToText } from "../lib/dates";
 import type { DiscardedEdit, SyncedTable } from "../lib/outbox";
 import { backTo } from "../lib/listSearch";
-import { BACK } from "../lib/scroll";
 import { syncHeadline } from "../lib/syncStatus";
 import { timestampToDay } from "../lib/transactions";
 import { useSession } from "../stores/session";
 import { useSync } from "../stores/sync";
+import { BackLink, PageHeader } from "../components/ui";
 
 /**
  * RF12: how the device is doing with the cloud, and what the user has to
@@ -105,34 +105,25 @@ export default function Sync(): JSX.Element | null {
     }
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
-            <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">Sincronización</h1>
-                    <Link
-                        to={backTo("/dashboard")}
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                    >
-                        Volver
-                    </Link>
-                </header>
+        <div className="p-4 sm:p-8">
+            <div className="mx-auto w-full max-w-lg space-y-4 lg:max-w-3xl">
+                <PageHeader title="Sincronización" back={<BackLink to={backTo("/dashboard")} />} />
 
                 {!isSignedIn && !user.uid ? (
                     <Card title="Estado">
-                        <p className="text-sm text-slate-600">
+                        <p className="text-sm text-ink-soft">
                             Este dispositivo no tiene cuenta: todo se guarda solo aquí.
                         </p>
                     </Card>
                 ) : (
                     <Card title="Estado">
                         <p
-                            className={`text-sm font-medium ${headline.warning ? "text-amber-700" : "text-slate-900"}`}
+                            className={`text-sm font-medium ${headline.warning ? "text-pending" : "text-ink"}`}
                         >
                             {headline.text}
                         </p>
                         {sync.lastSynced && (
-                            <p className="mt-1 text-sm text-slate-600">
+                            <p className="mt-1 text-sm text-ink-soft">
                                 Última sincronización: {when(sync.lastSynced)}
                             </p>
                         )}
@@ -153,13 +144,13 @@ export default function Sync(): JSX.Element | null {
                         title="Cambios reemplazados"
                         description="Otro dispositivo los cambió después y quedó su versión."
                     >
-                        <ul className="divide-y divide-slate-100 text-sm">
+                        <ul className="divide-y divide-line text-sm">
                             {sync.discardedEdits.map((edit) => (
                                 <li key={edit.id} className="py-2">
-                                    <p className="font-medium text-slate-900">
+                                    <p className="font-medium text-ink">
                                         {subject(edit.table, edit.row)}
                                     </p>
-                                    <p className="text-slate-600">
+                                    <p className="text-ink-soft">
                                         {reason(edit)} {when(edit.at)}
                                     </p>
                                 </li>
@@ -176,13 +167,13 @@ export default function Sync(): JSX.Element | null {
                         title="Cambios rechazados"
                         description="La nube no los aceptó. Siguen en este dispositivo y se reintentan cuando cambian, o con Sincronizar ahora."
                     >
-                        <ul className="divide-y divide-slate-100 text-sm">
+                        <ul className="divide-y divide-line text-sm">
                             {sync.refusedRows.map((row) => (
                                 <li key={`${row.table}:${row.rowId}`} className="py-2">
-                                    <p className="font-medium text-slate-900">
+                                    <p className="font-medium text-ink">
                                         {subject(row.table, row.row)}
                                     </p>
-                                    <p className="text-slate-600">{row.error}</p>
+                                    <p className="text-ink-soft">{row.error}</p>
                                 </li>
                             ))}
                         </ul>
@@ -194,10 +185,10 @@ export default function Sync(): JSX.Element | null {
                         title="Instancias pagadas dos veces"
                         description="Dos dispositivos las pagaron sin conexión. Se conservan los dos pagos: borra el que sobre."
                     >
-                        <ul className="divide-y divide-slate-100 text-sm">
+                        <ul className="divide-y divide-line text-sm">
                             {sync.paidTwice.map((paid) => (
                                 <li key={paid.occurrence.id} className="py-2">
-                                    <p className="font-medium text-slate-900">
+                                    <p className="font-medium text-ink">
                                         «{paid.name}» del {dayToText(paid.occurrence.date)}
                                     </p>
                                     <div className="mt-1 flex flex-wrap gap-3">
@@ -212,7 +203,7 @@ export default function Sync(): JSX.Element | null {
                                             <Link
                                                 key={to}
                                                 to={to}
-                                                className="font-medium text-slate-900 underline underline-offset-2"
+                                                className="font-medium text-ink underline underline-offset-2"
                                             >
                                                 Pago {at + 1}
                                             </Link>

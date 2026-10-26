@@ -6,7 +6,6 @@ import { dayToText } from "../lib/dates";
 import { DEBT_DIRECTION_LABELS, DEBT_PERMISSION_LABELS, remaining } from "../lib/debts";
 import { formatMoney, parseRate } from "../lib/money";
 import { overlappingRecurrence, projectedShares } from "../lib/recurrence";
-import { BACK } from "../lib/scroll";
 import { selectableTypes, typeLabel } from "../lib/transactionTypes";
 import { useContacts } from "../stores/contacts";
 import { useDebts } from "../stores/debts";
@@ -21,6 +20,7 @@ import {
     type SharedSeries,
     type User,
 } from "../types";
+import { BackLink, PageHeader } from "../components/ui";
 
 /**
  * RF8: one person of the circle (`/personas/:id`). Their name, their
@@ -66,22 +66,11 @@ export default function ContactEditor(): JSX.Element | null {
     ).size;
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">
-                        {contact?.name ?? "Persona"}
-                    </h1>
-                    <Link
-                        to="/personas"
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader title={contact?.name ?? "Persona"} back={<BackLink to="/personas" />} />
 
-                {!ready && <p className="text-sm text-slate-500">Cargando…</p>}
+                {!ready && <p className="text-sm text-muted">Cargando…</p>}
 
                 {ready && !contact && (
                     <Alert tone="info">
@@ -130,14 +119,14 @@ export default function ContactEditor(): JSX.Element | null {
                             description="Lo que le toca de las instancias pendientes que comparten. La deuda nace recién al pagar cada una."
                         >
                             {projected.length === 0 ? (
-                                <p className="text-sm text-slate-600">
+                                <p className="text-sm text-ink-soft">
                                     No comparte ninguna instancia pendiente contigo.
                                 </p>
                             ) : (
                                 <>
                                     <ul
                                         aria-label="Instancias compartidas"
-                                        className="divide-y divide-slate-100 text-sm"
+                                        className="divide-y divide-line text-sm"
                                     >
                                         {projected.map(
                                             ({ occurrence, recurring: parent, share }) => (
@@ -145,19 +134,19 @@ export default function ContactEditor(): JSX.Element | null {
                                                     key={occurrence.id}
                                                     className="flex justify-between gap-3 py-2"
                                                 >
-                                                    <span className="text-slate-700">
+                                                    <span className="text-ink-soft">
                                                         {dayToText(occurrence.date)} · {parent.name}
                                                     </span>
-                                                    <span className="shrink-0 text-slate-900 tabular-nums">
+                                                    <span className="shrink-0 text-ink tabular-nums">
                                                         {formatMoney(share.amount, parent.currency)}
                                                     </span>
                                                 </li>
                                             ),
                                         )}
                                     </ul>
-                                    <p className="mt-3 border-t border-slate-100 pt-3 text-sm text-slate-600">
+                                    <p className="mt-3 border-t border-line pt-3 text-sm text-ink-soft">
                                         En total{" "}
-                                        <strong className="text-slate-900 tabular-nums">
+                                        <strong className="text-ink tabular-nums">
                                             {formatMoney(total, user.baseCurrency)}
                                         </strong>
                                     </p>
@@ -246,7 +235,7 @@ function SharedWithYou({
             description={`Tu parte de cada pago. Cuando ${who} lo pague, te llega como deuda.`}
         >
             <div className="space-y-3">
-                <p className="text-sm text-slate-700">
+                <p className="text-sm text-ink-soft">
                     {
                         {
                             PENDING:
@@ -258,11 +247,11 @@ function SharedWithYou({
                 </p>
 
                 {pending.length > 0 && (
-                    <ul aria-label="Tus partes" className="divide-y divide-slate-100 text-sm">
+                    <ul aria-label="Tus partes" className="divide-y divide-line text-sm">
                         {pending.slice(0, 6).map((part) => (
                             <li key={part.id} className="flex justify-between gap-3 py-2">
-                                <span className="text-slate-700">{dayToText(part.date)}</span>
-                                <span className="shrink-0 text-slate-900 tabular-nums">
+                                <span className="text-ink-soft">{dayToText(part.date)}</span>
+                                <span className="shrink-0 text-ink tabular-nums">
                                     {formatMoney(part.amount, series.currency)}
                                 </span>
                             </li>
@@ -271,7 +260,7 @@ function SharedWithYou({
                 )}
 
                 {lookalike && (
-                    <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                    <div className="space-y-2 rounded-lg border border-pending-line bg-pending-soft p-3 text-sm text-pending">
                         <p>
                             Puede que ya lo tengas como tu recurrencia «{lookalike.name}». Si es lo
                             mismo, contaría dos veces.
@@ -390,33 +379,30 @@ function ContactDebts({
     return (
         <Card title="Deudas">
             {debts.length === 0 ? (
-                <p className="text-sm text-slate-600">No tienen deudas pendientes.</p>
+                <p className="text-sm text-ink-soft">No tienen deudas pendientes.</p>
             ) : (
                 <>
-                    <ul
-                        aria-label="Deudas pendientes"
-                        className="divide-y divide-slate-100 text-sm"
-                    >
+                    <ul aria-label="Deudas pendientes" className="divide-y divide-line text-sm">
                         {debts.map((debt) => (
                             <li key={debt.id}>
                                 <Link
                                     to={`/deudas/${debt.id}`}
-                                    className="flex justify-between gap-3 py-2 text-slate-700 hover:text-slate-900"
+                                    className="flex justify-between gap-3 py-2 text-ink-soft hover:text-ink"
                                 >
                                     <span>
                                         {DEBT_DIRECTION_LABELS[debt.direction]} · {debt.name}
                                         {debt.dueDate && ` · vence ${dayToText(debt.dueDate)}`}
                                     </span>
-                                    <span className="shrink-0 text-slate-900 tabular-nums">
+                                    <span className="shrink-0 text-ink tabular-nums">
                                         {formatMoney(remaining(debt), debt.currency)}
                                     </span>
                                 </Link>
                             </li>
                         ))}
                     </ul>
-                    <p className="mt-3 border-t border-slate-100 pt-3 text-sm text-slate-600">
+                    <p className="mt-3 border-t border-line pt-3 text-sm text-ink-soft">
                         {balance >= 0 ? "Te debe" : "Le debes"}{" "}
-                        <strong className="text-slate-900 tabular-nums">
+                        <strong className="text-ink tabular-nums">
                             {formatMoney(Math.abs(balance), baseCurrency)}
                         </strong>
                     </p>
@@ -425,13 +411,13 @@ function ContactDebts({
             <div className="mt-3 flex flex-wrap gap-3 text-sm">
                 <Link
                     to={`/deudas/nueva?persona=${contact.id}`}
-                    className="font-medium text-slate-900 underline underline-offset-2"
+                    className="font-medium text-ink underline underline-offset-2"
                 >
                     Nueva deuda
                 </Link>
                 <Link
                     to={`/deudas?persona=${contact.id}&estado=todas`}
-                    className="text-slate-600 underline underline-offset-2 hover:text-slate-900"
+                    className="text-ink-soft underline underline-offset-2 hover:text-ink"
                 >
                     Ver todas sus deudas
                 </Link>
@@ -489,7 +475,7 @@ function ContactConnection({
     if (localOnly) {
         return (
             <Card title="Cuenta en la App">
-                <p className="text-sm text-slate-600">
+                <p className="text-sm text-ink-soft">
                     Para conectarte con su cuenta de la App necesitas una cuenta tuya.{" "}
                     <Link to="/ajustes" className="font-medium underline underline-offset-2">
                         Crearla en Ajustes
@@ -502,7 +488,7 @@ function ContactConnection({
     return (
         <Card title="Cuenta en la App">
             <div className="space-y-3">
-                <p className="text-sm text-slate-700">
+                <p className="text-sm text-ink-soft">
                     {
                         {
                             ACCEPTED:
@@ -537,9 +523,9 @@ function ContactConnection({
                 </Field>
 
                 {link && (
-                    <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
-                        <p className="text-slate-700">Mándale este enlace:</p>
-                        <p className="font-mono text-xs break-all text-slate-900">{link}</p>
+                    <div className="space-y-2 rounded-lg border border-line bg-subtle p-3 text-sm">
+                        <p className="text-ink-soft">Mándale este enlace:</p>
+                        <p className="font-mono text-xs break-all text-ink">{link}</p>
                         <Button
                             variant="secondary"
                             onClick={() =>
@@ -556,7 +542,7 @@ function ContactConnection({
                 {message && <Alert tone={message.tone}>{message.text}</Alert>}
 
                 {contact.status === "ACCEPTED" && confirming && (
-                    <div className="space-y-2 text-sm text-slate-700">
+                    <div className="space-y-2 text-sm text-ink-soft">
                         <p>
                             ¿Desvincular a <strong>{contact.name}</strong>? Dejan de estar
                             conectados y se le avisa. Las deudas que ya tienen se quedan, cada uno
@@ -587,7 +573,7 @@ function ContactConnection({
                 )}
                 {contact.status === "ACCEPTED" && !confirming && (
                     <Button
-                        variant="secondary"
+                        variant="danger"
                         onClick={() => {
                             setConfirming(true);
                         }}
@@ -717,7 +703,7 @@ function DeleteContact({
         >
             {confirming ? (
                 <div className="space-y-3">
-                    <p className="text-sm text-slate-700">
+                    <p className="text-sm text-ink-soft">
                         ¿Eliminar a <strong>{contact.name}</strong>?
                         {sharedCount > 0 &&
                             ` Comparte ${String(sharedCount)} ${
@@ -725,7 +711,9 @@ function DeleteContact({
                             } contigo, y su parte sigue vigente hasta que la quites.`}
                     </p>
                     <div className="flex gap-2">
-                        <Button onClick={() => void confirm()}>Eliminar</Button>
+                        <Button variant="danger" onClick={() => void confirm()}>
+                            Eliminar
+                        </Button>
                         <Button
                             variant="secondary"
                             onClick={() => {
@@ -738,7 +726,7 @@ function DeleteContact({
                 </div>
             ) : (
                 <Button
-                    variant="secondary"
+                    variant="danger"
                     onClick={() => {
                         setConfirming(true);
                     }}

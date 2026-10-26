@@ -39,15 +39,15 @@ export default function ConfirmEmail(): JSX.Element | null {
     return (
         <Screen title="Confirma tu correo" subtitle={<ConfirmationPending />}>
             <div className="space-y-4">
-                <p className="text-sm text-slate-600">
+                <p className="text-sm text-ink-soft">
                     La aplicación se abre cuando confirmes{" "}
-                    <span className="font-medium text-slate-900">{pending.email}</span>. Si abriste
-                    el enlace en otro navegador o dispositivo, vuelve aquí y toca «Ya lo confirmé».
+                    <span className="font-medium text-ink">{pending.email}</span>. Si abriste el
+                    enlace en otro navegador o dispositivo, vuelve aquí y toca «Ya lo confirmé».
                 </p>
 
                 <ResendConfirmation email={pending.email} />
 
-                <div className="flex flex-wrap gap-2 border-t border-slate-200 pt-4">
+                <div className="flex flex-wrap gap-2 border-t border-line pt-4">
                     <Button
                         type="button"
                         onClick={() => {
@@ -67,8 +67,8 @@ export default function ConfirmEmail(): JSX.Element | null {
                     </Button>
                 </div>
 
-                <div className="border-t border-slate-200 pt-4">
-                    <p className="text-sm text-slate-600">
+                <div className="border-t border-line pt-4">
+                    <p className="text-sm text-ink-soft">
                         También puedes seguir sin cuenta: tus datos quedan solo en este dispositivo,
                         y la cuenta se puede crear más adelante desde Ajustes.
                     </p>

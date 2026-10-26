@@ -3,10 +3,9 @@ import { useEffect, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { Alert, Button, Card, Field, Input, Select } from "../components/form";
+import { Alert, Button, Card, Field, Input, SaveBar, Select } from "../components/form";
 import { TypeIcon } from "../components/transactionType";
 import { TypeBudget } from "../components/typeBudget";
-import { BACK } from "../lib/scroll";
 import { TYPE_COLORS, TYPE_ICONS, TYPE_KIND_LABELS } from "../lib/transactionTypes";
 import {
     transactionTypeSchema,
@@ -15,6 +14,7 @@ import {
 } from "../lib/schemas";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { TransactionType } from "../types";
+import { BackLink, PageHeader } from "../components/ui";
 
 /**
  * RF3: registering a type (`/categorias/nueva`), or editing one with its budget
@@ -36,20 +36,11 @@ export default function TransactionTypeEditor(): JSX.Element {
     const title = id ? "Editar categoría" : "Nueva categoría";
 
     return (
-        <div className="min-h-dvh bg-slate-100 p-4 sm:p-8">
+        <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <header className="flex items-center justify-between">
-                    <h1 className="text-xl font-semibold text-slate-900">{title}</h1>
-                    <Link
-                        to="/categorias"
-                        state={BACK}
-                        className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-200 hover:text-slate-900"
-                    >
-                        Volver
-                    </Link>
-                </header>
+                <PageHeader title={title} back={<BackLink to="/categorias" />} />
 
-                {status !== "ready" && <p className="text-sm text-slate-500">Cargando…</p>}
+                {status !== "ready" && <p className="text-sm text-muted">Cargando…</p>}
 
                 {status === "ready" && id && !type && (
                     <Alert tone="info">
@@ -184,7 +175,7 @@ function TypeForm({
                 </div>
 
                 {parentLock ? (
-                    <p className="text-sm text-slate-600">{parentLock}</p>
+                    <p className="text-sm text-ink-soft">{parentLock}</p>
                 ) : (
                     <Field
                         label="Subcategoría de"
@@ -210,7 +201,7 @@ function TypeForm({
                 )}
 
                 {kindLocked ? (
-                    <p className="text-sm text-slate-600">
+                    <p className="text-sm text-ink-soft">
                         Naturaleza: <strong>{TYPE_KIND_LABELS[kind]}</strong>
                         {parent && ", la de su categoría principal"}.
                     </p>
@@ -231,7 +222,7 @@ function TypeForm({
                 )}
 
                 <fieldset>
-                    <legend className="mb-1.5 text-sm font-medium text-slate-700">Ícono</legend>
+                    <legend className="mb-1.5 text-sm font-medium text-ink-soft">Ícono</legend>
                     <div className="grid grid-cols-9 gap-1">
                         {TYPE_ICONS.map((emoji) => (
                             <button
@@ -242,7 +233,7 @@ function TypeForm({
                                 onClick={() => {
                                     setValue("icon", emoji, { shouldValidate: true });
                                 }}
-                                className={`flex aspect-square items-center justify-center rounded-lg text-lg transition hover:bg-slate-100 ${icon === emoji ? "bg-slate-200 ring-2 ring-slate-900" : ""}`}
+                                className={`flex aspect-square items-center justify-center rounded-lg text-lg transition hover:bg-sunken ${icon === emoji ? "bg-pressed ring-2 ring-primary" : ""}`}
                             >
                                 {emoji}
                             </button>
@@ -256,7 +247,7 @@ function TypeForm({
                 </fieldset>
 
                 <fieldset>
-                    <legend className="mb-1.5 text-sm font-medium text-slate-700">Color</legend>
+                    <legend className="mb-1.5 text-sm font-medium text-ink-soft">Color</legend>
                     <div className="flex flex-wrap gap-2">
                         {TYPE_COLORS.map((option) => (
                             <input
@@ -265,7 +256,7 @@ function TypeForm({
                                 {...register("color")}
                                 value={option.value}
                                 aria-label={option.label}
-                                className="size-8 cursor-pointer appearance-none rounded-full ring-slate-900 ring-offset-2 transition checked:ring-2"
+                                className="size-8 cursor-pointer appearance-none rounded-full ring-primary ring-offset-2 transition checked:ring-2"
                                 style={{ backgroundColor: option.value }}
                             />
                         ))}
@@ -288,15 +279,17 @@ function TypeForm({
 
                 {failure && <Alert>{failure}</Alert>}
 
-                <Button type="submit" disabled={isSubmitting}>
-                    {isSubmitting
-                        ? "Guardando…"
-                        : reclassifies
-                          ? "Guardar y reclasificar"
-                          : type
-                            ? "Guardar cambios"
-                            : "Crear categoría"}
-                </Button>
+                <SaveBar>
+                    <Button type="submit" disabled={isSubmitting}>
+                        {isSubmitting
+                            ? "Guardando…"
+                            : reclassifies
+                              ? "Guardar y reclasificar"
+                              : type
+                                ? "Guardar cambios"
+                                : "Crear categoría"}
+                    </Button>
+                </SaveBar>
             </form>
         </Card>
     );
@@ -343,12 +336,14 @@ function DeleteType({
         >
             {confirming ? (
                 <div className="space-y-3">
-                    <p className="text-sm text-slate-700">
+                    <p className="text-sm text-ink-soft">
                         ¿Eliminar <strong>{type.name}</strong>? Podrás restaurarla desde la lista de
                         categorías.
                     </p>
                     <div className="flex gap-2">
-                        <Button onClick={() => void confirm()}>Eliminar</Button>
+                        <Button variant="danger" onClick={() => void confirm()}>
+                            Eliminar
+                        </Button>
                         <Button
                             variant="secondary"
                             onClick={() => {
@@ -361,7 +356,7 @@ function DeleteType({
                 </div>
             ) : (
                 <Button
-                    variant="secondary"
+                    variant="danger"
                     onClick={() => {
                         setConfirming(true);
                     }}
