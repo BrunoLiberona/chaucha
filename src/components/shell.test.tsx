@@ -18,6 +18,7 @@ function renderAt(path: string): void {
             <Routes>
                 <Route element={<Shell />}>
                     <Route path="/dashboard" element={<p>Pantalla de inicio</p>} />
+                    <Route path="/movimientos" element={<p>Lista de movimientos</p>} />
                     <Route path="/movimientos/nueva" element={<p>Formulario</p>} />
                     <Route path="/categorias" element={<p>Pantalla de categorías</p>} />
                 </Route>
@@ -51,6 +52,32 @@ describe("the phone's bottom bar", () => {
 
         expect(screen.queryByRole("navigation", { name: "Más secciones" })).toBeNull();
         expect(screen.getByText("Pantalla de inicio")).toBeInTheDocument();
+    });
+
+    it("stays closed on coming back to where it was left open", async () => {
+        const events = userEvent.setup();
+        renderAt("/dashboard");
+
+        // Open on Inicio, then leave through the bar itself and come back.
+        await events.click(screen.getByRole("button", { name: "Más" }));
+        // The sidebar comes first; the bottom bar is the second "Secciones".
+        const [, bar] = screen.getAllByRole("navigation", { name: "Secciones" });
+        await events.click(within(bar).getByRole("link", { name: "Movimientos" }));
+        await events.click(within(bar).getByRole("link", { name: "Inicio" }));
+
+        expect(screen.getByText("Pantalla de inicio")).toBeInTheDocument();
+        expect(screen.queryByRole("navigation", { name: "Más secciones" })).toBeNull();
+    });
+
+    it("holds the page still while open, so only the menu is in play", async () => {
+        const events = userEvent.setup();
+        renderAt("/dashboard");
+
+        await events.click(screen.getByRole("button", { name: "Más" }));
+        expect(document.body.style.overflow).toBe("hidden");
+
+        await events.keyboard("{Escape}");
+        expect(document.body.style.overflow).toBe("");
     });
 
     it("steps aside on a form, so it never covers the button that saves it", () => {
