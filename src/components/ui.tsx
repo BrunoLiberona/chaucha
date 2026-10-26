@@ -88,7 +88,13 @@ export function Segmented({
                             : "text-ink-soft hover:text-ink"
                     }`}
                 >
-                    <input {...input} type="radio" value={value} className="sr-only" />
+                    <input
+                        {...input}
+                        type="radio"
+                        value={value}
+                        checked={selected === value}
+                        className="sr-only"
+                    />
                     {label}
                 </label>
             ))}

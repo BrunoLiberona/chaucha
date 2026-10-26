@@ -61,7 +61,7 @@ Lo que el linter exige:
 - Nada de promesas flotantes, ni `!` para silenciar un posible null, ni `==`.
 - `TODO`, `FIXME`, `HACK`, `HOTFIX`, `XXX`, `DEBUG`, `WIP` **en cualquier parte** de un comentario se avisan como deuda técnica. Antes miraba solo el comienzo porque los comentarios estaban en español, donde "todo" es una palabra corriente; ahora están en inglés.
 
-Los colores salen de los tokens de `src/index.css` (`canvas`, `surface`, `ink`, `muted`, `primary`, `pending`, `danger` y sus variantes), nunca de la paleta de Tailwind (`slate-900`, `red-600`): el modo oscuro es redefinir esos tokens según `prefers-color-scheme`, y una clase de la paleta se vería igual en los dos modos.
+Los colores salen de los tokens de `src/index.css` (`canvas`, `surface`, `ink`, `muted`, `primary`, `pending`, `danger` y sus variantes), nunca de la paleta de Tailwind (`slate-900`, `red-600`): el modo oscuro es redefinir esos tokens bajo `data-theme="dark"`, que pone `src/lib/theme.ts` según el equipo o lo elegido en Ajustes (decisión 123), y una clase de la paleta se vería igual en los dos modos.
 
 Lo que el linter no puede verificar y hay que respetar igual:
 
