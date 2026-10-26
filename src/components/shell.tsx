@@ -129,9 +129,11 @@ function SectionLink({ to, label }: { to: string; label: string }): JSX.Element 
  * tapping outside.
  */
 function BottomBar(): JSX.Element {
-    // Open on the screen it was opened from, so going to another closes it.
+    // Open on the screen it was opened from. Leaving that screen forgets it,
+    // so coming back finds it closed.
     const { pathname } = useLocation();
     const [openOn, setOpenOn] = useState<string | null>(null);
+    if (openOn !== null && openOn !== pathname) setOpenOn(null);
     const open = openOn === pathname;
     const pinned = SECTIONS.flatMap((section) => section.items).filter((item) =>
         PINNED.includes(item.to),
@@ -141,6 +143,15 @@ function BottomBar(): JSX.Element {
         items: section.items.filter((item) => !PINNED.includes(item.to)),
     })).filter((section) => section.items.length > 0);
     const inOthers = others.some((section) => section.items.some((item) => item.to === pathname));
+
+    // While it is open the page behind holds still: only the menu scrolls.
+    useEffect(() => {
+        if (!open) return;
+        document.body.style.overflow = "hidden";
+        return () => {
+            document.body.style.overflow = "";
+        };
+    }, [open]);
 
     // Escape closes it as well.
     useEffect(() => {
@@ -166,7 +177,7 @@ function BottomBar(): JSX.Element {
                     <nav
                         id="more-sections"
                         aria-label="Más secciones"
-                        className="absolute inset-x-3 bottom-20 space-y-4 rounded-2xl bg-surface p-4 shadow-lg"
+                        className="absolute inset-x-3 bottom-20 max-h-[calc(100dvh-7rem)] space-y-4 overflow-y-auto overscroll-contain rounded-2xl bg-surface p-4 shadow-lg"
                         onClick={(event) => {
                             event.stopPropagation();
                         }}
