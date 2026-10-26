@@ -16,7 +16,14 @@ import {
 } from "../components/form";
 import { COMMON_CURRENCIES } from "../lib/currencies";
 import { dayToText } from "../lib/dates";
-import { DEBT_STATUS_LABELS, contactName, isMirror, remaining, surplus } from "../lib/debts";
+import {
+    DEBT_STATUS_LABELS,
+    DEBT_STATUS_TONES,
+    contactName,
+    isMirror,
+    remaining,
+    surplus,
+} from "../lib/debts";
 import { backTo } from "../lib/listSearch";
 import { amountToText, formatMoney, parseRate } from "../lib/money";
 import { debtSchema, type DebtFormValues, type DebtValues } from "../lib/schemas";
@@ -30,7 +37,7 @@ import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, Contact, Debt, DebtPaymentNotice, TransactionType, User } from "../types";
-import { BackLink, PageHeader, Segmented } from "../components/ui";
+import { BackLink, Badge, PageHeader, Segmented } from "../components/ui";
 import { buttonClass } from "../lib/styles";
 
 /**
@@ -252,7 +259,9 @@ function DebtStatus({
                     </div>
                 </dl>
                 <p className="text-sm text-ink-soft">
-                    {DEBT_STATUS_LABELS[debt.status]}
+                    <Badge tone={DEBT_STATUS_TONES[debt.status]}>
+                        {DEBT_STATUS_LABELS[debt.status]}
+                    </Badge>
                     {debt.dueDate && ` · vence el ${dayToText(debt.dueDate)}`}
                     {debt.paidAt &&
                         ` · saldada el ${dayToText(timestampToDay(debt.paidAt, user.timezone))}`}

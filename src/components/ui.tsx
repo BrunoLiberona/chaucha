@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import type { LinkProps, To } from "react-router-dom";
 import { formatMoney, signedMoney } from "../lib/money";
 import { BACK } from "../lib/scroll";
+import type { Tone } from "../lib/styles";
 import type { Currency } from "../types";
 
 /**
@@ -152,8 +153,6 @@ export function Amount({
         </span>
     );
 }
-
-export type Tone = "neutral" | "positive" | "pending" | "danger";
 
 /**
  * A short state next to what it describes: pending, paid, overdue. Each state

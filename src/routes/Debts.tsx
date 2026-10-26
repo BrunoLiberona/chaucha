@@ -6,6 +6,7 @@ import { dayToText, parseDay } from "../lib/dates";
 import {
     DEBT_DIRECTION_LABELS,
     DEBT_STATUS_LABELS,
+    DEBT_STATUS_TONES,
     NO_CONTACT,
     contactName,
     debtDays,
@@ -28,7 +29,7 @@ import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Contact, Debt } from "../types";
 import { buttonClass } from "../lib/styles";
-import { PageHeader } from "../components/ui";
+import { Badge, PageHeader } from "../components/ui";
 
 /**
  * RF9: the debts with the people of the circle, what they owe the user and
@@ -348,8 +349,10 @@ function DebtRow({ debt, contacts }: { debt: Debt; contacts: Contact[] }): JSX.E
                     <p className="font-medium text-ink tabular-nums">
                         {formatMoney(remaining(debt), debt.currency)}
                     </p>
-                    <p className="text-xs text-muted">
-                        {DEBT_STATUS_LABELS[debt.status]}
+                    <p className="mt-0.5 text-xs text-muted">
+                        <Badge tone={DEBT_STATUS_TONES[debt.status]}>
+                            {DEBT_STATUS_LABELS[debt.status]}
+                        </Badge>
                         {debt.paidAmount > 0 &&
                             debt.status !== "PAID" &&
                             ` · de ${formatMoney(debt.amount, debt.currency)}`}

@@ -1,3 +1,6 @@
+/** The tone of a state, the same wherever the state shows (see `Badge`). */
+export type Tone = "neutral" | "positive" | "pending" | "danger";
+
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 
 /**

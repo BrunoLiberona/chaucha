@@ -11,6 +11,7 @@ import type {
     TransactionType,
     YearMonth,
 } from "../types";
+import type { Tone } from "./styles";
 
 export const DEBT_DIRECTION_LABELS: Record<DebtDirection, string> = {
     RECEIVABLE: "Te deben",
@@ -38,6 +39,14 @@ export const DEBT_STATUS_LABELS: Record<DebtStatus, string> = {
     PARTIALLY_PAID: "Pagada en parte",
     PAID: "Pagada",
     CANCELLED: "Anulada",
+};
+
+/** How each state is colored: still to settle, settled, or out of the count. */
+export const DEBT_STATUS_TONES: Record<DebtStatus, Tone> = {
+    OPEN: "pending",
+    PARTIALLY_PAID: "pending",
+    PAID: "positive",
+    CANCELLED: "neutral",
 };
 
 /**
