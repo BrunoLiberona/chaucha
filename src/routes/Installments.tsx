@@ -96,7 +96,7 @@ export default function Installments(): JSX.Element | null {
 
     return (
         <div className="p-4 sm:p-8">
-            <div className="mx-auto w-full max-w-lg space-y-4">
+            <div className="mx-auto w-full max-w-lg space-y-4 lg:max-w-3xl">
                 <PageHeader
                     title="Compras en cuotas"
                     actions={
