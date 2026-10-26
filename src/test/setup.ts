@@ -17,6 +17,16 @@ import { forgetSearches } from "../lib/listSearch";
 // the page on every navigation, which would only fill the output with notices.
 window.scrollTo = (): void => undefined;
 
+// Nor does it implement media queries: the device is in light mode unless a
+// test says otherwise.
+window.matchMedia = (query: string): MediaQueryList =>
+    ({
+        matches: false,
+        media: query,
+        addEventListener: () => undefined,
+        removeEventListener: () => undefined,
+    }) as unknown as MediaQueryList;
+
 afterEach(async () => {
     // Unmount whatever the test rendered, so a stale component cannot answer a
     // query in the next one.

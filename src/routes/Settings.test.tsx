@@ -117,6 +117,20 @@ describe("preferences", () => {
     });
 });
 
+describe("appearance", () => {
+    it("starts on the device's own mode, and keeps the one the user picks", async () => {
+        const user = userEvent.setup();
+        renderSettings();
+        expect(screen.getByRole("radio", { name: "Automático" })).toBeChecked();
+
+        await user.click(screen.getByRole("radio", { name: "Oscuro" }));
+
+        expect(screen.getByRole("radio", { name: "Oscuro" })).toBeChecked();
+        expect(document.documentElement.dataset.theme).toBe("dark");
+        expect(localStorage.getItem("theme")).toBe("dark");
+    });
+});
+
 describe("creating an account from local mode (RF1)", () => {
     it("offers it while there is no account and the cloud is configured", () => {
         renderSettings();

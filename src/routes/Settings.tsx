@@ -4,7 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate } from "react-router-dom";
 import { ConfirmationPending, ResendConfirmation } from "../components/account";
-import { PageHeader } from "../components/ui";
+import { PageHeader, Segmented } from "../components/ui";
 import { Alert, Button, Card, Field, Input, PasswordInput, Select } from "../components/form";
 import { COMMON_CURRENCIES, listTimezones } from "../lib/currencies";
 import {
@@ -15,6 +15,7 @@ import {
     type NewPasswordValues,
     type ProfileValues,
 } from "../lib/schemas";
+import { chooseTheme, readTheme, type ThemeChoice } from "../lib/theme";
 import { useSession, type Unsent } from "../stores/session";
 import type { User } from "../types";
 
@@ -34,6 +35,8 @@ export default function Settings(): JSX.Element | null {
                 <PageHeader title="Ajustes" />
 
                 <PreferencesCard user={user} />
+
+                <AppearanceCard />
 
                 {!isSignedIn && cloudAvailable && !user.uid && <CreateAccountCard />}
 
@@ -218,6 +221,41 @@ function PreferencesCard({ user }: { user: User }): JSX.Element {
                     {isSubmitting ? "Guardando…" : "Guardar"}
                 </Button>
             </form>
+        </Card>
+    );
+}
+
+/**
+ * Light or dark on this device, or whatever the device itself uses, which is
+ * where it starts (decision 123). It applies on choosing, with nothing to save.
+ */
+function AppearanceCard(): JSX.Element {
+    const [theme, setTheme] = useState<ThemeChoice>(readTheme);
+
+    return (
+        <Card
+            title="Apariencia"
+            description="Solo en este dispositivo. Automático sigue el modo del equipo."
+        >
+            <fieldset>
+                <legend className="mb-1.5 text-sm font-medium text-ink-soft">Modo</legend>
+                <Segmented
+                    options={[
+                        ["system", "Automático"],
+                        ["light", "Claro"],
+                        ["dark", "Oscuro"],
+                    ]}
+                    selected={theme}
+                    input={{
+                        name: "theme",
+                        onChange: (event) => {
+                            const choice = event.target.value as ThemeChoice;
+                            chooseTheme(choice);
+                            setTheme(choice);
+                        },
+                    }}
+                />
+            </fieldset>
         </Card>
     );
 }

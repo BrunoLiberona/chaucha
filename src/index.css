@@ -47,7 +47,7 @@
 
 @layer base {
     :root {
-        color-scheme: light dark;
+        color-scheme: light;
     }
 
     body {
@@ -82,39 +82,41 @@
     }
 }
 
-@media (prefers-color-scheme: dark) {
-    :root {
-        --color-canvas: #111715;
-        --color-surface: #18201e;
-        --color-subtle: #1c2422;
-        --color-sunken: #212a27;
-        --color-pressed: #2a3431;
-        --color-raised: #34403c;
-        --color-line: #26302d;
-        --color-line-strong: #3a4642;
+/* Dark mode, when the device asks for it or the user chose it in Settings
+   (src/lib/theme.ts sets data-theme). */
+:root[data-theme="dark"] {
+    color-scheme: dark;
 
-        --color-ink: #e4ebe7;
-        --color-ink-soft: #b3bfba;
-        --color-muted: #8c9994;
+    --color-canvas: #111715;
+    --color-surface: #18201e;
+    --color-subtle: #1c2422;
+    --color-sunken: #212a27;
+    --color-pressed: #2a3431;
+    --color-raised: #34403c;
+    --color-line: #26302d;
+    --color-line-strong: #3a4642;
 
-        --color-primary: #7cc2aa;
-        --color-primary-hover: #95d0bb;
-        --color-on-primary: #0e1a16;
-        --color-positive: #7cc2aa;
-        --color-positive-soft: #18302a;
-        --color-positive-line: #2b4a40;
-        --color-positive-bar: #5fa98f;
-        --color-positive-bar-soft: #2f5a4c;
+    --color-ink: #e4ebe7;
+    --color-ink-soft: #b3bfba;
+    --color-muted: #8c9994;
 
-        --color-pending: #e3b865;
-        --color-pending-soft: #352b18;
-        --color-pending-line: #574627;
-        --color-pending-bar: #b98c3a;
+    --color-primary: #7cc2aa;
+    --color-primary-hover: #95d0bb;
+    --color-on-primary: #0e1a16;
+    --color-positive: #7cc2aa;
+    --color-positive-soft: #18302a;
+    --color-positive-line: #2b4a40;
+    --color-positive-bar: #5fa98f;
+    --color-positive-bar-soft: #2f5a4c;
 
-        --color-danger: #f0939f;
-        --color-danger-soft: #3a1f24;
-        --color-danger-line: #5e2f37;
-        --color-danger-bar: #d0687b;
-        --color-danger-bar-soft: #6b3640;
-    }
+    --color-pending: #e3b865;
+    --color-pending-soft: #352b18;
+    --color-pending-line: #574627;
+    --color-pending-bar: #b98c3a;
+
+    --color-danger: #f0939f;
+    --color-danger-soft: #3a1f24;
+    --color-danger-line: #5e2f37;
+    --color-danger-bar: #d0687b;
+    --color-danger-bar-soft: #6b3640;
 }
