@@ -12,6 +12,7 @@ const SECTIONS: { group: string | null; items: { to: string; label: string }[] }
             { to: "/dashboard", label: "Inicio" },
             { to: "/movimientos", label: "Movimientos" },
             { to: "/recurrentes", label: "Recurrentes" },
+            { to: "/cuentas", label: "Cuentas bancarias" },
         ],
     },
     {
@@ -31,10 +32,7 @@ const SECTIONS: { group: string | null; items: { to: string; label: string }[] }
     },
     {
         group: "Configuración",
-        items: [
-            { to: "/cuentas", label: "Cuentas" },
-            { to: "/ajustes", label: "Ajustes" },
-        ],
+        items: [{ to: "/ajustes", label: "Ajustes" }],
     },
 ];
 
