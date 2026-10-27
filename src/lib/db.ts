@@ -288,6 +288,33 @@ class AppDatabase extends Dexie {
             sharedOccurrences: "id, userId, seriesId, updatedAt",
         });
 
+        // RF2. A card may set money aside in another account, and a transfer
+        // may be a set-aside for a card (decision 126), both indexed to let go
+        // of a purged account. None was until now, which the upgrade writes
+        // down so the fields are always there.
+        this.version(20)
+            .stores({
+                accounts: "id, userId, paymentAccountId, setAsideAccountId, updatedAt",
+                transfers:
+                    "id, userId, fromAccountId, toAccountId, scheduledOccurrenceId, statementId, setAsideCardId, updatedAt",
+            })
+            .upgrade(async (transaction) => {
+                await transaction
+                    .table<Account>("accounts")
+                    .toCollection()
+                    .modify((account) => {
+                        account.setAsideAccountId = null;
+                    });
+                await transaction
+                    .table<Transfer>("transfers")
+                    .toCollection()
+                    .modify((transfer) => {
+                        transfer.setAsideCardId = null;
+                        transfer.setAsideFrom = null;
+                        transfer.setAsideTo = null;
+                    });
+            });
+
         this.use(
             outboxMiddleware(
                 () => {

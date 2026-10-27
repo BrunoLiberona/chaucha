@@ -66,6 +66,7 @@ function anAccount(id: string, name: string, overrides: Partial<Account> = {}): 
         paymentDueDay: null,
         paymentAccountId: null,
         installmentRelease: null,
+        setAsideAccountId: null,
         ...overrides,
     };
 }
@@ -443,6 +444,7 @@ describe("paying a card statement", () => {
         paymentDueDay: 5,
         paymentAccountId: "savings",
         installmentRelease: null,
+        setAsideAccountId: null,
     });
     const september = {
         ...stamps,
@@ -478,6 +480,9 @@ describe("paying a card statement", () => {
                     exchangeRate: null,
                     scheduledOccurrenceId: null,
                     statementId: "sep",
+                    setAsideCardId: null,
+                    setAsideFrom: null,
+                    setAsideTo: null,
                 },
             ],
         });
@@ -524,5 +529,128 @@ describe("paying a card statement", () => {
         expect(
             screen.getByRole("link", { name: /facturación del 23\/08\/2026 al 22\/09\/2026/ }),
         ).toHaveAttribute("href", "/facturaciones/sep");
+    });
+
+    it("pays from the card's set-aside account when it has one (decision 126)", () => {
+        useAccounts.setState({ accounts: [rut, savings, { ...visa, setAsideAccountId: "rut" }] });
+        renderAt("/movimientos/traspasos/nuevo?facturacion=sep");
+
+        expect(screen.getByLabelText("Desde")).toHaveValue("rut");
+    });
+});
+
+describe("setting a week of a statement aside (decision 126)", () => {
+    const visa = anAccount("visa", "Visa", {
+        type: "CREDIT_CARD",
+        creditLimit: 1000000,
+        statementClosingDay: 22,
+        paymentDueDay: 5,
+        paymentAccountId: "savings",
+        installmentRelease: null,
+        setAsideAccountId: "rut",
+    });
+    const september = {
+        ...stamps,
+        id: "sep",
+        userId: "user-1",
+        accountId: "visa",
+        startDate: "2026-08-23",
+        endDate: "2026-09-22",
+        dueDate: "2026-10-05",
+        edited: false,
+    };
+    const setAside = {
+        ...stamps,
+        id: "apartado",
+        userId: "user-1",
+        fromAccountId: "savings",
+        toAccountId: "rut",
+        timestamp: "2026-09-20T15:00:00.000Z",
+        exchangeRate: null,
+        scheduledOccurrenceId: null,
+        statementId: null,
+        setAsideCardId: "visa",
+        setAsideFrom: "2026-09-14",
+        setAsideTo: "2026-09-20",
+    };
+
+    beforeEach(() => {
+        // A purchase of 80.000 on Sunday 20 September.
+        const purchase = { ...aLeg("compra", "x", "visa", "CLP", -80000, 1), transferId: null };
+        useAccounts.setState({ accounts: [rut, savings, visa] });
+        useTransactions.setState({ transactions: [purchase] });
+        useStatements.setState({ statements: [september], payments: [], setAsides: [] });
+    });
+
+    it("goes from the card's paying account into its set-aside one, for what the week spent", async () => {
+        const events = userEvent.setup();
+        render(
+            <MemoryRouter
+                initialEntries={["/movimientos/traspasos/nuevo?apartado=sep&semana=2026-09-14"]}
+            >
+                <Routes>
+                    <Route path="/movimientos/traspasos/nuevo" element={<TransferEditor />} />
+                    <Route path="/facturaciones/:id" element={<p>Detalle de la facturación</p>} />
+                </Routes>
+            </MemoryRouter>,
+        );
+
+        expect(screen.getByText(/semana del 14\/09\/2026 al 20\/09\/2026/)).toBeInTheDocument();
+        expect(screen.getByLabelText("Desde")).toHaveValue("savings");
+        expect(screen.getByLabelText("Hacia")).toHaveValue("rut");
+        expect(screen.getByLabelText("Monto (CLP)")).toHaveValue("80.000");
+        await events.click(screen.getByRole("button", { name: "Abonar" }));
+
+        expect(actions.createTransfer).toHaveBeenCalledWith(
+            expect.objectContaining({
+                fromAccountId: "savings",
+                toAccountId: "rut",
+                amount: 80000,
+                setAside: { cardId: "visa", from: "2026-09-14", to: "2026-09-20" },
+            }),
+        );
+        expect(await screen.findByText("Detalle de la facturación")).toBeInTheDocument();
+    });
+
+    it("asks for what is left of the week once part of it was set aside", () => {
+        useTransactions.setState({
+            transactions: [
+                { ...aLeg("compra", "x", "visa", "CLP", -80000, 1), transferId: null },
+                ...aTransfer("apartado", ["savings", "CLP", 50000], ["rut", "CLP", 50000]),
+            ],
+        });
+        useStatements.setState({ setAsides: [setAside] });
+        renderAt("/movimientos/traspasos/nuevo?apartado=sep&semana=2026-09-14");
+
+        expect(screen.getByLabelText("Monto (CLP)")).toHaveValue("30.000");
+    });
+
+    it("tells when the card has no set-aside account", () => {
+        useAccounts.setState({ accounts: [rut, savings, { ...visa, setAsideAccountId: null }] });
+        renderAt("/movimientos/traspasos/nuevo?apartado=sep&semana=2026-09-14");
+
+        expect(screen.getByText(/no tiene cuenta de apartado/)).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Abonar" })).not.toBeInTheDocument();
+    });
+
+    it("says which card and days a stored set-aside covers, and keeps them on saving", async () => {
+        useTransactions.setState({
+            transactions: aTransfer("apartado", ["savings", "CLP", 50000], ["rut", "CLP", 50000]),
+        });
+        useStatements.setState({ setAsides: [setAside] });
+        const events = userEvent.setup();
+        renderAt("/movimientos/traspasos/apartado");
+
+        expect(screen.getByRole("link", { name: /Visa/ })).toHaveAttribute(
+            "href",
+            "/facturaciones/sep",
+        );
+        expect(screen.getByText(/del 14\/09\/2026 al 20\/09\/2026/)).toBeInTheDocument();
+        await events.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+        expect(actions.updateTransfer).toHaveBeenCalledWith(
+            "apartado",
+            expect.not.objectContaining({ setAside: expect.anything() as unknown }),
+        );
     });
 });

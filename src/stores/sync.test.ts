@@ -27,6 +27,7 @@ describe("useSync", () => {
             paymentDueDay: null,
             paymentAccountId: null,
             installmentRelease: null,
+            setAsideAccountId: null,
         });
 
         await useSync.getState().update("offline");

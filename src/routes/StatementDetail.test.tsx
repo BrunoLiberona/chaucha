@@ -64,6 +64,7 @@ function anAccount(id: string, name: string, overrides: Partial<Account> = {}): 
         paymentDueDay: null,
         paymentAccountId: null,
         installmentRelease: null,
+        setAsideAccountId: null,
         ...overrides,
     };
 }
@@ -156,6 +157,7 @@ const visa = anAccount("visa", "Visa", {
     paymentDueDay: 5,
     paymentAccountId: "rut",
     installmentRelease: null,
+    setAsideAccountId: null,
 });
 const september = aStatement("sep", "2026-08-23", "2026-09-22", "2026-10-05");
 const october = aStatement("oct", "2026-09-23", "2026-10-22", "2026-11-05");
@@ -169,6 +171,9 @@ const payment: Transfer = {
     exchangeRate: null,
     scheduledOccurrenceId: null,
     statementId: "sep",
+    setAsideCardId: null,
+    setAsideFrom: null,
+    setAsideTo: null,
 };
 
 let update: Mock;
@@ -526,18 +531,111 @@ describe("one statement", () => {
         expect(movements).toHaveTextContent("Ningún movimiento coincide con los filtros.");
     });
 
-    it("compares it with what reached another account in the same days", async () => {
-        const events = userEvent.setup();
+    it("asks for a set-aside account before splitting it into weeks", () => {
         renderAt("/facturaciones/sep");
 
-        await events.selectOptions(screen.getByLabelText("Cuenta"), "rut");
+        const weeks = screen.getByRole("heading", { name: "Abonos por semana" }).parentElement;
+        if (!weeks) throw new Error("No weeks card");
+        expect(weeks).toHaveTextContent(/Indica la cuenta de apartado/);
+        expect(within(weeks).getByRole("link", { name: "Editar la tarjeta" })).toHaveAttribute(
+            "href",
+            "/cuentas/visa",
+        );
+    });
+});
 
-        expect(screen.getByText("Entró a Cuenta RUT").nextSibling).toHaveTextContent("$70.000");
-        expect(screen.getByText("Falta respecto de lo facturado").nextSibling).toHaveTextContent(
-            "$10.000",
+describe("one statement's weekly set-asides (decision 126)", () => {
+    const mp = anAccount("mp", "MercadoPago");
+    const setAside: Transfer = {
+        ...payment,
+        id: "apartado",
+        fromAccountId: "rut",
+        toAccountId: "mp",
+        timestamp: "2026-09-02T15:00:00.000Z",
+        statementId: null,
+        setAsideCardId: "visa",
+        setAsideFrom: "2026-08-31",
+        setAsideTo: "2026-09-06",
+    };
+
+    beforeEach(() => {
+        useAccounts.setState({ accounts: [rut, mp, { ...visa, setAsideAccountId: "mp" }] });
+    });
+
+    /**
+     * The row of the week with these days.
+     */
+    function week(days: string): HTMLElement {
+        const row = screen.getByText(days).closest("li");
+        if (!row) throw new Error(`No week ${days}`);
+        return row;
+    }
+
+    it("splits it into weeks from Monday to Sunday, each with what it spent", () => {
+        renderAt("/facturaciones/sep");
+
+        const weeks = screen.getByRole("heading", { name: "Abonos por semana" }).parentElement;
+        if (!weeks) throw new Error("No weeks card");
+        expect(weeks).toHaveTextContent("MercadoPago");
+        expect(within(weeks).getAllByRole("listitem")).toHaveLength(6);
+        const zapatos = week("31/08/2026 al 06/09/2026");
+        expect(zapatos).toHaveTextContent("Gastado $80.000");
+        expect(zapatos).toHaveTextContent("Falta abonar $80.000");
+        expect(within(zapatos).getByRole("link", { name: "Abonar" })).toHaveAttribute(
+            "href",
+            "/movimientos/traspasos/nuevo?apartado=sep&semana=2026-08-31",
+        );
+        expect(week("23/08/2026 al 23/08/2026")).toHaveTextContent("Sin gastos");
+    });
+
+    it("shows what was set aside, and what changed since, leading to the set-aside and to another", () => {
+        useTransactions.setState({
+            transactions: [
+                ...useTransactions.getState().transactions,
+                aTransaction("apartado-rut", "rut", "2026-09-02", -50000, "apartado"),
+                aTransaction("apartado-mp", "mp", "2026-09-02", 50000, "apartado"),
+            ],
+        });
+        useStatements.setState({ setAsides: [setAside] });
+        renderAt("/facturaciones/sep");
+
+        const zapatos = week("31/08/2026 al 06/09/2026");
+        expect(zapatos).toHaveTextContent("Abonado $50.000");
+        expect(zapatos).toHaveTextContent("Faltan $30.000 desde el último abono");
+        expect(
+            within(zapatos).getByRole("link", { name: /Abono del 02\/09\/2026/ }),
+        ).toHaveAttribute("href", "/movimientos/traspasos/apartado");
+        expect(within(zapatos).getByRole("link", { name: "Abonar la diferencia" })).toHaveAttribute(
+            "href",
+            "/movimientos/traspasos/nuevo?apartado=sep&semana=2026-08-31",
         );
     });
 
+    it("tells a week set aside in full apart from one with more than it spent", () => {
+        useTransactions.setState({
+            transactions: [
+                ...useTransactions.getState().transactions,
+                aTransaction("apartado-rut", "rut", "2026-09-02", -90000, "apartado"),
+                aTransaction("apartado-mp", "mp", "2026-09-02", 90000, "apartado"),
+            ],
+        });
+        useStatements.setState({ setAsides: [setAside] });
+        renderAt("/facturaciones/sep");
+
+        expect(week("31/08/2026 al 06/09/2026")).toHaveTextContent("Sobran $10.000");
+        expect(screen.queryByRole("link", { name: /Abonar/ })).not.toBeInTheDocument();
+    });
+
+    it("shows only the weeks that already started", () => {
+        renderAt("/facturaciones/oct");
+
+        // Today is Saturday 10 October.
+        expect(screen.getByText("05/10/2026 al 11/10/2026")).toBeInTheDocument();
+        expect(screen.queryByText("12/10/2026 al 18/10/2026")).not.toBeInTheDocument();
+    });
+});
+
+describe("one statement's dates", () => {
     it("saves the dates as typed", async () => {
         const events = userEvent.setup();
         renderAt("/facturaciones/sep");

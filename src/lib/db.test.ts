@@ -41,17 +41,18 @@ function anAccount(overrides: Partial<Account> = {}): Account {
         paymentDueDay: null,
         paymentAccountId: null,
         installmentRelease: null,
+        setAsideAccountId: null,
         ...overrides,
     };
 }
 
 describe("schema", () => {
-    it("declares version 19 with the indexes the queries need", () => {
+    it("declares version 20 with the indexes the queries need", () => {
         // A failure here means someone edited an existing `.version()` instead
         // of adding a new one. Doing that leaves devices that already ran the
         // old version with a schema nobody upgrades. Every new table or index
         // goes in as an additional version, with its own migration test below.
-        expect(db.verno).toBe(19);
+        expect(db.verno).toBe(20);
         expect(db.sharedSeries.schema.indexes.map((index) => index.name).sort()).toEqual([
             "typeId",
             "updatedAt",
@@ -80,6 +81,7 @@ describe("schema", () => {
         expect(db.accounts.schema.primKey.keyPath).toBe("id");
         expect(db.accounts.schema.indexes.map((index) => index.name).sort()).toEqual([
             "paymentAccountId",
+            "setAsideAccountId",
             "updatedAt",
             "userId",
         ]);
@@ -95,6 +97,7 @@ describe("schema", () => {
         expect(db.transfers.schema.indexes.map((index) => index.name).sort()).toEqual([
             "fromAccountId",
             "scheduledOccurrenceId",
+            "setAsideCardId",
             "statementId",
             "toAccountId",
             "updatedAt",
@@ -524,6 +527,9 @@ describe("upgrade from version 9", () => {
             userId: "user-1",
             scheduledOccurrenceId: null,
             statementId: null,
+            setAsideCardId: null,
+            setAsideFrom: null,
+            setAsideTo: null,
         });
         const intoA1 = await db.savingSchedules.where("accountId").equals("a-1").toArray();
         expect(intoA1.map((saving) => saving.id)).toEqual(["s-1"]);
@@ -704,6 +710,9 @@ describe("upgrade from version 13", () => {
             userId: "user-1",
             toAccountId: "visa",
             statementId: null,
+            setAsideCardId: null,
+            setAsideFrom: null,
+            setAsideTo: null,
         });
         expect(await db.creditStatements.count()).toBe(0);
         expect(await db.transfers.where("statementId").equals("s-1").count()).toBe(0);
@@ -764,6 +773,36 @@ describe("upgrade from version 15", () => {
         expect((await db.scheduledOccurrences.get("o-1"))?.installmentPurchaseId).toBeNull();
         expect((await db.recurringSplits.get("s-1"))?.installmentPurchaseId).toBeNull();
         expect(await db.installmentPurchases.count()).toBe(0);
+    });
+});
+
+describe("upgrade from version 19", () => {
+    it("leaves every card without a set-aside account and every transfer setting nothing aside", async () => {
+        db.close();
+        await Dexie.delete("payments-app");
+        const old = new Dexie("payments-app");
+        old.version(19).stores({
+            users: "id, uid, updatedAt",
+            accounts: "id, userId, paymentAccountId, updatedAt",
+            transfers:
+                "id, userId, fromAccountId, toAccountId, scheduledOccurrenceId, statementId, updatedAt",
+        });
+        await old.table("accounts").add({ id: "visa", userId: "user-1", type: "CREDIT_CARD" });
+        await old.table("transfers").add({ id: "t-1", userId: "user-1", toAccountId: "mp" });
+        old.close();
+
+        await db.open();
+
+        expect((await db.accounts.get("visa"))?.setAsideAccountId).toBeNull();
+        expect(await db.transfers.get("t-1")).toEqual({
+            id: "t-1",
+            userId: "user-1",
+            toAccountId: "mp",
+            setAsideCardId: null,
+            setAsideFrom: null,
+            setAsideTo: null,
+        });
+        expect(await db.transfers.where("setAsideCardId").equals("visa").count()).toBe(0);
     });
 });
 

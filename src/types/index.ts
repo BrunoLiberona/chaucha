@@ -99,6 +99,9 @@ export interface User extends Entity {
  *   has no statement to pay, it simply replenishes as it is paid down.
  * - `installmentRelease` applies only to credit cards, and says how the card
  *   frees what its purchases in installments hold (RF13).
+ * - `setAsideAccountId` applies only to credit cards: the debit account where
+ *   the user sets aside, week by week, what the card spends, to pay its
+ *   statement from there (decision 126).
  *
  * The current balance is derived from `initialBalance` plus the account's
  * transactions; it is never stored.
@@ -115,6 +118,7 @@ export interface Account extends Entity {
     paymentDueDay: number | null;
     paymentAccountId: string | null;
     installmentRelease: InstallmentRelease | null;
+    setAsideAccountId: string | null;
 }
 
 /**
@@ -261,6 +265,11 @@ export interface TransactionItem extends Entity {
  * The legs keep the transfer as their only origin, so the transfer is what
  * knows which occurrence it was (decision 51). `statementId`, likewise, is
  * the card statement it pays (RF2), a statement of the destination.
+ *
+ * A set-aside (decision 126) says which card it sets money aside for and the
+ * days whose spending it covers, `YYYY-MM-DD` and both included: the three
+ * fields are set together or not at all. The card's statements weigh each
+ * week against what reached the destination for it.
  */
 export interface Transfer extends Entity {
     userId: string;
@@ -270,6 +279,9 @@ export interface Transfer extends Entity {
     exchangeRate: number | null;
     scheduledOccurrenceId: string | null;
     statementId: string | null;
+    setAsideCardId: string | null;
+    setAsideFrom: string | null;
+    setAsideTo: string | null;
 }
 
 /**

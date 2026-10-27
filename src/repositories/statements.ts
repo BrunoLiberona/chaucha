@@ -36,6 +36,15 @@ export async function listStatementPayments(userId: string): Promise<Transfer[]>
 }
 
 /**
+ * The live transfers of the user that set money aside for a card, which a
+ * statement's weeks weigh against what it spent (decision 126).
+ */
+export async function listSetAsides(userId: string): Promise<Transfer[]> {
+    const transfers = await db.transfers.where("userId").equals(userId).toArray();
+    return transfers.filter((transfer) => transfer.setAsideCardId !== null && !transfer.deletedAt);
+}
+
+/**
  * Materializes the statements of every active card with a closing day, from
  * the period of its oldest movement, or of its creation, or of the start of a
  * purchase in installments on it, up to the one open today. It is lazy, like

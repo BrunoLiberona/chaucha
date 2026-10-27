@@ -131,6 +131,7 @@ export const accountSchema = z
         paymentDueDay: z.string(),
         paymentAccountId: z.string(),
         installmentRelease: z.enum(["GRADUAL", "AT_END", "NONE"]),
+        setAsideAccountId: z.string(),
     })
     .transform((values, ctx) => {
         const credit = isCreditType(values.type);
@@ -210,7 +211,7 @@ export const accountSchema = z
             }
         }
 
-        // Statement dates, the paying account and how purchases in
+        // Statement dates, the paying and set-aside accounts and how purchases in
         // installments free the credit belong to credit cards only (decision
         // 22, RF13).
         return {
@@ -228,6 +229,8 @@ export const accountSchema = z
             paymentAccountId:
                 card && values.paymentAccountId !== "" ? values.paymentAccountId : null,
             installmentRelease: card ? values.installmentRelease : null,
+            setAsideAccountId:
+                card && values.setAsideAccountId !== "" ? values.setAsideAccountId : null,
         };
     });
 

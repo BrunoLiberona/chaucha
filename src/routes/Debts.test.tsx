@@ -116,6 +116,7 @@ const rut: Account = {
     paymentDueDay: null,
     paymentAccountId: null,
     installmentRelease: null,
+    setAsideAccountId: null,
 };
 
 /**

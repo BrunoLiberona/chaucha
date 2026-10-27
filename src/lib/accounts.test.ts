@@ -108,6 +108,7 @@ function anAccount(id: string, type: Account["type"], overrides: Partial<Account
         paymentDueDay: null,
         paymentAccountId: null,
         installmentRelease: null,
+        setAsideAccountId: null,
         ...overrides,
     };
 }
@@ -265,6 +266,7 @@ describe("availableCredit", () => {
         paymentDueDay: 5,
         paymentAccountId: null,
         installmentRelease: null,
+        setAsideAccountId: null,
     };
 
     it("takes the debt and what installments hold off the limit", () => {

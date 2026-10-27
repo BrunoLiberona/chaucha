@@ -70,6 +70,7 @@ function anAccount(overrides: Partial<AccountInput> = {}): AccountInput {
         paymentDueDay: 5,
         paymentAccountId: null,
         installmentRelease: "GRADUAL",
+        setAsideAccountId: null,
         ...overrides,
     };
 }
@@ -264,6 +265,7 @@ describe("registering a purchase in installments", () => {
                 statementClosingDay: null,
                 paymentDueDay: null,
                 installmentRelease: null,
+                setAsideAccountId: null,
             }),
         );
         const sinDia = await createAccount(

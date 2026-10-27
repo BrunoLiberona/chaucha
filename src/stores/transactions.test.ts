@@ -38,6 +38,7 @@ beforeEach(async () => {
         paymentDueDay: null,
         paymentAccountId: null,
         installmentRelease: null,
+        setAsideAccountId: null,
     } as const;
     const account = await createAccount(user.id, { ...debit, name: "Cuenta RUT" });
     const savings = await createAccount(user.id, { ...debit, name: "Cuenta de ahorro" });

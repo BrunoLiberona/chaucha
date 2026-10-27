@@ -1,7 +1,7 @@
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
-import { Alert, Button, Card, DateInput, Field, Select } from "../components/form";
+import { Alert, Button, Card, DateInput, Field } from "../components/form";
 import { FilterPanel } from "../components/movementFilters";
 import { dayToText, parseDay } from "../lib/dates";
 import { cuotaNumber, isEstimated } from "../lib/installments";
@@ -13,6 +13,7 @@ import {
     type MovementFilters,
 } from "../lib/movementFilters";
 import { formatMoney } from "../lib/money";
+import { setAsideWeeks } from "../lib/setAsides";
 import { STATEMENT_STATE_LABELS, pendingCuotas, statementFigures } from "../lib/statements";
 import { timestampToDay, transactionTotal } from "../lib/transactions";
 import { useAccounts } from "../stores/accounts";
@@ -29,9 +30,9 @@ import { BackLink, PageHeader } from "../components/ui";
 /**
  * RF2 and RF6: one statement of a card. What it billed and what was paid of
  * it, paying the rest, the cuotas due in it not registered yet, its dates, its
- * movements with the movements list's filters, and how much reached another
- * account in the same period, to check that what was set aside for the card
- * matches what it spent.
+ * movements with the movements list's filters, and its weeks, each with what
+ * the card spent and what was set aside for it in the card's set-aside
+ * account (decision 126).
  */
 export default function StatementDetail(): JSX.Element | null {
     const { id } = useParams();
@@ -45,6 +46,7 @@ export default function StatementDetail(): JSX.Element | null {
     const status = useStatements((s) => s.status);
     const statements = useStatements((s) => s.statements);
     const payments = useStatements((s) => s.payments);
+    const setAsides = useStatements((s) => s.setAsides);
     const load = useStatements((s) => s.load);
     const recurringStatus = useRecurring((s) => s.status);
     const recurring = useRecurring((s) => s.recurring);
@@ -57,7 +59,6 @@ export default function StatementDetail(): JSX.Element | null {
     const typesStatus = useTransactionTypes((s) => s.status);
     const types = useTransactionTypes((s) => s.types);
     const loadTypes = useTransactionTypes((s) => s.load);
-    const [compareId, setCompareId] = useState("");
     const [searchParams, setSearchParams] = useSearchParams();
 
     useEffect(() => {
@@ -132,20 +133,16 @@ export default function StatementDetail(): JSX.Element | null {
         setSearchParams(params, { replace: true });
     }
 
-    // What reached the account compared against, over the same days.
-    const compared = accounts.find((account) => account.id === compareId);
-    const received = transactions
-        .filter((transaction) => {
-            const day = timestampToDay(transaction.timestamp, user.timezone);
-            return (
-                transaction.accountId === compareId &&
-                day >= statement.startDate &&
-                day <= statement.endDate
-            );
-        })
-        .map((transaction) => transactionTotal(transaction.items) * (transaction.accountRate ?? 1))
-        .filter((amount) => amount > 0)
-        .reduce((sum, amount) => sum + amount, 0);
+    // The weeks already started, each weighed against what was set aside for
+    // it (decision 126).
+    const keeper = accounts.find((account) => account.id === card.setAsideAccountId);
+    const weeks = setAsideWeeks(
+        statement,
+        figures.movements,
+        setAsides,
+        transactions,
+        user.timezone,
+    ).filter((week) => week.from <= today);
 
     return (
         <div className="p-4 sm:p-8">
@@ -325,47 +322,84 @@ export default function StatementDetail(): JSX.Element | null {
                 </Card>
 
                 <Card
-                    title="Comparar con una cuenta"
-                    description="Lo que entró a otra cuenta en el mismo período, por ejemplo lo que fuiste apartando para pagar la tarjeta."
+                    title="Abonos por semana"
+                    description={
+                        keeper
+                            ? `Lo que la tarjeta gastó cada semana, de lunes a domingo, frente a lo que apartaste en ${keeper.name}.`
+                            : undefined
+                    }
                 >
-                    <Field label="Cuenta">
-                        <Select
-                            value={compareId}
-                            onChange={(event) => {
-                                setCompareId(event.target.value);
-                            }}
-                        >
-                            <option value="">Elige una cuenta</option>
-                            {accounts
-                                .filter((account) => !account.deletedAt && account.id !== card.id)
-                                .map((account) => (
-                                    <option key={account.id} value={account.id}>
-                                        {account.name}
-                                    </option>
-                                ))}
-                        </Select>
-                    </Field>
-                    {compared && (
-                        <dl className="mt-4 space-y-1 text-sm">
-                            <div className="flex justify-between">
-                                <dt className="text-ink-soft">Entró a {compared.name}</dt>
-                                <dd className="text-ink tabular-nums">
-                                    {formatMoney(received, compared.currency)}
-                                </dd>
-                            </div>
-                            {compared.currency === card.currency && (
-                                <div className="flex justify-between">
-                                    <dt className="text-ink-soft">
-                                        {received >= figures.billed
-                                            ? "Sobra respecto de lo facturado"
-                                            : "Falta respecto de lo facturado"}
-                                    </dt>
-                                    <dd className="text-ink tabular-nums">
-                                        {money(Math.abs(received - figures.billed))}
-                                    </dd>
-                                </div>
-                            )}
-                        </dl>
+                    {!keeper ? (
+                        <p className="text-sm text-ink-soft">
+                            Indica la cuenta de apartado de la tarjeta para ir apartando cada semana
+                            lo que gastas.{" "}
+                            <Link to={`/cuentas/${card.id}`} className="font-medium underline">
+                                Editar la tarjeta
+                            </Link>
+                        </p>
+                    ) : (
+                        <ul className="divide-y divide-line">
+                            {weeks.map((week) => {
+                                const left = week.spent - week.setAside;
+                                const setAsideLink = `/movimientos/traspasos/nuevo?apartado=${statement.id}&semana=${week.from}`;
+                                return (
+                                    <li key={week.from} className="space-y-1 py-3 text-sm">
+                                        <p className="font-medium text-ink">
+                                            {dayToText(week.from)} al {dayToText(week.to)}
+                                        </p>
+                                        <p className="text-ink-soft tabular-nums">
+                                            Gastado {money(week.spent)}
+                                            {week.transfers.length > 0 &&
+                                                ` · Abonado ${money(week.setAside)}`}
+                                        </p>
+                                        <p
+                                            className={
+                                                left !== 0 && week.transfers.length > 0
+                                                    ? "font-medium text-pending"
+                                                    : "text-ink"
+                                            }
+                                        >
+                                            {left > 0
+                                                ? week.transfers.length > 0
+                                                    ? `Faltan ${money(left)} desde el último abono`
+                                                    : `Falta abonar ${money(left)}`
+                                                : left < 0
+                                                  ? `Sobran ${money(-left)}`
+                                                  : week.spent === 0 && week.transfers.length === 0
+                                                    ? "Sin gastos"
+                                                    : "Al día"}
+                                        </p>
+                                        <p className="flex flex-wrap gap-x-4 gap-y-1">
+                                            {week.transfers.map((transfer) => (
+                                                <Link
+                                                    key={transfer.id}
+                                                    to={`/movimientos/traspasos/${transfer.id}`}
+                                                    className="text-ink-soft underline hover:text-ink"
+                                                >
+                                                    Abono del{" "}
+                                                    {dayToText(
+                                                        timestampToDay(
+                                                            transfer.timestamp,
+                                                            user.timezone,
+                                                        ),
+                                                    )}
+                                                </Link>
+                                            ))}
+                                            {left > 0 && (
+                                                <Link
+                                                    to={setAsideLink}
+                                                    className="font-medium text-ink underline"
+                                                >
+                                                    {week.transfers.length > 0
+                                                        ? "Abonar la diferencia"
+                                                        : "Abonar"}
+                                                </Link>
+                                            )}
+                                        </p>
+                                    </li>
+                                );
+                            })}
+                        </ul>
                     )}
                 </Card>
             </div>

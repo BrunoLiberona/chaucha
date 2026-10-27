@@ -20,6 +20,7 @@ import { monthFigures } from "../lib/budget";
 import { amountToText, formatAmountInput, formatMoney, parseAmount } from "../lib/money";
 import { SAVING_MODE_LABELS, occurrenceAmount, savingsOfMonth } from "../lib/savings";
 import { cuotaNumber, cuotasOf, isEstimated, purchasesMissingValues } from "../lib/installments";
+import { setAsideWeeks, type SetAsideWeek } from "../lib/setAsides";
 import { statementFigures } from "../lib/statements";
 import { transferSchema, type TransferFormValues, type TransferValues } from "../lib/schemas";
 import { dayToTimestamp, latestRate, timestampToDay } from "../lib/transactions";
@@ -74,6 +75,19 @@ interface Payable {
 }
 
 /**
+ * A week of a card statement about to be set aside (decision 126), with the
+ * card, the account it is set aside in, and what is left of the week, in the
+ * card's currency.
+ */
+interface Keepable {
+    statement: CreditStatement;
+    card: Account;
+    keeper: Account;
+    week: SetAsideWeek;
+    left: number;
+}
+
+/**
  * RF5: registering a transfer between two accounts
  * (`/movimientos/traspasos/nuevo`), or editing and deleting one
  * (`/movimientos/traspasos/:id`).
@@ -84,14 +98,21 @@ interface Payable {
  * anything before saving.
  *
  * RF2: paying a card statement (`/movimientos/traspasos/nuevo?facturacion=`)
- * starts from the card's paying account, towards the card, for what is left
- * to pay of it.
+ * starts from the card's set-aside account, or else its paying one, towards
+ * the card, for what is left to pay of it.
+ *
+ * Setting a week of a statement aside
+ * (`/movimientos/traspasos/nuevo?apartado=&semana=`) starts from the card's
+ * paying account, towards its set-aside one, for what is left of the week
+ * (decision 126).
  */
 export default function TransferEditor(): JSX.Element | null {
     const { id } = useParams();
     const [searchParams] = useSearchParams();
     const occurrenceId = id ? null : searchParams.get("ahorro");
     const statementId = id ? null : searchParams.get("facturacion");
+    const keptId = id ? null : searchParams.get("apartado");
+    const weekFrom = searchParams.get("semana");
     const user = useSession((s) => s.user);
     const transactionsStatus = useTransactions((s) => s.status);
     const transactions = useTransactions((s) => s.transactions);
@@ -121,6 +142,7 @@ export default function TransferEditor(): JSX.Element | null {
     const statementsStatus = useStatements((s) => s.status);
     const statements = useStatements((s) => s.statements);
     const payments = useStatements((s) => s.payments);
+    const setAsides = useStatements((s) => s.setAsides);
     const loadStatements = useStatements((s) => s.load);
     const installmentsStatus = useInstallments((s) => s.status);
     const purchases = useInstallments((s) => s.purchases);
@@ -229,6 +251,47 @@ export default function TransferEditor(): JSX.Element | null {
     const paidId = payments.find((payment) => payment.id === id)?.statementId;
     const paid = statements.find((candidate) => candidate.id === paidId);
 
+    // The week being set aside, while its card is active and has a set-aside
+    // account (decision 126).
+    const kept = statements.find((candidate) => candidate.id === keptId);
+    const keptCard = accounts.find(
+        (account) => account.id === kept?.accountId && !account.deletedAt,
+    );
+    const keeper = accounts.find(
+        (account) => account.id === keptCard?.setAsideAccountId && !account.deletedAt,
+    );
+    let keepable: Keepable | undefined;
+    if (ready && kept && keptCard && keeper) {
+        const today = timestampToDay(new Date().toISOString(), user.timezone);
+        const { movements } = statementFigures(
+            kept,
+            keptCard,
+            statements,
+            transactions,
+            payments,
+            user.timezone,
+            today,
+        );
+        const week = setAsideWeeks(kept, movements, setAsides, transactions, user.timezone).find(
+            (candidate) => candidate.from === weekFrom,
+        );
+        if (week) {
+            const left = Math.max(week.spent - week.setAside, 0);
+            keepable = { statement: kept, card: keptCard, keeper, week, left };
+        }
+    }
+
+    // What a stored set-aside sets aside for, and the statement holding it.
+    const storedSetAside = setAsides.find((transfer) => transfer.id === id);
+    const keptFor = accounts.find((account) => account.id === storedSetAside?.setAsideCardId);
+    const keptIn = statements.find(
+        (candidate) =>
+            candidate.accountId === storedSetAside?.setAsideCardId &&
+            storedSetAside.setAsideFrom !== null &&
+            candidate.startDate <= storedSetAside.setAsideFrom &&
+            storedSetAside.setAsideFrom <= candidate.endDate,
+    );
+
     return (
         <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
@@ -240,15 +303,17 @@ export default function TransferEditor(): JSX.Element | null {
                               ? "Ahorrar"
                               : statementId
                                 ? "Pagar facturación"
-                                : "Nuevo traspaso"
+                                : keptId
+                                  ? "Abonar"
+                                  : "Nuevo traspaso"
                     }
                     back={
                         <BackLink
                             to={
                                 saving
                                     ? `/ahorros/${saving.id}`
-                                    : statementId
-                                      ? `/facturaciones/${statementId}`
+                                    : (statementId ?? keptId)
+                                      ? `/facturaciones/${statementId ?? keptId ?? ""}`
                                       : backTo("/movimientos")
                             }
                         />
@@ -310,6 +375,53 @@ export default function TransferEditor(): JSX.Element | null {
                     </Alert>
                 )}
 
+                {ready && keptId && !keepable && (
+                    <Alert tone="info">
+                        {kept && keptCard && !keeper
+                            ? `${keptCard.name} no tiene cuenta de apartado. `
+                            : "Esa semana no es de una facturación vigente. "}
+                        <Link
+                            to={
+                                kept && keptCard && !keeper
+                                    ? `/cuentas/${keptCard.id}`
+                                    : "/facturaciones"
+                            }
+                            className="font-medium underline underline-offset-2"
+                        >
+                            {kept && keptCard && !keeper
+                                ? "Editar la tarjeta"
+                                : "Ver tus facturaciones"}
+                        </Link>
+                    </Alert>
+                )}
+
+                {keepable && (
+                    <Alert tone="info">
+                        Abono de la semana del {dayToText(keepable.week.from)} al{" "}
+                        {dayToText(keepable.week.to)} de <strong>{keepable.card.name}</strong> en{" "}
+                        {keepable.keeper.name}: faltan{" "}
+                        {formatMoney(keepable.left, keepable.card.currency)}.
+                    </Alert>
+                )}
+
+                {legs && storedSetAside?.setAsideFrom && storedSetAside.setAsideTo && keptFor && (
+                    <Alert tone="info">
+                        Abono para{" "}
+                        {keptIn ? (
+                            <Link
+                                to={`/facturaciones/${keptIn.id}`}
+                                className="font-medium underline underline-offset-2"
+                            >
+                                {keptFor.name}
+                            </Link>
+                        ) : (
+                            <strong>{keptFor.name}</strong>
+                        )}{" "}
+                        por lo gastado del {dayToText(storedSetAside.setAsideFrom)} al{" "}
+                        {dayToText(storedSetAside.setAsideTo)}.
+                    </Alert>
+                )}
+
                 {legs && paid && (
                     <Alert tone="info">
                         Paga la{" "}
@@ -337,14 +449,21 @@ export default function TransferEditor(): JSX.Element | null {
                         (!id &&
                             hasAccounts &&
                             (!occurrenceId || executable) &&
-                            (!statementId || payable))) && (
+                            (!statementId || payable) &&
+                            (!keptId || keepable))) && (
                         <>
                             {/* Keyed so that moving between transfers starts a fresh form. */}
                             <TransferForm
-                                key={legs?.id ?? occurrenceId ?? statementId ?? "new"}
+                                key={
+                                    legs?.id ??
+                                    occurrenceId ??
+                                    statementId ??
+                                    (keptId ? `${keptId}:${weekFrom ?? ""}` : "new")
+                                }
                                 legs={legs}
                                 executable={executable}
                                 payable={payable}
+                                keepable={keepable}
                                 accounts={accounts}
                                 types={types}
                                 user={user}
@@ -503,6 +622,7 @@ function TransferForm({
     legs,
     executable,
     payable,
+    keepable,
     accounts,
     types,
     user,
@@ -511,6 +631,7 @@ function TransferForm({
     legs: Legs | undefined;
     executable: Executable | undefined;
     payable: Payable | undefined;
+    keepable: Keepable | undefined;
     accounts: Account[];
     types: TransactionType[];
     user: User;
@@ -532,7 +653,16 @@ function TransferForm({
         formState: { errors, isSubmitting },
     } = useForm<TransferFormValues, unknown, TransferValues>({
         resolver: zodResolver(transferSchema),
-        defaultValues: toFormValues(legs, executable, payable, accounts, types, user, lastRate),
+        defaultValues: toFormValues(
+            legs,
+            executable,
+            payable,
+            keepable,
+            accounts,
+            types,
+            user,
+            lastRate,
+        ),
     });
     const [fromCurrency, toCurrency] = useWatch({
         control,
@@ -590,6 +720,17 @@ function TransferForm({
                 await create({ ...input, statementId: payable.statement.id });
                 await loadStatements();
                 await navigate(`/facturaciones/${payable.statement.id}`);
+                return;
+            }
+            if (keepable) {
+                // Back to the statement, whose week now shows it.
+                const { card, week } = keepable;
+                await create({
+                    ...input,
+                    setAside: { cardId: card.id, from: week.from, to: week.to },
+                });
+                await loadStatements();
+                await navigate(`/facturaciones/${keepable.statement.id}`);
                 return;
             }
             if (legs) await update(legs.id, input);
@@ -708,7 +849,9 @@ function TransferForm({
                                 ? "Ahorrar"
                                 : payable
                                   ? "Pagar"
-                                  : "Registrar traspaso"}
+                                  : keepable
+                                    ? "Abonar"
+                                    : "Registrar traspaso"}
                     </Button>
                 </SaveBar>
             </form>
@@ -751,15 +894,18 @@ function AccountSelect({
  * The form's starting text: the transfer as its legs store it; what a saving
  * being executed plans, between its accounts while they are active, on the
  * occurrence's day, in the Ahorro category; a statement's payment, for today
- * from the card's paying account, or another active debit one, for what is
- * left of it; or a blank one for today from the first active account to the
- * second, in the Traspaso category. A new rate starts from the last one used
- * for the origin's currency.
+ * from the card's set-aside account, or its paying one, or another active
+ * debit one, for what is left of it; a week's set-aside, for today from the
+ * card's paying account, or another active debit one, into its set-aside
+ * account for what is left of the week; or a blank one for today from the
+ * first active account to the second, in the Traspaso category. A new rate
+ * starts from the last one used for the origin's currency.
  */
 function toFormValues(
     legs: Legs | undefined,
     executable: Executable | undefined,
     payable: Payable | undefined,
+    keepable: Keepable | undefined,
     accounts: Account[],
     types: TransactionType[],
     user: User,
@@ -809,6 +955,7 @@ function toFormValues(
         const { card, remaining } = payable;
         const active = accounts.filter((account) => !account.deletedAt && account.id !== card.id);
         const from =
+            active.find((account) => account.id === card.setAsideAccountId) ??
             active.find((account) => account.id === card.paymentAccountId) ??
             active.find((account) => account.creditLimit === null) ??
             active[0];
@@ -827,6 +974,32 @@ function toFormValues(
             amount: from.currency === card.currency ? owed : "",
             received: owed,
             baseRate: suggestedRate(from, card),
+        };
+    }
+
+    if (keepable) {
+        const { card, keeper, left } = keepable;
+        const active = accounts.filter(
+            (account) => !account.deletedAt && account.id !== card.id && account.id !== keeper.id,
+        );
+        const from =
+            active.find((account) => account.id === card.paymentAccountId) ??
+            active.find((account) => account.creditLimit === null) ??
+            active[0];
+        // What reaches the set-aside account is what is left of the week.
+        const owed = left > 0 ? amountToText(left, keeper.currency) : "";
+        return {
+            name: `Abono ${card.name}`,
+            day: dayToText(timestampToDay(new Date().toISOString(), user.timezone)),
+            fromAccountId: from.id,
+            toAccountId: keeper.id,
+            fromCurrency: from.currency,
+            toCurrency: keeper.currency,
+            baseCurrency: user.baseCurrency,
+            typeId: wildcard?.id ?? "",
+            amount: from.currency === keeper.currency ? owed : "",
+            received: owed,
+            baseRate: suggestedRate(from, keeper),
         };
     }
 

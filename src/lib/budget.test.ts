@@ -650,6 +650,7 @@ describe("monthFigures with accounts that closed the month before short", () => 
             paymentDueDay: null,
             paymentAccountId: null,
             installmentRelease: null,
+            setAsideAccountId: null,
         };
         const scheduled = { recurring: [], occurrences: [], splits: [] };
         const clean = monthFigures(

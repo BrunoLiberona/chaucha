@@ -273,3 +273,72 @@ test("a card registered by what the bank shows works out its debt, billed in its
     await page.goto("/cuentas");
     await expect(visa).toContainText("$700.000");
 });
+
+test("sets a card's spending aside week by week, and pays the statement from there", async ({
+    page,
+}) => {
+    const noise: string[] = [];
+    page.on("console", (message) => {
+        if (["error", "warning"].includes(message.type())) {
+            noise.push(`${message.type()}: ${message.text()}`);
+        }
+    });
+    page.on("pageerror", (error) => noise.push(`pageerror: ${error.message}`));
+
+    // The Visa sets money aside in MercadoPago (decision 126).
+    await startWithCard(page);
+    await page.goto("/cuentas/nueva");
+    await page.getByLabel("Nombre").fill("MercadoPago");
+    await page.getByLabel("Banco o institución").fill("Mercado Pago");
+    await page.getByLabel("Tipo").selectOption("SIGHT");
+    await page.getByLabel(/Saldo hoy/).fill("0");
+    await page.getByRole("button", { name: "Agregar cuenta" }).click();
+    await expect(page).toHaveURL(/\/cuentas$/);
+    await page.getByRole("link", { name: /^Visa/ }).click();
+    await page.getByLabel(/Cuenta de apartado/).selectOption({ label: "MercadoPago" });
+    await page.getByRole("button", { name: "Guardar cambios" }).click();
+    await expect(page).toHaveURL(/\/cuentas$/);
+
+    // A purchase on Tuesday 29 September, in the week from Monday 28.
+    await purchase(page, "Zapatos", "29/09/2026", "30.000");
+    await page.goto("/facturaciones");
+    await page
+        .getByRole("region", { name: "Visa" })
+        .getByRole("link", { name: /23\/09\/2026 al 22\/10\/2026/ })
+        .click();
+    const week = page.locator("li").filter({ hasText: "28/09/2026 al 04/10/2026" });
+    await expect(week).toContainText("Falta abonar $30.000");
+
+    // Setting it aside from the paying account into MercadoPago.
+    await week.getByRole("link", { name: "Abonar" }).click();
+    await expect(page.getByLabel("Desde")).toHaveValue(/.+/);
+    await expect(page.getByLabel("Desde").locator("option:checked")).toHaveText("Cuenta RUT");
+    await expect(page.getByLabel("Hacia").locator("option:checked")).toHaveText("MercadoPago");
+    await expect(page.getByLabel("Monto (CLP)")).toHaveValue("30.000");
+    await page.getByRole("button", { name: "Abonar" }).click();
+    await expect(page).toHaveURL(/\/facturaciones\/.+$/);
+    await expect(week).toContainText("Abonado $30.000");
+    await expect(week).toContainText("Al día");
+
+    // A purchase registered later in that week shows what changed.
+    await purchase(page, "Libro", "01/10/2026", "10.000");
+    await page.goto("/facturaciones");
+    await page
+        .getByRole("region", { name: "Visa" })
+        .getByRole("link", { name: /23\/09\/2026 al 22\/10\/2026/ })
+        .click();
+    await expect(week).toContainText("Faltan $10.000 desde el último abono");
+    await week.getByRole("link", { name: "Abonar la diferencia" }).click();
+    await expect(page.getByLabel("Monto (CLP)")).toHaveValue("10.000");
+    await page.getByRole("button", { name: "Abonar" }).click();
+    await expect(page).toHaveURL(/\/facturaciones\/.+$/);
+    await page.reload();
+    await expect(week).toContainText("Abonado $40.000");
+    await expect(week).toContainText("Al día");
+
+    // Paying the statement starts from MercadoPago.
+    await page.getByRole("link", { name: "Pagar" }).click();
+    await expect(page.getByLabel("Desde").locator("option:checked")).toHaveText("MercadoPago");
+
+    expect(noise).toEqual([]);
+});
