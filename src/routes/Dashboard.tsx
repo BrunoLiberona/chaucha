@@ -396,14 +396,22 @@ export default function Dashboard(): JSX.Element | null {
                                 </dl>
                                 <dl className="grid grid-cols-2 gap-4 border-t border-line pt-5">
                                     <Figure
-                                        label="Ingreso esperado"
+                                        label={
+                                            figures.pendingIncome > 0
+                                                ? "Ingreso esperado"
+                                                : "Ingreso"
+                                        }
                                         value={money(figures.expectedIncome)}
                                         hint={
                                             figures.pendingIncome > 0
                                                 ? `${money(figures.income)} recibido, ${money(figures.pendingIncome)} por recibir`
                                                 : undefined
                                         }
-                                        info="Lo que ya recibiste este mes más lo que esperan tus recurrencias de ingreso pendientes."
+                                        info={
+                                            figures.pendingIncome > 0
+                                                ? "Lo que ya recibiste este mes más lo que esperan tus recurrencias de ingreso pendientes."
+                                                : "Lo que recibiste este mes. Cuando una recurrencia de ingreso está pendiente, se suma y la cifra pasa a llamarse Ingreso esperado."
+                                        }
                                     />
                                     {figures.shortfall > 0 && (
                                         <Figure
@@ -416,11 +424,7 @@ export default function Dashboard(): JSX.Element | null {
                                     <Figure
                                         label="Queda del ingreso"
                                         value={money(figures.incomeLeft)}
-                                        hint={
-                                            figures.shortfall > 0
-                                                ? "Ingreso esperado − gastado − comprometido − sobregiro"
-                                                : "Ingreso esperado − gastado − comprometido"
-                                        }
+                                        hint={`${figures.pendingIncome > 0 ? "Ingreso esperado" : "Ingreso"} − gastado − comprometido${figures.shortfall > 0 ? " − sobregiro" : ""}`}
                                         info={
                                             view === "pocket"
                                                 ? "Lo que te sobra del ingreso del mes si no te devuelven lo que pagaste por otros."

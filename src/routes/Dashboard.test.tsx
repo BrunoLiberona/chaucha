@@ -269,14 +269,14 @@ describe("the monthly summary", () => {
         expect(screen.getByText("octubre de 2026")).toBeInTheDocument();
     });
 
-    it("weighs the month's budget against what was spent, and shows the income it expects", () => {
+    it("weighs the month's budget against what was spent, and calls the income just income when nothing is pending", () => {
         renderAt();
 
         expect(figure("Presupuestado")).toBe("$250.000");
         expect(figure("Gastado")).toBe("$210.000");
         expect(figure("Comprometido")).toBe("$0");
         expect(figure("Disponible")).toBe("$40.000");
-        expect(figure("Ingreso esperado")).toBe("$900.000");
+        expect(figure("Ingreso")).toBe("$900.000");
         expect(figure("Queda del ingreso")).toBe("$690.000");
     });
 
@@ -285,7 +285,7 @@ describe("the monthly summary", () => {
 
         const summary = screen.getByRole("region", { name: "Presupuesto del mes" });
         expect(summary).toHaveTextContent("Presupuestado − gastado − comprometido");
-        expect(summary).toHaveTextContent("Ingreso esperado − gastado − comprometido");
+        expect(summary).toHaveTextContent("Ingreso − gastado − comprometido");
     });
 
     it("explains what each figure is on asking, and hides it again", async () => {
@@ -325,7 +325,7 @@ describe("the monthly summary", () => {
         expect(figure("Disponible")).toBe("$40.000");
         expect(figure("Queda del ingreso")).toBe("$610.000");
         expect(
-            screen.getByText("Ingreso esperado − gastado − comprometido − sobregiro"),
+            screen.getByText("Ingreso − gastado − comprometido − sobregiro"),
         ).toBeInTheDocument();
     });
 
@@ -430,6 +430,7 @@ describe("what is still to come", () => {
         expect(figure("Disponible")).toBe("-$40.000");
         expect(figure("Ingreso esperado")).toBe("$1.100.000");
         expect(screen.getByText("$900.000 recibido, $200.000 por recibir")).toBeInTheDocument();
+        expect(screen.getByText("Ingreso esperado − gastado − comprometido")).toBeInTheDocument();
         expect(figure("Queda del ingreso")).toBe("$810.000");
     });
 
