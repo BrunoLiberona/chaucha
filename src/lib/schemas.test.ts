@@ -241,6 +241,7 @@ describe("accountSchema", () => {
         paymentDueDay: "",
         paymentAccountId: "",
         installmentRelease: "GRADUAL",
+        setAsideAccountId: "",
     };
 
     const card: AccountFormValues = {
@@ -254,6 +255,7 @@ describe("accountSchema", () => {
         paymentDueDay: "5",
         paymentAccountId: "account-1",
         installmentRelease: "GRADUAL",
+        setAsideAccountId: "",
     };
 
     /**
@@ -277,6 +279,7 @@ describe("accountSchema", () => {
             paymentDueDay: null,
             paymentAccountId: null,
             installmentRelease: null,
+            setAsideAccountId: null,
         });
     });
 
@@ -293,6 +296,7 @@ describe("accountSchema", () => {
             paymentDueDay: 5,
             paymentAccountId: "account-1",
             installmentRelease: "GRADUAL",
+            setAsideAccountId: null,
         });
     });
 
@@ -307,6 +311,7 @@ describe("accountSchema", () => {
             paymentDueDay: null,
             paymentAccountId: null,
             installmentRelease: null,
+            setAsideAccountId: null,
         });
     });
 
@@ -320,6 +325,7 @@ describe("accountSchema", () => {
             paymentDueDay: null,
             paymentAccountId: null,
             installmentRelease: null,
+            setAsideAccountId: null,
         });
     });
 
@@ -336,6 +342,7 @@ describe("accountSchema", () => {
             paymentDueDay: null,
             paymentAccountId: null,
             installmentRelease: "GRADUAL",
+            setAsideAccountId: null,
         });
     });
 

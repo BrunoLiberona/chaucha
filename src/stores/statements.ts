@@ -5,8 +5,9 @@ import type { CreditStatement, Transfer } from "../types";
 import { useSession } from "./session";
 
 /**
- * The statements of the user's cards (RF2), with the transfers that pay them,
- * and the action that changes their dates. Loading also materializes the
+ * The statements of the user's cards (RF2), with the transfers that pay them
+ * and those that set money aside for a card (decision 126), and the action
+ * that changes their dates. Loading also materializes the
  * periods that are missing up to today, like the occurrences (decision 9).
  *
  * Their figures are derived on screen with `statementFigures`, from these and
@@ -21,6 +22,8 @@ interface StatementsState {
     statements: CreditStatement[];
     /** Live transfers that pay a statement. */
     payments: Transfer[];
+    /** Live transfers that set money aside for a card. */
+    setAsides: Transfer[];
 
     load: () => Promise<void>;
     update: (id: string, input: StatementInput) => Promise<void>;
@@ -42,11 +45,12 @@ export const useStatements = create<StatementsState>((set, get) => {
      */
     async function refresh(): Promise<void> {
         const userId = currentUserId();
-        const [statements, payments] = await Promise.all([
+        const [statements, payments, setAsides] = await Promise.all([
             repository.listStatements(userId),
             repository.listStatementPayments(userId),
+            repository.listSetAsides(userId),
         ]);
-        set({ statements, payments, status: "ready" });
+        set({ statements, payments, setAsides, status: "ready" });
     }
 
     return {
@@ -54,13 +58,14 @@ export const useStatements = create<StatementsState>((set, get) => {
         userId: null,
         statements: [],
         payments: [],
+        setAsides: [],
 
         async load() {
             // Emptied only for another user: after signing out and in, the
             // previous user's list must not flash on screen.
             const userId = currentUserId();
             if (get().userId !== userId) {
-                set({ status: "loading", userId, statements: [], payments: [] });
+                set({ status: "loading", userId, statements: [], payments: [], setAsides: [] });
             }
             await repository.ensureStatements(userId);
             await refresh();

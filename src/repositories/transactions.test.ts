@@ -44,6 +44,7 @@ const sight: AccountInput = {
     paymentDueDay: null,
     paymentAccountId: null,
     installmentRelease: null,
+    setAsideAccountId: null,
 };
 
 let user: User;

@@ -314,3 +314,77 @@ test("a card statement edited and paid on one device reaches the other, with not
     });
     await settled(second.page);
 });
+
+test("a card's set-aside account and a week set aside on one device reach the other", async ({
+    browser,
+}) => {
+    const [first, second] = await twoDevices(browser);
+    await createRut(first.page);
+    await first.page.goto("/cuentas/nueva");
+    await first.page.getByLabel("Nombre").fill("MercadoPago");
+    await first.page.getByLabel("Banco o institución").fill("Mercado Pago");
+    await first.page.getByLabel(/Saldo hoy/).fill("0");
+    await first.page.getByRole("button", { name: "Agregar cuenta" }).click();
+    await expect(first.page).toHaveURL(/\/cuentas$/);
+    await first.page.goto("/cuentas/nueva");
+    await first.page.getByLabel("Nombre").fill("Visa");
+    await first.page.getByLabel("Banco o institución").fill("Banco de Chile");
+    await first.page.getByLabel("Tipo").selectOption("CREDIT_CARD");
+    await first.page.getByLabel("Cupo", { exact: true }).fill("1000000");
+    await first.page.getByLabel(/Disponible hoy/).fill("1000000");
+    await first.page.getByLabel("Día de facturación").fill("28");
+    await first.page.getByLabel("Día de pago").fill("5");
+    await first.page.getByLabel(/Cuenta de pago/).selectOption({ label: "Cuenta RUT" });
+    await first.page.getByLabel(/Cuenta de apartado/).selectOption({ label: "MercadoPago" });
+    await first.page.getByRole("button", { name: "Agregar cuenta" }).click();
+    await expect(first.page).toHaveURL(/\/cuentas$/);
+
+    // A purchase on the card today, set aside in its week (decision 126).
+    await first.page.goto("/movimientos/nueva");
+    await first.page.getByLabel("Nombre").fill("Zapatos");
+    await first.page.getByRole("combobox", { name: /^Cuenta/ }).selectOption({ label: "Visa" });
+    const category = first.page.getByLabel("Categoría");
+    const value = await category
+        .getByRole("option", { name: "Ropa/Accesorios" })
+        .first()
+        .getAttribute("value");
+    await category.selectOption(value ?? "");
+    await first.page.getByLabel("Monto (CLP)").fill("30000");
+    await first.page.getByRole("button", { name: "Registrar transacción" }).click();
+    await expect(first.page).toHaveURL(/\/movimientos\?mes=/);
+    await first.page.goto("/facturaciones");
+    await first.page
+        .getByRole("region", { name: "Visa" })
+        .getByRole("link", { name: /Período abierto/ })
+        .click();
+    await first.page
+        .locator("li")
+        .filter({ hasText: "Falta abonar $30.000" })
+        .getByRole("link", { name: "Abonar" })
+        .click();
+    await first.page.getByRole("button", { name: "Abonar" }).click();
+    await expect(first.page).toHaveURL(/\/facturaciones\//);
+    const statement = new URL(first.page.url()).pathname;
+    await settled(first.page);
+
+    // The second sees the week set aside, and the card's set-aside account,
+    // once the card has arrived: a statement it does not have yet sends it
+    // back to the accounts.
+    await second.page.goto("/facturaciones");
+    await eventually(second.page, async () => {
+        await expect(second.page.getByRole("region", { name: "Visa" })).toBeVisible({
+            timeout: 1500,
+        });
+    });
+    await second.page.goto(statement);
+    await eventually(second.page, async () => {
+        const week = second.page.locator("li").filter({ hasText: "Abonado $30.000" });
+        await expect(week).toContainText("Al día", { timeout: 1500 });
+    });
+    await second.page.goto("/cuentas");
+    await second.page.getByRole("link", { name: /^Visa/ }).click();
+    await expect(second.page.getByLabel(/Cuenta de apartado/).locator("option:checked")).toHaveText(
+        "MercadoPago",
+    );
+    await settled(second.page);
+});

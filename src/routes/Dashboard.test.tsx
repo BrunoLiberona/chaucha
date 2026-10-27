@@ -314,6 +314,7 @@ describe("the monthly summary", () => {
             paymentDueDay: null,
             paymentAccountId: null,
             installmentRelease: null,
+            setAsideAccountId: null,
         };
         // September's 80.000 left the account that far below zero.
         useAccounts.setState({ accounts: [rut] });

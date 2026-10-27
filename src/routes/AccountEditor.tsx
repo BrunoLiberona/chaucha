@@ -213,13 +213,20 @@ function AccountForm({
         setValue("creditLimit", formatAmountInput(values.creditLimit, values.currency, false));
     }
 
-    // A card pays from another debit account. A deleted one is offered only if
-    // the card already had it, so an unrelated edit does not drop it silently.
+    // A card pays from another debit account, and sets money aside in one
+    // (decision 126). A deleted one is offered only if the card already had
+    // it, so an unrelated edit does not drop it silently.
     const payers = accounts.filter(
         (other) =>
             other.id !== account?.id &&
             !isCreditType(other.type) &&
             (!other.deletedAt || other.id === account?.paymentAccountId),
+    );
+    const setAsiders = accounts.filter(
+        (other) =>
+            other.id !== account?.id &&
+            !isCreditType(other.type) &&
+            (!other.deletedAt || other.id === account?.setAsideAccountId),
     );
 
     // The common currencies, plus whichever this account or the user already uses.
@@ -430,6 +437,22 @@ function AccountForm({
                         </Field>
 
                         <Field
+                            label="Cuenta de apartado"
+                            error={errors.setAsideAccountId?.message}
+                            hint="Donde vas apartando cada semana lo que gastas con la tarjeta, para pagarla desde ahí."
+                        >
+                            <Select {...register("setAsideAccountId")}>
+                                <option value="">Sin cuenta de apartado</option>
+                                {setAsiders.map((other) => (
+                                    <option key={other.id} value={other.id}>
+                                        {other.name}
+                                        {other.deletedAt ? " (eliminada)" : ""}
+                                    </option>
+                                ))}
+                            </Select>
+                        </Field>
+
+                        <Field
                             label="Compras en cuotas"
                             error={errors.installmentRelease?.message}
                             hint="Cómo te devuelve el banco el cupo que toma una compra en cuotas."
@@ -488,6 +511,7 @@ function toFormValues(
             paymentDueDay: "",
             paymentAccountId: "",
             installmentRelease: "GRADUAL",
+            setAsideAccountId: "",
         };
     }
 
@@ -510,6 +534,7 @@ function toFormValues(
         paymentDueDay: account.paymentDueDay?.toString() ?? "",
         paymentAccountId: account.paymentAccountId ?? "",
         installmentRelease: account.installmentRelease ?? "GRADUAL",
+        setAsideAccountId: account.setAsideAccountId ?? "",
     };
 }
 

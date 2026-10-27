@@ -59,6 +59,7 @@ function anAccount(overrides: Partial<Account>): Account {
         paymentDueDay: null,
         paymentAccountId: null,
         installmentRelease: null,
+        setAsideAccountId: null,
         ...overrides,
     };
 }
@@ -81,6 +82,7 @@ const visa = anAccount({
     paymentDueDay: 5,
     paymentAccountId: "old",
     installmentRelease: null,
+    setAsideAccountId: null,
 });
 
 // A purchase on the Cuenta RUT, which fixes its currency.
@@ -272,6 +274,7 @@ describe("a new account", () => {
         await events.type(screen.getByLabelText("Día de facturación"), "20");
         await events.type(screen.getByLabelText("Día de pago"), "5");
         await events.selectOptions(screen.getByLabelText(/Cuenta de pago/), "rut");
+        await events.selectOptions(screen.getByLabelText(/Cuenta de apartado/), "rut");
         await events.click(screen.getByRole("button", { name: "Agregar cuenta" }));
 
         expect(create).toHaveBeenCalledWith({
@@ -285,6 +288,7 @@ describe("a new account", () => {
             paymentDueDay: 5,
             paymentAccountId: "rut",
             installmentRelease: "GRADUAL",
+            setAsideAccountId: "rut",
         });
         expect(await screen.findByText("Lista de cuentas")).toBeInTheDocument();
     });

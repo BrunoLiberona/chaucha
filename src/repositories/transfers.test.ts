@@ -6,7 +6,13 @@ import {
     updateTransaction,
     type TransactionWithItems,
 } from "./transactions";
-import { createAccount, deleteAccount, purgeAccount, type AccountInput } from "./accounts";
+import {
+    createAccount,
+    deleteAccount,
+    purgeAccount,
+    updateAccount,
+    type AccountInput,
+} from "./accounts";
 import { ensureDefaultTypes, listTypes } from "./transactionTypes";
 import { createUser } from "./users";
 import { currentBalance } from "../lib/accounts";
@@ -48,6 +54,7 @@ function debit(name: string, currency = "CLP"): AccountInput {
         paymentDueDay: null,
         paymentAccountId: null,
         installmentRelease: null,
+        setAsideAccountId: null,
     };
 }
 
@@ -121,6 +128,9 @@ describe("createTransfer", () => {
             exchangeRate: null,
             scheduledOccurrenceId: null,
             statementId: null,
+            setAsideCardId: null,
+            setAsideFrom: null,
+            setAsideTo: null,
             createdAt: "2026-10-02T16:00:00.000Z",
             updatedAt: "2026-10-02T16:00:00.000Z",
             deletedAt: null,
@@ -385,5 +395,143 @@ describe("purging an account", () => {
         await deleteTransfer(transfer.id);
 
         expect(await listTransactions(user.id)).toEqual([]);
+    });
+});
+
+describe("set-asides for a card (decision 126)", () => {
+    /**
+     * A Visa that sets money aside in the savings account.
+     */
+    async function aCard(): Promise<Account> {
+        return createAccount(user.id, {
+            ...debit("Visa"),
+            type: "CREDIT_CARD",
+            creditLimit: 1000000,
+            statementClosingDay: 22,
+            paymentDueDay: 5,
+            installmentRelease: "GRADUAL",
+            setAsideAccountId: ahorro.id,
+        });
+    }
+
+    it("stores the card and the days a transfer sets aside for", async () => {
+        const visa = await aCard();
+
+        const transfer = await createTransfer(
+            user.id,
+            move({ setAside: { cardId: visa.id, from: "2026-09-28", to: "2026-10-04" } }),
+        );
+
+        expect(await db.transfers.get(transfer.id)).toMatchObject({
+            setAsideCardId: visa.id,
+            setAsideFrom: "2026-09-28",
+            setAsideTo: "2026-10-04",
+        });
+    });
+
+    it("leaves a plain transfer setting nothing aside", async () => {
+        const transfer = await createTransfer(user.id, move());
+
+        expect(await db.transfers.get(transfer.id)).toMatchObject({
+            setAsideCardId: null,
+            setAsideFrom: null,
+            setAsideTo: null,
+        });
+    });
+
+    it("refuses setting aside for an account that is not a card, or days out of order", async () => {
+        const visa = await aCard();
+
+        await expect(
+            createTransfer(
+                user.id,
+                move({ setAside: { cardId: euros.id, from: "2026-09-28", to: "2026-10-04" } }),
+            ),
+        ).rejects.toThrow("Un abono aparta para una tarjeta de crédito");
+        await expect(
+            createTransfer(
+                user.id,
+                move({ setAside: { cardId: visa.id, from: "2026-10-04", to: "2026-09-28" } }),
+            ),
+        ).rejects.toThrow("Los días que cubre el abono no están en orden");
+        expect(await db.transfers.count()).toBe(0);
+    });
+
+    it("keeps what it sets aside for through an edit that does not mention it", async () => {
+        const visa = await aCard();
+        const transfer = await createTransfer(
+            user.id,
+            move({ setAside: { cardId: visa.id, from: "2026-09-28", to: "2026-10-04" } }),
+        );
+
+        await updateTransfer(transfer.id, move({ amount: 120000, received: 120000 }));
+
+        expect(await db.transfers.get(transfer.id)).toMatchObject({
+            setAsideCardId: visa.id,
+            setAsideFrom: "2026-09-28",
+        });
+    });
+
+    it("turns the set-asides for a purged card into plain transfers", async () => {
+        const visa = await aCard();
+        const transfer = await createTransfer(
+            user.id,
+            move({ setAside: { cardId: visa.id, from: "2026-09-28", to: "2026-10-04" } }),
+        );
+        await deleteAccount(visa.id);
+
+        await purgeAccount(visa.id);
+
+        expect(await db.transfers.get(transfer.id)).toMatchObject({
+            fromAccountId: rut.id,
+            toAccountId: ahorro.id,
+            setAsideCardId: null,
+            setAsideFrom: null,
+            setAsideTo: null,
+        });
+    });
+
+    it("leaves a card without its set-aside account once that account is purged", async () => {
+        const visa = await aCard();
+        await deleteAccount(ahorro.id);
+
+        await purgeAccount(ahorro.id);
+
+        expect((await db.accounts.get(visa.id))?.setAsideAccountId).toBeNull();
+    });
+
+    it("sets money aside only in another debit account of the card's currency", async () => {
+        const card = {
+            ...debit("Visa"),
+            type: "CREDIT_CARD" as const,
+            creditLimit: 1000000,
+            statementClosingDay: 22,
+            paymentDueDay: 5,
+            installmentRelease: "GRADUAL" as const,
+        };
+        const linea = await createAccount(user.id, {
+            ...debit("Línea"),
+            type: "CREDIT_LINE",
+            creditLimit: 500000,
+        });
+
+        await expect(
+            createAccount(user.id, { ...card, setAsideAccountId: dolares.id }),
+        ).rejects.toThrow("La cuenta de apartado tiene que estar en la moneda de la tarjeta");
+        await expect(
+            createAccount(user.id, { ...card, setAsideAccountId: linea.id }),
+        ).rejects.toThrow("La cuenta de apartado tiene que ser una cuenta de débito");
+    });
+
+    it("keeps an account a debit one while a card sets money aside in it", async () => {
+        await aCard();
+
+        await expect(
+            updateAccount(ahorro.id, {
+                ...debit("Cuenta de ahorro"),
+                type: "CREDIT_LINE",
+                creditLimit: 1,
+            }),
+        ).rejects.toThrow(/aparta para Visa/);
     });
 });

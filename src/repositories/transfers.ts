@@ -11,6 +11,16 @@ import type { Transaction, Transfer } from "../types";
 import { checkStatement } from "./statements";
 
 /**
+ * The card a transfer sets money aside for, and the days of its spending it
+ * covers, `YYYY-MM-DD` and both included (decision 126).
+ */
+export interface SetAside {
+    cardId: string;
+    from: string;
+    to: string;
+}
+
+/**
  * Everything about a transfer the user decides (RF5). `amount` is what leaves
  * the origin and `received` what reaches the destination, both positive and
  * each in its account's currency, so they differ only across currencies.
@@ -19,6 +29,8 @@ import { checkStatement } from "./statements";
  *
  * `statementId` is the card statement it pays (RF2), one of the destination.
  * Left out, an edit keeps the one it had while the destination stays.
+ * `setAside` is the card it sets money aside for (decision 126); left out, an
+ * edit keeps it.
  */
 export interface TransferInput {
     fromAccountId: string | null;
@@ -30,6 +42,7 @@ export interface TransferInput {
     received: number;
     baseRate: number;
     statementId?: string | null;
+    setAside?: SetAside | null;
 }
 
 /**
@@ -56,6 +69,8 @@ export async function createTransfer(
         async () => {
             const plan = await planLegs(userId, input, null);
             await checkStatement(input.statementId ?? null, input.toAccountId, null);
+            const setAside = input.setAside ?? null;
+            await checkSetAside(userId, setAside, null);
 
             const timestamp = now();
             const transfer: Transfer = {
@@ -67,6 +82,9 @@ export async function createTransfer(
                 exchangeRate: plan.exchangeRate,
                 scheduledOccurrenceId,
                 statementId: input.statementId ?? null,
+                setAsideCardId: setAside?.cardId ?? null,
+                setAsideFrom: setAside?.from ?? null,
+                setAsideTo: setAside?.to ?? null,
                 createdAt: timestamp,
                 updatedAt: timestamp,
                 deletedAt: null,
@@ -255,6 +273,9 @@ export async function updateTransfer(id: string, input: TransferInput): Promise<
                 input.toAccountId,
                 sameCard ? current.statementId : null,
             );
+            const setAside =
+                input.setAside === undefined ? storedSetAside(current) : input.setAside;
+            await checkSetAside(current.userId, setAside, current.setAsideCardId);
 
             const timestamp = now();
             const updated: Transfer = {
@@ -264,6 +285,9 @@ export async function updateTransfer(id: string, input: TransferInput): Promise<
                 timestamp: input.timestamp,
                 exchangeRate: plan.exchangeRate,
                 statementId,
+                setAsideCardId: setAside?.cardId ?? null,
+                setAsideFrom: setAside?.from ?? null,
+                setAsideTo: setAside?.to ?? null,
                 updatedAt: timestamp,
             };
 
@@ -288,6 +312,36 @@ export async function updateTransfer(id: string, input: TransferInput): Promise<
             return updated;
         },
     );
+}
+
+/**
+ * A set-aside must be for a credit card of the user and cover a range of days
+ * in order (decision 126). The card it already had stays valid if deleted
+ * since, so an unrelated edit does not fail because of it.
+ */
+async function checkSetAside(
+    userId: string,
+    setAside: SetAside | null,
+    previous: string | null,
+): Promise<void> {
+    if (setAside === null) return;
+    const card = await db.accounts.get(setAside.cardId);
+    if (card?.userId !== userId || card.type !== "CREDIT_CARD") {
+        throw new Error("Un abono aparta para una tarjeta de crédito");
+    }
+    if (card.deletedAt && card.id !== previous) throw new Error("La tarjeta está eliminada");
+    const day = /^\d{4}-\d{2}-\d{2}$/;
+    if (!day.test(setAside.from) || !day.test(setAside.to) || setAside.from > setAside.to) {
+        throw new Error("Los días que cubre el abono no están en orden");
+    }
+}
+
+/**
+ * The set-aside a stored transfer is, or null.
+ */
+function storedSetAside(transfer: Transfer): SetAside | null {
+    const { setAsideCardId: cardId, setAsideFrom: from, setAsideTo: to } = transfer;
+    return cardId !== null && from !== null && to !== null ? { cardId, from, to } : null;
 }
 
 /**
@@ -374,7 +428,8 @@ export async function deleteTransfer(id: string): Promise<void> {
  * Leaves the transfers of a purged account without it, on whichever side it
  * was. The transfer survives with that leg orphaned (MODEL.md § Transfer);
  * the leg itself loses its account with the rest of the account's
- * transactions. Runs inside the caller's transaction.
+ * transactions. The set-asides for a purged card stay as plain transfers
+ * (decision 126). Runs inside the caller's transaction.
  */
 export async function detachAccountFromTransfers(
     accountId: string,
@@ -391,4 +446,17 @@ export async function detachAccountFromTransfers(
             updatedAt: timestamp,
         })),
     ]);
+
+    // Read after the write above, so a set-aside that also lost its
+    // destination keeps that change.
+    const setAsides = await db.transfers.where("setAsideCardId").equals(accountId).toArray();
+    await db.transfers.bulkPut(
+        setAsides.map((transfer) => ({
+            ...transfer,
+            setAsideCardId: null,
+            setAsideFrom: null,
+            setAsideTo: null,
+            updatedAt: timestamp,
+        })),
+    );
 }

@@ -45,6 +45,7 @@ const debit: AccountInput = {
     paymentDueDay: null,
     paymentAccountId: null,
     installmentRelease: null,
+    setAsideAccountId: null,
 };
 
 const card: AccountInput = {
@@ -58,6 +59,7 @@ const card: AccountInput = {
     paymentDueDay: 5,
     paymentAccountId: null,
     installmentRelease: null,
+    setAsideAccountId: null,
 };
 
 describe("createAccount", () => {
@@ -174,6 +176,7 @@ describe("updateAccount", () => {
             name: "Visa Signature",
             paymentAccountId: payer.id,
             installmentRelease: null,
+            setAsideAccountId: null,
         });
 
         expect(updated.paymentAccountId).toBe(payer.id);
@@ -359,6 +362,7 @@ describe("purgeAccount", () => {
             deletedAt: null,
             paymentAccountId: null,
             installmentRelease: null,
+            setAsideAccountId: null,
             updatedAt: "2026-09-27T15:00:00.000Z",
         });
     });

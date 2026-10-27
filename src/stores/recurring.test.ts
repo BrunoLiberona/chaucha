@@ -40,6 +40,7 @@ beforeEach(async () => {
         paymentDueDay: null,
         paymentAccountId: null,
         installmentRelease: null,
+        setAsideAccountId: null,
     });
     await ensureDefaultTypes(user.id);
     const arriendo = (await listTypes(user.id)).find((type) => type.name === "Arriendo");

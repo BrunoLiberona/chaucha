@@ -30,6 +30,7 @@ export async function listAccounts(userId: string): Promise<Account[]> {
 export async function createAccount(userId: string, input: AccountInput): Promise<Account> {
     const id = newId();
     await checkPaymentAccount(userId, id, input.paymentAccountId, null);
+    await checkSetAsideAccount(userId, id, input, null);
 
     const timestamp = now();
     const account: Account = {
@@ -72,6 +73,37 @@ async function checkPaymentAccount(
 }
 
 /**
+ * The set-aside account of a card is where the user sets aside, week by week,
+ * what the card spends (decision 126): another debit account of the same user,
+ * in the card's currency, so each week's set-aside compares with its spending.
+ * Like the paying account, a deleted one stays valid if the card already had it.
+ */
+async function checkSetAsideAccount(
+    userId: string,
+    cardId: string,
+    input: Pick<AccountInput, "setAsideAccountId" | "currency">,
+    previous: string | null,
+): Promise<void> {
+    const { setAsideAccountId } = input;
+    if (setAsideAccountId === null) return;
+    if (setAsideAccountId === cardId) {
+        throw new Error("La cuenta de apartado tiene que ser otra cuenta");
+    }
+
+    const keeper = await db.accounts.get(setAsideAccountId);
+    if (keeper?.userId !== userId) throw new Error("La cuenta de apartado no existe");
+    if (isCreditType(keeper.type)) {
+        throw new Error("La cuenta de apartado tiene que ser una cuenta de débito");
+    }
+    if (keeper.currency !== input.currency) {
+        throw new Error("La cuenta de apartado tiene que estar en la moneda de la tarjeta");
+    }
+    if (keeper.deletedAt && setAsideAccountId !== previous) {
+        throw new Error("La cuenta de apartado está eliminada");
+    }
+}
+
+/**
  * Replaces what the user decides about an account and refreshes `updatedAt`,
  * which is what orders conflict resolution.
  */
@@ -80,8 +112,10 @@ export async function updateAccount(id: string, input: AccountInput): Promise<Ac
     if (current.deletedAt) throw new Error("La cuenta está eliminada: restáurala para editarla");
 
     await checkPaymentAccount(current.userId, id, input.paymentAccountId, current.paymentAccountId);
+    await checkSetAsideAccount(current.userId, id, input, current.setAsideAccountId);
 
-    // A card that pays from this account would end up paying from a credit one.
+    // A card that pays from this account, or sets money aside in it, would end
+    // up doing it in a credit one.
     if (isCreditType(input.type) && !isCreditType(current.type)) {
         const cards = await db.accounts.where("paymentAccountId").equals(id).toArray();
         if (cards.length > 0) {
@@ -89,6 +123,24 @@ export async function updateAccount(id: string, input: AccountInput): Promise<Ac
             throw new Error(
                 `No puede pasar a ser de crédito: paga ${names}. Cambia primero su cuenta de pago.`,
             );
+        }
+        const keeping = await db.accounts.where("setAsideAccountId").equals(id).toArray();
+        if (keeping.length > 0) {
+            const names = keeping.map((card) => card.name).join(", ");
+            throw new Error(
+                `No puede pasar a ser de crédito: aparta para ${names}. Cambia primero su cuenta de apartado.`,
+            );
+        }
+    }
+
+    // The cards setting money aside in it compare in its currency.
+    if (input.currency !== current.currency) {
+        const keeping = (await db.accounts.where("setAsideAccountId").equals(id).toArray()).filter(
+            (card) => card.currency !== input.currency,
+        );
+        if (keeping.length > 0) {
+            const names = keeping.map((card) => card.name).join(", ");
+            throw new Error(`Aparta para ${names}: su moneda ya no se puede cambiar`);
         }
     }
 
@@ -175,7 +227,7 @@ export async function restoreAccount(id: string): Promise<Account> {
 /**
  * Physical deletion of an account already deleted logically. What pointed at
  * it is set to null rather than deleted (MODEL.md § Borrado lógico y purgado):
- * the cards paying from it, its transactions, which keep counting in their
+ * the cards paying from it or setting money aside in it, its transactions, which keep counting in their
  * month's budget, its transfers, which keep both legs (RF5), and its
  * recurrences and savings, which stay paused until they get another one (RF7,
  * RF10). A card's statements go for good, and its transactions and the
@@ -202,11 +254,16 @@ export async function purgeAccount(id: string): Promise<void> {
         db.recurringSplits,
     ];
     await db.transaction("rw", tables, async () => {
-        // Each card that loses its paying account is an edit of that card.
+        // Each card that loses its paying or set-aside account is an edit of
+        // that card.
         const timestamp = now();
         const cards = await db.accounts.where("paymentAccountId").equals(id).toArray();
         await db.accounts.bulkPut(
             cards.map((card) => ({ ...card, paymentAccountId: null, updatedAt: timestamp })),
+        );
+        const keeping = await db.accounts.where("setAsideAccountId").equals(id).toArray();
+        await db.accounts.bulkPut(
+            keeping.map((card) => ({ ...card, setAsideAccountId: null, updatedAt: timestamp })),
         );
 
         await detachAccount(id, timestamp);

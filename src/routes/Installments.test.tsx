@@ -74,6 +74,7 @@ const visa: Account = {
     paymentDueDay: 5,
     paymentAccountId: "rut",
     installmentRelease: "GRADUAL",
+    setAsideAccountId: null,
 };
 
 const rut: Account = {
@@ -86,6 +87,7 @@ const rut: Account = {
     paymentDueDay: null,
     paymentAccountId: null,
     installmentRelease: null,
+    setAsideAccountId: null,
 };
 
 const tecnologia: TransactionType = {

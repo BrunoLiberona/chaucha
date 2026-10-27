@@ -52,6 +52,7 @@ const visa: Account = {
     paymentDueDay: 5,
     paymentAccountId: null,
     installmentRelease: "GRADUAL",
+    setAsideAccountId: null,
 };
 
 /**
