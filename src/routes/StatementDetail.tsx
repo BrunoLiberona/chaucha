@@ -1,10 +1,11 @@
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
-import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useParams } from "react-router-dom";
 import { Alert, Button, Card, DateInput, Field } from "../components/form";
 import { FilterPanel } from "../components/movementFilters";
 import { dayToText, parseDay } from "../lib/dates";
 import { cuotaNumber, isEstimated } from "../lib/installments";
+import { useFilterSearch } from "../lib/listSearch";
 import {
     filterMovements,
     hasFilters,
@@ -59,7 +60,7 @@ export default function StatementDetail(): JSX.Element | null {
     const typesStatus = useTransactionTypes((s) => s.status);
     const types = useTransactionTypes((s) => s.types);
     const loadTypes = useTransactionTypes((s) => s.load);
-    const [searchParams, setSearchParams] = useSearchParams();
+    const [searchParams, replaceSearch] = useFilterSearch();
 
     useEffect(() => {
         void loadAccounts();
@@ -109,6 +110,7 @@ export default function StatementDetail(): JSX.Element | null {
     // The movements as the filters leave them. They live in the URL, as in the
     // movements list, so coming back from one keeps them; the statement is
     // the one on screen, never a filter of its own (decision 125).
+    const { timezone } = user;
     const filters: MovementFilters = {
         ...readFilters(searchParams, user.timezone),
         statementId: null,
@@ -124,13 +126,18 @@ export default function StatementDetail(): JSX.Element | null {
     inList.delete("mes");
 
     /**
-     * Applies a change to the filters, replacing the URL rather than piling
-     * up history on every keystroke.
+     * Applies a change to the filters, on top of the latest ones written.
      */
     function change(changes: Partial<MovementFilters>): void {
-        const params = writeFilters({ ...filters, ...changes, statementId: null });
-        params.delete("mes");
-        setSearchParams(params, { replace: true });
+        replaceSearch((current) => {
+            const params = writeFilters({
+                ...readFilters(current, timezone),
+                ...changes,
+                statementId: null,
+            });
+            params.delete("mes");
+            return params;
+        });
     }
 
     // The weeks already started, each weighed against what was set aside for

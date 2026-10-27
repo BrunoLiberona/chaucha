@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { Button } from "../components/form";
 import { MonthPicker } from "../components/monthPicker";
 import { FilterPanel } from "../components/movementFilters";
@@ -14,7 +14,7 @@ import {
     writeFilters,
     type MovementFilters,
 } from "../lib/movementFilters";
-import { useRememberSearch } from "../lib/listSearch";
+import { useFilterSearch, useRememberSearch } from "../lib/listSearch";
 import { formatMoney, signedMoney } from "../lib/money";
 import { statementFigures } from "../lib/statements";
 import { hasBreakdown, timestampToDay, transactionTotal } from "../lib/transactions";
@@ -55,7 +55,7 @@ export default function Transactions(): JSX.Element | null {
 
     // Breakdowns show under their transaction until the user collapses them all.
     const [showItems, setShowItems] = useState(true);
-    const [searchParams, setSearchParams] = useSearchParams();
+    const [searchParams, replaceSearch] = useFilterSearch();
     useRememberSearch("/movimientos", searchParams);
 
     // Rows name their account and category, so those are read first, and
@@ -72,6 +72,7 @@ export default function Transactions(): JSX.Element | null {
     const ready = [status, accountsStatus, typesStatus, statementsStatus].every(
         (s) => s === "ready",
     );
+    const { timezone } = user;
     const filters = readFilters(searchParams, user.timezone);
 
     // The statement filtered on, with the movements it holds.
@@ -93,11 +94,10 @@ export default function Transactions(): JSX.Element | null {
     const shown = filterMovements(transactions, filters, types, user.timezone, inStatement);
 
     /**
-     * Applies a change to the filters, replacing the URL rather than piling
-     * up history on every keystroke.
+     * Applies a change to the filters, on top of the latest ones written.
      */
     function change(changes: Partial<MovementFilters>): void {
-        setSearchParams(writeFilters({ ...filters, ...changes }), { replace: true });
+        replaceSearch((current) => writeFilters({ ...readFilters(current, timezone), ...changes }));
     }
 
     // The legs of each transfer, which show together as one row.

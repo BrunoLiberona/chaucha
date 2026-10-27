@@ -540,4 +540,31 @@ describe("month and filters", () => {
         expect(shownNames()).toHaveLength(4);
         expect(screen.getByLabelText("Nombre")).toHaveValue("");
     });
+
+    it("applies a filter typed right after clearing on top of the cleared ones, not the old", async () => {
+        renderList("/movimientos?nombre=ga");
+        expect(shownNames()).toEqual(["Gas"]);
+
+        // Outside act, React schedules as a browser does: the click renders at
+        // once, and typing comes before a deferred navigation would commit,
+        // as with a fast user or a loaded browser.
+        const environment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+        environment.IS_REACT_ACT_ENVIRONMENT = false;
+        try {
+            screen.getByRole("button", { name: "Limpiar filtros" }).click();
+            await Promise.resolve();
+            const max = screen.getByLabelText("Monto máximo");
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(
+                max,
+                "10.000",
+            );
+            max.dispatchEvent(new Event("input", { bubbles: true }));
+            await new Promise((resolve) => setTimeout(resolve, 50));
+        } finally {
+            environment.IS_REACT_ACT_ENVIRONMENT = true;
+        }
+
+        expect(screen.getByLabelText("Nombre")).toHaveValue("");
+        expect(shownNames()).toContain("Café");
+    });
 });

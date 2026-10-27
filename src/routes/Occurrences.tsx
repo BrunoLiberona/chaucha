@@ -2,10 +2,10 @@ import type { JSX } from "react";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { Alert, AmountInput, Button, DateInput, Field, Input, Select } from "../components/form";
 import { dayToText, parseDay } from "../lib/dates";
-import { useRememberSearch } from "../lib/listSearch";
+import { useFilterSearch, useRememberSearch } from "../lib/listSearch";
 import { NO_ACCOUNT } from "../lib/movementFilters";
 import { amountToText, formatMoney } from "../lib/money";
 import {
@@ -63,7 +63,7 @@ export default function Occurrences(): JSX.Element | null {
     const transactionsStatus = useTransactions((s) => s.status);
     const transactions = useTransactions((s) => s.transactions);
     const loadTransactions = useTransactions((s) => s.load);
-    const [searchParams, setSearchParams] = useSearchParams();
+    const [searchParams, replaceSearch] = useFilterSearch();
     useRememberSearch("/recurrentes", searchParams);
 
     // The transactions are read to link each paid occurrence to its payment.
@@ -94,11 +94,12 @@ export default function Occurrences(): JSX.Element | null {
     const current = shown.filter((o) => !past.includes(o) && !future.includes(o));
 
     /**
-     * Applies a change to the filters, replacing the URL rather than piling
-     * up history on every keystroke.
+     * Applies a change to the filters, on top of the latest ones written.
      */
     function change(changes: Partial<OccurrenceFilters>): void {
-        setSearchParams(writeOccurrenceFilters({ ...filters, ...changes }), { replace: true });
+        replaceSearch((current) =>
+            writeOccurrenceFilters({ ...readOccurrenceFilters(current), ...changes }),
+        );
     }
 
     // The rows of a group of occurrences, each with what can be done to it. An

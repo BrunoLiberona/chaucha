@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { useSearchParams } from "react-router-dom";
 
 /**
  * The last search each filtered list showed in this tab, by its path, so
@@ -14,6 +15,38 @@ export function useRememberSearch(path: string, search: URLSearchParams): void {
     useEffect(() => {
         REMEMBERED.set(path, text);
     }, [path, text]);
+}
+
+/**
+ * The page's search, and a way to replace it that builds on the last one
+ * written rather than on the one rendered. The router commits a navigation in
+ * a transition, so until it does the page still renders the previous search:
+ * a change built from it, like a keystroke right after clearing the filters,
+ * would bring back what was just cleared. It replaces the entry, so typing
+ * does not pile up history.
+ */
+export function useFilterSearch(): [
+    URLSearchParams,
+    (update: (current: URLSearchParams) => URLSearchParams) => void,
+] {
+    const [search, setSearch] = useSearchParams();
+    const latest = useRef(search);
+
+    // A navigation from elsewhere, or this one committed, is the latest now.
+    useLayoutEffect(() => {
+        latest.current = search;
+    }, [search]);
+
+    /**
+     * Writes what `update` makes of the latest search.
+     */
+    function replace(update: (current: URLSearchParams) => URLSearchParams): void {
+        const next = update(new URLSearchParams(latest.current));
+        latest.current = next;
+        setSearch(next, { replace: true });
+    }
+
+    return [search, replace];
 }
 
 /**
