@@ -191,7 +191,9 @@ select is(
 );
 
 -- Now a second card setting money aside in MercadoPago, and MercadoPago purged.
-reset role;
+-- Back to postgres, as at the start: `reset role` would return to the CLI's
+-- login role against the hosted project, which cannot write the table.
+set local role postgres;
 insert into public.accounts (id, user_id, name, institution, type, currency, initial_balance,
                              credit_limit, statement_closing_day, payment_due_day,
                              installment_release, set_aside_account_id, created_at, updated_at)
