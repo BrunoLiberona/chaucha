@@ -29,6 +29,7 @@ import SavingEditor from "./routes/SavingEditor";
 import Savings from "./routes/Savings";
 import Settings from "./routes/Settings";
 import SignIn from "./routes/SignIn";
+import StatementCards from "./routes/StatementCards";
 import StatementDetail from "./routes/StatementDetail";
 import Statements from "./routes/Statements";
 import Sync from "./routes/Sync";
@@ -234,6 +235,7 @@ function App(): JSX.Element {
                     <Route path="/cuentas/nueva" element={<AccountEditor />} />
                     <Route path="/cuentas/:id" element={<AccountEditor />} />
                     <Route path="/cuentas/:id/facturaciones" element={<Statements />} />
+                    <Route path="/facturaciones" element={<StatementCards />} />
                     <Route path="/facturaciones/:id" element={<StatementDetail />} />
                     <Route path="/categorias" element={<TransactionTypes />} />
                     <Route path="/categorias/nueva" element={<TransactionTypeEditor />} />

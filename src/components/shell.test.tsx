@@ -89,6 +89,16 @@ describe("the phone's bottom bar", () => {
 });
 
 describe("the sections", () => {
+    it("reach the cards' statements without going through the accounts", () => {
+        renderAt("/movimientos/nueva");
+
+        const sidebar = screen.getByRole("navigation", { name: "Secciones" });
+        expect(within(sidebar).getByRole("link", { name: "Facturaciones" })).toHaveAttribute(
+            "href",
+            "/facturaciones",
+        );
+    });
+
     it("mark the one the user is in, also on a screen that hangs from it", () => {
         renderAt("/movimientos/nueva");
 

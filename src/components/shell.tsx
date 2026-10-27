@@ -13,6 +13,7 @@ const SECTIONS: { group: string | null; items: { to: string; label: string }[] }
             { to: "/movimientos", label: "Movimientos" },
             { to: "/recurrentes", label: "Recurrentes" },
             { to: "/cuentas", label: "Cuentas bancarias" },
+            { to: "/facturaciones", label: "Facturaciones" },
         ],
     },
     {

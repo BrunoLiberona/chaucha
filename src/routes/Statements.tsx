@@ -45,7 +45,66 @@ export default function Statements(): JSX.Element | null {
         return <Navigate to="/cuentas" replace />;
     }
     const today = timestampToDay(new Date().toISOString(), user.timezone);
-    const own = statements.filter((statement) => statement.accountId === card.id).reverse();
+
+    // Newest first, and the paid ones folded away below what is left to pay.
+    const own = statements
+        .filter((statement) => statement.accountId === card.id)
+        .reverse()
+        .map((statement) => ({
+            statement,
+            figures: statementFigures(
+                statement,
+                card,
+                statements,
+                transactions,
+                payments,
+                user.timezone,
+                today,
+            ),
+        }));
+    const pending = own.filter(({ figures }) => figures.state !== "PAID");
+    const paid = own.filter(({ figures }) => figures.state === "PAID");
+    const money = (amount: number): string => formatMoney(amount, card.currency);
+
+    /**
+     * The statements given, one row each.
+     */
+    function list(rows: typeof own): JSX.Element {
+        return (
+            <ul className="divide-y divide-line">
+                {rows.map(({ statement, figures }) => (
+                    <li key={statement.id}>
+                        <Link
+                            to={`/facturaciones/${statement.id}`}
+                            className="flex items-start justify-between gap-4 p-4 transition hover:bg-subtle"
+                        >
+                            <div className="min-w-0">
+                                <p className="font-medium text-ink">
+                                    {dayToText(statement.startDate)} al{" "}
+                                    {dayToText(statement.endDate)}
+                                </p>
+                                <p className="text-sm text-ink-soft">
+                                    {STATEMENT_STATE_LABELS[figures.state]}
+                                    {statement.dueDate &&
+                                        ` · vence el ${dayToText(statement.dueDate)}`}
+                                </p>
+                            </div>
+                            <div className="shrink-0 text-right">
+                                <p className="font-medium text-ink tabular-nums">
+                                    {money(figures.billed)}
+                                </p>
+                                {figures.state === "PARTIALLY_PAID" && (
+                                    <p className="text-xs text-muted">
+                                        faltan {money(figures.billed - figures.paid)}
+                                    </p>
+                                )}
+                            </div>
+                        </Link>
+                    </li>
+                ))}
+            </ul>
+        );
+    }
 
     return (
         <div className="p-4 sm:p-8">
@@ -53,7 +112,7 @@ export default function Statements(): JSX.Element | null {
                 <PageHeader
                     title="Facturaciones"
                     subtitle={card.name}
-                    back={<BackLink to="/cuentas" />}
+                    back={<BackLink to="/facturaciones" />}
                 />
 
                 <section className="rounded-2xl border border-line bg-surface">
@@ -68,54 +127,17 @@ export default function Statements(): JSX.Element | null {
                     {card.statementClosingDay !== null && own.length === 0 && (
                         <p className="p-6 text-sm text-ink-soft">Todavía no hay períodos.</p>
                     )}
-                    {own.length > 0 && (
-                        <ul className="divide-y divide-line">
-                            {own.map((statement) => {
-                                const figures = statementFigures(
-                                    statement,
-                                    card,
-                                    statements,
-                                    transactions,
-                                    payments,
-                                    user.timezone,
-                                    today,
-                                );
-                                const remaining = figures.billed - figures.paid;
-                                return (
-                                    <li key={statement.id}>
-                                        <Link
-                                            to={`/facturaciones/${statement.id}`}
-                                            className="flex items-start justify-between gap-4 p-4 transition hover:bg-subtle"
-                                        >
-                                            <div className="min-w-0">
-                                                <p className="font-medium text-ink">
-                                                    {dayToText(statement.startDate)} al{" "}
-                                                    {dayToText(statement.endDate)}
-                                                </p>
-                                                <p className="text-sm text-ink-soft">
-                                                    {STATEMENT_STATE_LABELS[figures.state]}
-                                                    {statement.dueDate &&
-                                                        ` · vence el ${dayToText(statement.dueDate)}`}
-                                                </p>
-                                            </div>
-                                            <div className="shrink-0 text-right">
-                                                <p className="font-medium text-ink tabular-nums">
-                                                    {formatMoney(figures.billed, card.currency)}
-                                                </p>
-                                                {figures.state === "PARTIALLY_PAID" && (
-                                                    <p className="text-xs text-muted">
-                                                        faltan{" "}
-                                                        {formatMoney(remaining, card.currency)}
-                                                    </p>
-                                                )}
-                                            </div>
-                                        </Link>
-                                    </li>
-                                );
-                            })}
-                        </ul>
-                    )}
+                    {pending.length > 0 && list(pending)}
                 </section>
+
+                {paid.length > 0 && (
+                    <details className="rounded-2xl border border-line bg-surface">
+                        <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-ink-soft">
+                            Pagadas ({paid.length})
+                        </summary>
+                        <div className="border-t border-line">{list(paid)}</div>
+                    </details>
+                )}
             </div>
         </div>
     );

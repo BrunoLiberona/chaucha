@@ -11,8 +11,9 @@ export const NO_ACCOUNT = "sin-cuenta";
 /**
  * What the movements list shows (RF6). A range of days replaces the month
  * when either end is set; days are `YYYY-MM-DD` where the user lives. A card
- * statement replaces both: its movements are those it holds (RF2), which are
- * not quite its days, since a movement can be moved to another one by hand.
+ * statement replaces the month: its movements are those it holds (RF2), which
+ * are not quite its days, since a movement can be moved to another one by
+ * hand. A range of days then narrows them (decision 125).
  * Amounts compare against a movement's total without its sign, in its own
  * currency.
  */
@@ -124,14 +125,14 @@ export function filterMovements<T extends Transaction & { items: TransactionItem
      * Whether one transaction passes every filter on its own.
      */
     function passes(transaction: T): boolean {
-        // The period: a statement, a range of days, or the month.
+        // The period: a statement, a range of days, or the month. A range
+        // narrows a statement too (decision 125).
         const day = timestampToDay(transaction.timestamp, timezone);
-        if (filters.statementId !== null) {
-            if (!inStatement.has(transaction.id)) return false;
-        } else if (filters.from !== null || filters.to !== null) {
+        if (filters.statementId !== null && !inStatement.has(transaction.id)) return false;
+        if (filters.from !== null || filters.to !== null) {
             if (filters.from !== null && day < filters.from) return false;
             if (filters.to !== null && day > filters.to) return false;
-        } else if (!day.startsWith(filters.month)) {
+        } else if (filters.statementId === null && !day.startsWith(filters.month)) {
             return false;
         }
 
