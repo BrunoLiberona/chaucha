@@ -26,6 +26,7 @@ const debit: AccountInput = {
     paymentAccountId: null,
     installmentRelease: null,
     setAsideAccountId: null,
+    countsInSurplus: false,
 };
 
 let user: User;
@@ -105,6 +106,7 @@ describe("writes", () => {
             paymentAccountId: payer.id,
             installmentRelease: null,
             setAsideAccountId: null,
+            countsInSurplus: false,
         });
         await useAccounts.getState().remove(payer.id);
 

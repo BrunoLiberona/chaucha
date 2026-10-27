@@ -51,6 +51,7 @@ const checking: AccountInput = {
     paymentAccountId: null,
     installmentRelease: null,
     setAsideAccountId: null,
+    countsInSurplus: false,
 };
 
 let user: User;

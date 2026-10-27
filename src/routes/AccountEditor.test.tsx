@@ -60,6 +60,7 @@ function anAccount(overrides: Partial<Account>): Account {
         paymentAccountId: null,
         installmentRelease: null,
         setAsideAccountId: null,
+        countsInSurplus: false,
         ...overrides,
     };
 }
@@ -83,6 +84,7 @@ const visa = anAccount({
     paymentAccountId: "old",
     installmentRelease: null,
     setAsideAccountId: null,
+    countsInSurplus: false,
 });
 
 // A purchase on the Cuenta RUT, which fixes its currency.
@@ -289,6 +291,7 @@ describe("a new account", () => {
             paymentAccountId: "rut",
             installmentRelease: "GRADUAL",
             setAsideAccountId: "rut",
+            countsInSurplus: false,
         });
         expect(await screen.findByText("Lista de cuentas")).toBeInTheDocument();
     });
@@ -502,6 +505,47 @@ describe("an existing account", () => {
             "rut",
             expect.objectContaining({ name: "Cuenta Vista", initialBalance: 250000 }),
         );
+    });
+
+    it("marks a debit account as surplus by hand, whatever its type", async () => {
+        const events = userEvent.setup();
+        renderAt("/cuentas/rut");
+
+        const box = screen.getByRole("checkbox", { name: /Cuenta para excedentes/ });
+        expect(box).not.toBeChecked();
+        await events.click(box);
+        await events.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+        expect(update).toHaveBeenCalledWith(
+            "rut",
+            expect.objectContaining({ countsInSurplus: true }),
+        );
+    });
+
+    it("starts from the surplus mark as stored, and lets it go", async () => {
+        const events = userEvent.setup();
+        useAccounts.setState({
+            accounts: [{ ...rut, countsInSurplus: true }, oldChecking, visa],
+        });
+        renderAt("/cuentas/rut");
+
+        const box = screen.getByRole("checkbox", { name: /Cuenta para excedentes/ });
+        expect(box).toBeChecked();
+        await events.click(box);
+        await events.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+        expect(update).toHaveBeenCalledWith(
+            "rut",
+            expect.objectContaining({ countsInSurplus: false }),
+        );
+    });
+
+    it("does not offer a card as surplus, whose balance is what it owes", () => {
+        renderAt("/cuentas/visa");
+
+        expect(
+            screen.queryByRole("checkbox", { name: /Cuenta para excedentes/ }),
+        ).not.toBeInTheDocument();
     });
 
     it("keeps the currency of an account with transactions, saying why", () => {

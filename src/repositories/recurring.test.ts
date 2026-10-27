@@ -74,6 +74,7 @@ function debit(name: string, currency = "CLP"): AccountInput {
         paymentAccountId: null,
         installmentRelease: null,
         setAsideAccountId: null,
+        countsInSurplus: false,
     };
 }
 

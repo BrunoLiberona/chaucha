@@ -146,6 +146,7 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 124 | Una deuda compartida pesa para quien la creó mientras la otra persona no responde, y el resumen puede mostrar lo que salió del bolsillo | Revisa la decisión 15 y la regla de RF8. Quien adjudica parte de un gasto ya sabe que esa parte no es suya: esperar la aceptación dejaba el mes como si hubiera pagado todo, y si nunca llegaba, para siempre. La espera solo protege a quien recibe la deuda, así que una pendiente cuenta en `adjudicado` y `comprometido` del lado de quien la creó y no del que debe responderla (`weighs` en `src/lib/debts.ts`); una rechazada vuelve entera a quien la creó, como una anulada sin cobros (decisión 50), y el Dashboard lo avisa hasta que la anule o elimine. Cobrar sigue sin tocar el presupuesto, pero el resumen muestra lo cobrado en el mes, y la vista "Lo que puse yo" suma a lo gastado lo que se pagó por otros y falta cobrar, para ver lo que de verdad salió del bolsillo; se elige por dispositivo como el tema (decisión 123), y los ahorros se resuelven siempre sobre la parte propia |
 | 125 | Las facturaciones tienen su propia sección, y dentro de una facturación se filtra por días | Revisa la decisión 91. `/facturaciones` reúne todas las tarjetas, cada una con su período abierto y su próximo vencimiento: la facturación cerrada más antigua que falta pagar o, si no queda ninguna, la abierta. Antes solo se llegaba desde cada cuenta. En la lista de una tarjeta las pagadas van plegadas. El detalle filtra sus movimientos como la lista de movimientos (`FilterPanel`, `src/components/movementFilters.tsx`), menos la cuenta, que es siempre la tarjeta, con los filtros en la URL. Para eso el rango de días ya no se ignora junto a una facturación: ella reemplaza al mes, y el rango acota lo que contiene, lo que también vale en la lista de movimientos. Una compra movida a mano a otra facturación sigue apareciendo en ella sin rango, porque la facturación sigue sin ser exactamente sus días. En el detalle, "Desde" de las fechas del período pasa a llamarse "Inicio" para no confundirse con el filtro |
 | 126 | La facturación se aparta por semana en una cuenta de la tarjeta, y cada abono sabe qué días cubre | Reemplaza la comparación con otra cuenta de la decisión 91. La tarjeta tiene una cuenta de apartado (`Account.setAsideAccountId`, débito y en su moneda), y la facturación se divide en semanas de lunes a domingo, recortadas a su período, cada una con lo gastado, lo abonado y la diferencia (`setAsideWeeks` en `src/lib/setAsides.ts`). El abono se hace desde la semana y es un traspaso hacia la cuenta de apartado que guarda la tarjeta y los días que cubre (`Transfer.setAsideCardId`, `setAsideFrom`, `setAsideTo`): así una semana sabe cuánto se apartó para ella aunque el traspaso se haga otro día, y si después aparece un gasto en esa semana se ve la diferencia y se abona o se edita el abono. Un abono cuenta en la semana que contiene su primer día, aunque el banco mueva el cierre después; uno que empieza fuera del período es de otra facturación. Una compra movida a mano a la facturación desde fuera de sus días cuenta en la semana más cercana. Solo se muestran las semanas ya empezadas. Al pagar la facturación el origen parte de la cuenta de apartado. Las semanas no se guardan. Como `Transfer.statementId` (0016), una columna nueva que puede ser null no se protege de un dispositivo con la versión anterior que suba la fila sin ella: editar ahí una tarjeta o un abono los deja sin apartado, y se arregla desde la versión nueva |
+| 127 | Las cuentas de excedentes se marcan a mano, y el resumen dice lo que queda para ahorrar | Lo que sobra en positivo no se arrastra al ingreso (decisión 94), pero el usuario junta lo que le sobra en ciertas cuentas, como MercadoPago, y quiere verlo para moverlo a sus ahorros. Cuáles son lo decide una casilla en el formulario de la cuenta (`Account.countsInSurplus`), no su tipo: una cuenta vista puede ser la del sueldo o la de lo que sobra. Solo una cuenta de débito puede marcarse, porque una de crédito cierra debiendo. Los excedentes son el saldo con que cerraron el mes anterior, leído en la zona del usuario, en la moneda base y sin bajar de cero, porque lo que cerró debiendo ya lo cuenta el sobregiro (`surplusBefore` en `src/lib/accounts.ts`); se muestran aparte y no entran en ninguna fórmula ni en lo que toma un ahorro `REMAINING_INCOME`, porque no son ingreso del mes. "Te queda para ahorrar" es lo que queda del ingreso menos el ahorro del mes, ejecutado y por ejecutar, en la vista elegida (decisión 124). La casilla no admite null: un dispositivo con la versión anterior sube la cuenta sin ella, y un trigger le deja la que tenía (`0024_surplus_accounts.sql`, como `installmentRelease` en 0018); sin él, cualquier cuenta subida desde ese dispositivo se rechazaría |
 
 ---
 
@@ -314,6 +315,7 @@ Account
   paymentAccountId: Account? [FK]
   installmentRelease: InstallmentRelease?
   setAsideAccountId: Account? [FK]
+  countsInSurplus: Boolean
 ```
 
 Los campos nullable aplican según `type`:
@@ -326,6 +328,7 @@ Los campos nullable aplican según `type`:
 | `paymentAccountId` | null | null | opcional |
 | `installmentRelease` | null | null | requerido, `GRADUAL` por defecto |
 | `setAsideAccountId` | null | null | opcional |
+| `countsInSurplus` | a elección, `false` por defecto | `false` | `false` |
 
 **Cómo libera el cupo una compra en cuotas** (decisión 100). `installmentRelease` dice qué toma del cupo cada compra en cuotas de la tarjeta (RF13): de a poco lo que falta amortizar, todo hasta pagar la última cuota, o nada más que las cuotas ya cobradas. Ver [InstallmentPurchase](#installmentpurchase).
 
@@ -340,6 +343,8 @@ El saldo actual es derivado: `initialBalance` más las transacciones de la cuent
 `paymentAccountId` apunta a una cuenta de débito del mismo usuario, distinta de la propia. Que sea del mismo usuario lo asegura la base de datos con una clave foránea compuesta `(paymentAccountId, userId)`: una FK no pasa por el RLS, y una simple permitiría apuntar al `id` de una cuenta ajena. Que sea de débito lo valida el cliente, porque cruza filas. Una cuenta de pago eliminada lógicamente se conserva en la tarjeta que ya la tenía, pero no se puede elegir de nuevo.
 
 `setAsideAccountId` es la cuenta de apartado (decisión 126): una cuenta de débito del mismo usuario y en la moneda de la tarjeta, donde se va apartando cada semana lo que la tarjeta gasta, para pagar la facturación desde ahí. Sigue las mismas reglas que la cuenta de pago: clave foránea compuesta, débito validado por el cliente, y una eliminada se conserva si la tarjeta ya la tenía.
+
+`countsInSurplus` marca una cuenta de excedentes (decisión 127): lo que tenga al cerrar cada mes se muestra en el resumen del mes siguiente, aparte de toda fórmula. Lo elige el usuario, no el tipo de cuenta, y nunca es null.
 
 `institution` es texto libre. La interfaz sugiere los bancos chilenos más comunes, pero no restringe la elección.
 
@@ -1048,11 +1053,19 @@ sobregiro(M)        = Σ MAX(0, -saldo(C) al cierre de M - 1)
 
 quedaIngreso(M)     = ingresoEsperado(M) - gastadoMes(M) - comprometidoMes(M)
                     - sobregiro(M)
+
+quedaParaAhorrar(M) = quedaIngreso(M) - Σ ahorros de M, ejecutados y por ejecutar
+
+excedentes(M)       = Σ MAX(0, saldo(C) al cierre de M - 1)
+                        donde C.countsInSurplus, en la moneda base,
+                              y no se eliminó antes de que M empezara
 ```
 
 En el Dashboard, lo comprometido de una categoría se separa en sus instancias, sus deudas por pagar y sus cuotas, cada parte con su enlace; el de las cuotas lleva a `/cuotas` filtrado por el mes y la categoría.
 
 `ingresoEsperado` mezcla lo proyectado con lo ya recibido, de modo que la cifra no salte cuando llega el sueldo: la ocurrencia pasa de `PENDING` a `PAID` y el monto se mueve del primer término al segundo.
+
+`excedentes` es lo que cerraron el mes anterior las cuentas que el usuario marcó (decisión 127). Se muestra junto a los ahorros y no entra en `quedaIngreso` ni en `quedaParaAhorrar`: no es ingreso del mes, es lo que el usuario podría mover a sus ahorros.
 
 `sobregiro` es lo que las cuentas corrientes y vista cerraron debiendo el mes anterior, que se paga con el ingreso de este (decisión 94). Se lee de los saldos, así que lo que llega después, una deuda cobrada entre otras cosas, lo baja desde el mes siguiente a su llegada sin reescribir ninguno anterior.
 

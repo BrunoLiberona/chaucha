@@ -398,6 +398,27 @@ function AccountForm({
                     />
                 )}
 
+                {!credit && (
+                    <label className="flex items-start gap-3">
+                        <input
+                            {...register("countsInSurplus")}
+                            type="checkbox"
+                            className="mt-0.5 size-4 accent-primary"
+                        />
+                        <span>
+                            <span className="block text-sm font-medium text-ink-soft">
+                                Cuenta para excedentes
+                            </span>
+                            <span className="block text-xs text-muted">
+                                Lo que tenga al cierre de cada mes se muestra como excedente en el
+                                resumen del mes siguiente, aparte de tu ingreso.
+                                {currency !== baseCurrency &&
+                                    ` Solo cuenta mientras esté en ${baseCurrency}.`}
+                            </span>
+                        </span>
+                    </label>
+                )}
+
                 {type === "CREDIT_CARD" && (
                     <>
                         <div className="grid gap-4 sm:grid-cols-2">
@@ -512,6 +533,7 @@ function toFormValues(
             paymentAccountId: "",
             installmentRelease: "GRADUAL",
             setAsideAccountId: "",
+            countsInSurplus: false,
         };
     }
 
@@ -535,6 +557,7 @@ function toFormValues(
         paymentAccountId: account.paymentAccountId ?? "",
         installmentRelease: account.installmentRelease ?? "GRADUAL",
         setAsideAccountId: account.setAsideAccountId ?? "",
+        countsInSurplus: account.countsInSurplus,
     };
 }
 

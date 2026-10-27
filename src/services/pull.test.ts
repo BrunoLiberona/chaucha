@@ -50,6 +50,7 @@ const sight: AccountInput = {
     paymentAccountId: null,
     installmentRelease: null,
     setAsideAccountId: null,
+    countsInSurplus: false,
 };
 
 let tables: CloudTables;
@@ -720,6 +721,7 @@ describe("pullChanges", () => {
                 statementClosingDay: 22,
                 installmentRelease: "GRADUAL",
                 setAsideAccountId: null,
+                countsInSurplus: false,
             });
             const purchase = await createInstallment(user.id, {
                 accountId: visa.id,

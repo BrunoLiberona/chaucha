@@ -132,6 +132,7 @@ export const accountSchema = z
         paymentAccountId: z.string(),
         installmentRelease: z.enum(["GRADUAL", "AT_END", "NONE"]),
         setAsideAccountId: z.string(),
+        countsInSurplus: z.boolean(),
     })
     .transform((values, ctx) => {
         const credit = isCreditType(values.type);
@@ -213,7 +214,8 @@ export const accountSchema = z
 
         // Statement dates, the paying and set-aside accounts and how purchases in
         // installments free the credit belong to credit cards only (decision
-        // 22, RF13).
+        // 22, RF13). A credit account closes owing, so it is never surplus
+        // (decision 127).
         return {
             name: values.name,
             institution: values.institution,
@@ -231,6 +233,7 @@ export const accountSchema = z
             installmentRelease: card ? values.installmentRelease : null,
             setAsideAccountId:
                 card && values.setAsideAccountId !== "" ? values.setAsideAccountId : null,
+            countsInSurplus: !credit && values.countsInSurplus,
         };
     });
 

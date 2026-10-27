@@ -33,7 +33,9 @@ import type { YearMonth } from "../types";
  * debts (RF9), and what it adjudicated to other people the debts born from
  * it. What people still owe shows apart, from any month, since collecting it
  * moves no budget. The month's savings show apart too, against what the
- * income leaves, since they belong to no category (RF10, decisions 12 and 93).
+ * income leaves, since they belong to no category (RF10, decisions 12 and 93),
+ * with what the income still leaves to save and, apart, what the accounts
+ * marked as surplus closed last month with (decision 127).
  * Each figure says what it is on asking.
  */
 export default function Dashboard(): JSX.Element | null {
@@ -475,7 +477,7 @@ export default function Dashboard(): JSX.Element | null {
                                 )}
                             </section>
 
-                            {saved.total > 0 && (
+                            {(saved.total > 0 || own.surplus > 0) && (
                                 <section
                                     aria-labelledby="month-savings"
                                     className="space-y-4 rounded-2xl border border-line p-6"
@@ -487,26 +489,45 @@ export default function Dashboard(): JSX.Element | null {
                                         Ahorros del mes
                                     </h2>
                                     <dl className="grid grid-cols-2 gap-4">
+                                        {saved.total > 0 && (
+                                            <>
+                                                <Figure
+                                                    label="Ahorro del mes"
+                                                    value={money(saved.total)}
+                                                    hint={
+                                                        saved.pending > 0
+                                                            ? `${money(saved.executed)} ahorrado, ${money(saved.pending)} por ahorrar`
+                                                            : undefined
+                                                    }
+                                                    info="Lo que tus ahorros apartan este mes, ya ahorrado o por ahorrar. No pesa en ninguna categoría."
+                                                />
+                                                <Figure
+                                                    label="Del ingreso"
+                                                    value={
+                                                        figures.incomeLeft > 0
+                                                            ? `${String(Math.round((saved.total / figures.incomeLeft) * 100))} %`
+                                                            : "—"
+                                                    }
+                                                    hint="Lo que el ahorro toma de lo que queda del ingreso"
+                                                    info="El ahorro sale de lo que te sobra del ingreso, no del presupuesto de gastos. Sobre 100 % estás ahorrando más de lo que te sobra."
+                                                />
+                                            </>
+                                        )}
                                         <Figure
-                                            label="Ahorro del mes"
-                                            value={money(saved.total)}
-                                            hint={
-                                                saved.pending > 0
-                                                    ? `${money(saved.executed)} ahorrado, ${money(saved.pending)} por ahorrar`
-                                                    : undefined
-                                            }
-                                            info="Lo que tus ahorros apartan este mes, ya ahorrado o por ahorrar. No pesa en ninguna categoría."
+                                            label="Te queda para ahorrar"
+                                            value={money(figures.incomeLeft - saved.total)}
+                                            hint="Queda del ingreso − ahorro del mes"
+                                            info="Lo que te sobra del ingreso después de lo que tus ahorros ya apartan este mes. Es lo que todavía podrías ahorrar."
+                                            alert={figures.incomeLeft - saved.total < 0}
                                         />
-                                        <Figure
-                                            label="Del ingreso"
-                                            value={
-                                                figures.incomeLeft > 0
-                                                    ? `${String(Math.round((saved.total / figures.incomeLeft) * 100))} %`
-                                                    : "—"
-                                            }
-                                            hint="Lo que el ahorro toma de lo que queda del ingreso"
-                                            info="El ahorro sale de lo que te sobra del ingreso, no del presupuesto de gastos. Sobre 100 % estás ahorrando más de lo que te sobra."
-                                        />
+                                        {own.surplus > 0 && (
+                                            <Figure
+                                                label="Excedentes"
+                                                value={money(own.surplus)}
+                                                hint={`Tus cuentas marcadas al cierre de ${previousMonth}`}
+                                                info="Lo que te quedó el mes anterior en las cuentas que marcaste para excedentes. No es parte del ingreso de este mes ni entra en ninguna fórmula: es lo que podrías mover a tus ahorros."
+                                            />
+                                        )}
                                     </dl>
                                     <Link
                                         to="/ahorros"

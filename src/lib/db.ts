@@ -315,6 +315,20 @@ class AppDatabase extends Dexie {
                     });
             });
 
+        // RF6. The user marks by hand the accounts whose close counts as
+        // surplus (decision 127). None is until then; no index, since the
+        // summary reads every account anyway.
+        this.version(21)
+            .stores({})
+            .upgrade(async (transaction) => {
+                await transaction
+                    .table<Account>("accounts")
+                    .toCollection()
+                    .modify((account) => {
+                        account.countsInSurplus = false;
+                    });
+            });
+
         this.use(
             outboxMiddleware(
                 () => {

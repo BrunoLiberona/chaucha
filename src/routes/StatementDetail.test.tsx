@@ -65,6 +65,7 @@ function anAccount(id: string, name: string, overrides: Partial<Account> = {}): 
         paymentAccountId: null,
         installmentRelease: null,
         setAsideAccountId: null,
+        countsInSurplus: false,
         ...overrides,
     };
 }
@@ -158,6 +159,7 @@ const visa = anAccount("visa", "Visa", {
     paymentAccountId: "rut",
     installmentRelease: null,
     setAsideAccountId: null,
+    countsInSurplus: false,
 });
 const september = aStatement("sep", "2026-08-23", "2026-09-22", "2026-10-05");
 const october = aStatement("oct", "2026-09-23", "2026-10-22", "2026-11-05");

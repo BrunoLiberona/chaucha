@@ -46,6 +46,7 @@ const debit: AccountInput = {
     paymentAccountId: null,
     installmentRelease: null,
     setAsideAccountId: null,
+    countsInSurplus: false,
 };
 
 const card: AccountInput = {
@@ -60,6 +61,7 @@ const card: AccountInput = {
     paymentAccountId: null,
     installmentRelease: null,
     setAsideAccountId: null,
+    countsInSurplus: false,
 };
 
 describe("createAccount", () => {
@@ -177,6 +179,7 @@ describe("updateAccount", () => {
             paymentAccountId: payer.id,
             installmentRelease: null,
             setAsideAccountId: null,
+            countsInSurplus: false,
         });
 
         expect(updated.paymentAccountId).toBe(payer.id);
@@ -363,6 +366,7 @@ describe("purgeAccount", () => {
             paymentAccountId: null,
             installmentRelease: null,
             setAsideAccountId: null,
+            countsInSurplus: false,
             updatedAt: "2026-09-27T15:00:00.000Z",
         });
     });

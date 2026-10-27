@@ -168,6 +168,35 @@ export function shortfallBefore(
 }
 
 /**
+ * What the accounts the user marked as surplus closed the month before
+ * `yearMonth` with, in `timezone` (decision 127). Which accounts is the user's
+ * call, not their type's. Like the shortfall it is read from the balances and
+ * stores nothing, and it leaves out what would need a rate and what was
+ * deleted before the month began. A marked account that closed owing adds
+ * nothing: the shortfall already carries it if it is a checking or sight one.
+ */
+export function surplusBefore(
+    yearMonth: YearMonth,
+    accounts: Account[],
+    transactions: (Transaction & { items: TransactionItem[] })[],
+    timezone: string,
+    baseCurrency: Currency,
+): number {
+    const start = `${yearMonth}-01`;
+    const before = transactions.filter(
+        (transaction) => timestampToDay(transaction.timestamp, timezone) < start,
+    );
+    return accounts
+        .filter(
+            (account) =>
+                account.countsInSurplus &&
+                account.currency === baseCurrency &&
+                !(account.deletedAt && timestampToDay(account.deletedAt, timezone) < start),
+        )
+        .reduce((sum, account) => sum + Math.max(0, currentBalance(account, before)), 0);
+}
+
+/**
  * What is still available on a credit account: the limit minus the debt, and
  * minus what purchases in installments still hold of it (`reserved`). Null on
  * a debit account, which has no limit.

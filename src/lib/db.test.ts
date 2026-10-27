@@ -42,17 +42,18 @@ function anAccount(overrides: Partial<Account> = {}): Account {
         paymentAccountId: null,
         installmentRelease: null,
         setAsideAccountId: null,
+        countsInSurplus: false,
         ...overrides,
     };
 }
 
 describe("schema", () => {
-    it("declares version 20 with the indexes the queries need", () => {
+    it("declares version 21 with the indexes the queries need", () => {
         // A failure here means someone edited an existing `.version()` instead
         // of adding a new one. Doing that leaves devices that already ran the
         // old version with a schema nobody upgrades. Every new table or index
         // goes in as an additional version, with its own migration test below.
-        expect(db.verno).toBe(20);
+        expect(db.verno).toBe(21);
         expect(db.sharedSeries.schema.indexes.map((index) => index.name).sort()).toEqual([
             "typeId",
             "updatedAt",
@@ -803,6 +804,26 @@ describe("upgrade from version 19", () => {
             setAsideTo: null,
         });
         expect(await db.transfers.where("setAsideCardId").equals("visa").count()).toBe(0);
+    });
+});
+
+describe("upgrade from version 20", () => {
+    it("leaves every account out of the surplus until the user marks it", async () => {
+        db.close();
+        await Dexie.delete("payments-app");
+        const old = new Dexie("payments-app");
+        old.version(20).stores({
+            users: "id, uid, updatedAt",
+            accounts: "id, userId, paymentAccountId, setAsideAccountId, updatedAt",
+        });
+        await old.table("accounts").add({ id: "mp", userId: "user-1", type: "SIGHT" });
+        await old.table("accounts").add({ id: "visa", userId: "user-1", type: "CREDIT_CARD" });
+        old.close();
+
+        await db.open();
+
+        expect((await db.accounts.get("mp"))?.countsInSurplus).toBe(false);
+        expect((await db.accounts.get("visa"))?.countsInSurplus).toBe(false);
     });
 });
 
