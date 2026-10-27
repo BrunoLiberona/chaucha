@@ -1,4 +1,5 @@
 import { shortfallBefore } from "./accounts";
+import { weighs } from "./debts";
 import { occurrenceShares } from "./recurrence";
 import { plannedBudget } from "./transactionTypes";
 import { timestampToDay } from "./transactions";
@@ -51,11 +52,22 @@ export interface CategoryFigures {
     children: CategoryFigures[];
 }
 
+/**
+ * How the month's spending is read: only the user's own part (decision 15),
+ * or what left their pocket, counting what they paid for others and was not
+ * given back yet (decision 124).
+ */
+export type SpendingView = "own" | "pocket";
+
 /** The month as a whole, with its categories. Totals add up each type once. */
 export interface MonthFigures {
     planned: number;
     spent: number;
     adjudicated: number;
+    /** The part of `adjudicated` not collected yet from debts still open. */
+    collectable: number;
+    /** What came in during the month for receivable debts of any month, in no budget. */
+    collected: number;
     committed: number;
     available: number;
     /** Income registered in the month. */
@@ -110,6 +122,10 @@ export interface MonthFigures {
  * What the checking and sight accounts closed the previous month owing is paid
  * with this month's income, so it comes off what the income leaves, and so
  * off what a saving can take from it, but off no category (decision 94).
+ *
+ * The pocket view adds back to what each type spent what it paid for others
+ * and is still to collect, and so to what the month spent and what the income
+ * leaves (decision 124). Savings resolve on the own view only.
  */
 export function monthFigures(
     yearMonth: YearMonth,
@@ -128,6 +144,7 @@ export function monthFigures(
     accounts: Account[],
     timezone: string,
     baseCurrency: Currency,
+    view: SpendingView = "own",
 ): MonthFigures {
     const kindOf = new Map(types.map((type) => [type.id, type.kind]));
     const debtById = new Map(debts.map((debt) => [debt.id, debt]));
@@ -139,17 +156,25 @@ export function monthFigures(
 
     // What each type spent and received in the month, from live movements
     // that neither are transfer legs nor collect a receivable debt, and what
-    // their items gave other people.
+    // their items gave other people. What collected a receivable debt is only
+    // added up apart.
     const spentOf = new Map<string, number>();
     const adjudicatedOf = new Map<string, number>();
     const collectableOf = new Map<string, number>();
     let income = 0;
+    let collected = 0;
     for (const transaction of transactions) {
         if (transaction.deletedAt || transaction.transferId !== null) continue;
-        if (transaction.paidDebtId !== null) {
-            if (debtById.get(transaction.paidDebtId)?.direction === "RECEIVABLE") continue;
-        }
         if (!timestampToDay(transaction.timestamp, timezone).startsWith(yearMonth)) continue;
+        if (
+            transaction.paidDebtId !== null &&
+            debtById.get(transaction.paidDebtId)?.direction === "RECEIVABLE"
+        ) {
+            for (const item of transaction.items) {
+                if (!item.deletedAt) collected += item.baseAmount;
+            }
+            continue;
+        }
         for (const item of transaction.items) {
             if (item.deletedAt) continue;
             const kind = kindOf.get(item.typeId);
@@ -163,9 +188,7 @@ export function monthFigures(
                 if (debt.direction !== "RECEIVABLE" || kindOf.get(debt.typeId) !== "EXPENSE") {
                     continue;
                 }
-                if (debt.approvalStatus === "PENDING" || debt.approvalStatus === "REJECTED") {
-                    continue;
-                }
+                if (!weighs(debt)) continue;
                 const share =
                     debt.deletedAt || debt.status === "CANCELLED"
                         ? debt.paidBaseAmount
@@ -194,7 +217,7 @@ export function monthFigures(
     for (const debt of debts) {
         if (debt.deletedAt || debt.direction !== "PAYABLE") continue;
         if (debt.status !== "OPEN" && debt.status !== "PARTIALLY_PAID") continue;
-        if (debt.approvalStatus === "PENDING" || debt.approvalStatus === "REJECTED") continue;
+        if (!weighs(debt)) continue;
         if (!debt.dueDate?.startsWith(yearMonth)) continue;
         if (kindOf.get(debt.typeId) !== "EXPENSE") continue;
         committedDebtsOf.set(
@@ -287,11 +310,12 @@ export function monthFigures(
                 : plannedBudget(type.id, yearMonth, rules, monthBudgets);
         const committedDebts = committedDebtsOf.get(type.id) ?? 0;
         const committedShared = committedSharedOf.get(type.id) ?? 0;
+        const collectable = collectableOf.get(type.id) ?? 0;
         own.set(type.id, {
             planned,
-            spent: spentOf.get(type.id) ?? 0,
+            spent: (spentOf.get(type.id) ?? 0) + (view === "pocket" ? collectable : 0),
             adjudicated: adjudicatedOf.get(type.id) ?? 0,
-            collectable: collectableOf.get(type.id) ?? 0,
+            collectable,
             committed: (committedOf.get(type.id) ?? 0) + committedDebts + committedShared,
             committedDebts,
             committedCuotas: committedCuotasOf.get(type.id) ?? 0,
@@ -380,11 +404,13 @@ export function monthFigures(
     let planned = 0;
     let spent = 0;
     let adjudicated = 0;
+    let collectable = 0;
     let committed = 0;
     for (const figures of own.values()) {
         planned += figures.planned ?? 0;
         spent += figures.spent;
         adjudicated += figures.adjudicated;
+        collectable += figures.collectable;
         committed += figures.committed;
     }
     const expectedIncome = income + pendingIncome;
@@ -393,6 +419,8 @@ export function monthFigures(
         planned,
         spent,
         adjudicated,
+        collectable,
+        collected,
         committed,
         available: planned - spent - committed,
         income,

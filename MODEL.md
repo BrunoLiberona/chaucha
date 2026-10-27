@@ -143,6 +143,7 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 121 | Un enlace de invitación abierto sin sesión pide la cuenta y se guarda hasta tenerla | `/conectar` no exige usuario: sin sesión pregunta si se tiene cuenta y lleva a iniciar sesión o a crearla, en la bienvenida o, para quien ya usa la App sin cuenta, en Ajustes, donde lo del dispositivo pasa a la cuenta; si la sesión del dispositivo se cerró, ofrece solo iniciarla de nuevo. El token queda en `localStorage`, junto a la sesión de Supabase y no en la réplica, por los 7 días que vale el enlace, y la invitación se vuelve a abrir sola apenas hay sesión y nada espera la confirmación del correo, solo desde donde se llega al entrar o registrarse, para no traer de vuelta desde cualquier pantalla a quien la dejó sin responder. Se olvida al responderla, al salir de ella o cuando ya no se puede responder. Antes la llamada salía sin sesión y fallaba con "No se pudo conectar con la nube" |
 | 122 | Una sesión cerrada se dice en el subtítulo del Dashboard, antes que el estado de la sincronización | Revisa la decisión 73. Con la sesión vencida o revocada el ciclo no sube ni baja nada, pero el subtítulo seguía diciendo "Al día" y solo Ajustes lo contaba. Ahora dice que la sesión se cerró y que no se sincroniza, con el enlace para iniciarla |
 | 123 | Claro u oscuro se elige por dispositivo, y por defecto sigue al equipo | La elección vive en `localStorage` (`src/lib/theme.ts`), no en `User`: es razonable un celular en oscuro y un computador en claro, y no pide migración ni sincronización. "Según el equipo" es no guardar nada. Los colores cambian por `data-theme` en `<html>`, que `index.html` fija antes del primer pintado para que la página no parpadee con el otro modo; mientras está abierta, la App sigue al equipo si este cambia, salvo que el usuario haya fijado uno |
+| 124 | Una deuda compartida pesa para quien la creó mientras la otra persona no responde, y el resumen puede mostrar lo que salió del bolsillo | Revisa la decisión 15 y la regla de RF8. Quien adjudica parte de un gasto ya sabe que esa parte no es suya: esperar la aceptación dejaba el mes como si hubiera pagado todo, y si nunca llegaba, para siempre. La espera solo protege a quien recibe la deuda, así que una pendiente cuenta en `adjudicado` y `comprometido` del lado de quien la creó y no del que debe responderla (`weighs` en `src/lib/debts.ts`); una rechazada vuelve entera a quien la creó, como una anulada sin cobros (decisión 50), y el Dashboard lo avisa hasta que la anule o elimine. Cobrar sigue sin tocar el presupuesto, pero el resumen muestra lo cobrado en el mes, y la vista "Lo que puse yo" suma a lo gastado lo que se pagó por otros y falta cobrar, para ver lo que de verdad salió del bolsillo; se elige por dispositivo como el tema (decisión 123), y los ahorros se resuelven siempre sobre la parte propia |
 
 ---
 
@@ -972,7 +973,7 @@ presupuestado(T, M) = Budget(T, M).amount                                  // ex
 adjudicado(T, M)    = Σ Debt.baseAmount                                    // la parte que no es del usuario
                           (Debt.paidBaseAmount si está anulada o eliminada: decisión 50)
                         donde typeId = T, direction = RECEIVABLE,
-                              approvalStatus ∈ {AUTO, ACCEPTED},
+                              pesa(Debt) (decisión 124),
                               y la transacción del ítem en Debt.originId cae en M
 
 gastado(T, M)       = − Σ TransactionItem.baseAmount                       // con signo: lo que sale resta (decisión 30)
@@ -984,7 +985,7 @@ gastado(T, M)       = − Σ TransactionItem.baseAmount                       //
 
 comprometido(T, M)  = Σ MAX(0, Debt.baseAmount - Debt.paidBaseAmount)
                         donde typeId = T, direction = PAYABLE,
-                              status abierto, approvalStatus ∉ {PENDING, REJECTED},
+                              status abierto, pesa(Debt),
                               y dueDate cae en M
                     + Σ SharedOccurrence.amount × SharedSeries.exchangeRate
                         donde su serie tiene typeId = T y approvalStatus = ACCEPTED,
@@ -1063,7 +1064,8 @@ Los ahorros de un mismo mes se resuelven en orden de `scheduledDate`, y cada uno
 - Los ingresos no entran en las fórmulas por categoría: los presupuestos son solo de tipos `EXPENSE`.
 - `adjudicado` usa el monto total de la deuda, no el saldo pendiente: lo que fija cuánto del gasto fue propio es el reparto acordado, no cuánto se ha cobrado. Si usara el saldo, cobrar en agosto una deuda de junio cambiaría las cifras de junio.
 - Una deuda a favor anulada o eliminada deja en `adjudicado` solo lo que ya se cobró, y el resto del gasto vuelve a ser del usuario (decisión 50). Es correcto —nadie va a pagar esa parte— pero mueve las cifras de un mes pasado, así que la interfaz lo advierte al anular o eliminar. Una rechazada (RF12) sigue la misma regla.
-- Las deudas pendientes de aprobación no entran en `adjudicado`, por el mismo criterio de RF8 que las mantiene fuera de `comprometido` hasta ser aceptadas. Las rechazadas tampoco.
+- `pesa(Debt)` es que no esté rechazada ni espere la respuesta del usuario: una pendiente cuenta en `adjudicado` y `comprometido` para quien la creó, y no para quien debe responderla, por el criterio de RF8 que la mantiene fuera de su presupuesto hasta aceptarla (decisión 124). Las rechazadas no cuentan para nadie.
+- La vista "Lo que puse yo" del resumen usa `gastado(T, M) + porCobrar(T, M)`, donde `porCobrar` es lo que falta cobrar de lo adjudicado en el mes; lo disponible y lo que queda del ingreso se recalculan con esa cifra. Es solo una vista: los ahorros se resuelven sobre `gastado` (decisión 124).
 - Lo que otro usuario reparte con el usuario compromete su parte de cada instancia pendiente mientras la serie esté aceptada, en la categoría elegida para ella; pagada la instancia, la deuda que llega toma su lugar en el mismo mes (decisión 119).
 - Toda la agregación opera sobre columnas en moneda base congeladas al registrar —`TransactionItem.baseAmount` y `Debt.baseAmount` / `paidBaseAmount`—, nunca sobre los montos en su moneda original.
 - Las ocurrencias son la excepción a lo anterior: su `baseAmount` es una proyección con la última tasa conocida y se re-resuelve mientras la ocurrencia siga `PENDING` (decisión 16). Solo alimenta cifras que ya son proyecciones —`comprometido`, `ahorroProgramado`, `ingresoEsperado`—, nunca `gastado`.
