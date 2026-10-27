@@ -33,6 +33,7 @@ const sight: AccountInput = {
     paymentAccountId: null,
     installmentRelease: null,
     setAsideAccountId: null,
+    countsInSurplus: false,
 };
 
 /**

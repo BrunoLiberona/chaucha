@@ -102,6 +102,9 @@ export interface User extends Entity {
  * - `setAsideAccountId` applies only to credit cards: the debit account where
  *   the user sets aside, week by week, what the card spends, to pay its
  *   statement from there (decision 126).
+ * - `countsInSurplus` applies only to debit accounts: the user marks by hand
+ *   those whose balance at the close of the month before counts as surplus
+ *   (decision 127). Never null, false unless marked.
  *
  * The current balance is derived from `initialBalance` plus the account's
  * transactions; it is never stored.
@@ -119,6 +122,7 @@ export interface Account extends Entity {
     paymentAccountId: string | null;
     installmentRelease: InstallmentRelease | null;
     setAsideAccountId: string | null;
+    countsInSurplus: boolean;
 }
 
 /**

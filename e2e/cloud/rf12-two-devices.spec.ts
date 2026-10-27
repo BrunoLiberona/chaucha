@@ -388,3 +388,32 @@ test("a card's set-aside account and a week set aside on one device reach the ot
     );
     await settled(second.page);
 });
+
+test("an account marked as surplus on one device counts as surplus on the other", async ({
+    browser,
+}) => {
+    const [first, second] = await twoDevices(browser);
+    await first.page.goto("/cuentas/nueva");
+    await first.page.getByLabel("Nombre").fill("MercadoPago");
+    await first.page.getByLabel("Banco o institución").fill("Mercado Pago");
+    await first.page.getByLabel(/Saldo hoy/).fill("150000");
+    await first.page.getByRole("checkbox", { name: /Cuenta para excedentes/ }).check();
+    await first.page.getByRole("button", { name: "Agregar cuenta" }).click();
+    await expect(first.page).toHaveURL(/\/cuentas$/);
+    await settled(first.page);
+
+    // With nothing moved since, it closed last month with what it has today
+    // (decision 127).
+    await second.page.goto("/dashboard");
+    await eventually(second.page, async () => {
+        const savings = second.page.getByRole("region", { name: "Ahorros del mes" });
+        await expect(savings).toContainText("Excedentes", { timeout: 1500 });
+        await expect(savings).toContainText("$150.000");
+    });
+    await second.page.goto("/cuentas");
+    await second.page.getByRole("link", { name: /^MercadoPago/ }).click();
+    await expect(
+        second.page.getByRole("checkbox", { name: /Cuenta para excedentes/ }),
+    ).toBeChecked();
+    await settled(second.page);
+});

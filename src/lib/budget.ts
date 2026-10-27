@@ -1,4 +1,4 @@
-import { shortfallBefore } from "./accounts";
+import { shortfallBefore, surplusBefore } from "./accounts";
 import { weighs } from "./debts";
 import { occurrenceShares } from "./recurrence";
 import { plannedBudget } from "./transactionTypes";
@@ -80,6 +80,8 @@ export interface MonthFigures {
     shortfall: number;
     /** What the expected income leaves after what was spent and committed, and the shortfall. */
     incomeLeft: number;
+    /** What the accounts marked as surplus closed the month before with (decision 127). */
+    surplus: number;
     /** Root categories with a budget or movement that month. */
     categories: CategoryFigures[];
 }
@@ -428,6 +430,7 @@ export function monthFigures(
         expectedIncome,
         shortfall,
         incomeLeft: expectedIncome - spent - committed - shortfall,
+        surplus: surplusBefore(yearMonth, accounts, transactions, timezone, baseCurrency),
         categories,
     };
 }

@@ -59,6 +59,7 @@ function anAccount(id: string, name: string, deletedAt: string | null = null): A
         paymentAccountId: null,
         installmentRelease: null,
         setAsideAccountId: null,
+        countsInSurplus: false,
     };
 }
 

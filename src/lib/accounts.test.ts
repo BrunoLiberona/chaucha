@@ -6,6 +6,7 @@ import {
     reservedInstallments,
     shortfallBefore,
     shownOn,
+    surplusBefore,
     type Holdings,
 } from "./accounts";
 import type {
@@ -109,6 +110,7 @@ function anAccount(id: string, type: Account["type"], overrides: Partial<Account
         paymentAccountId: null,
         installmentRelease: null,
         setAsideAccountId: null,
+        countsInSurplus: false,
         ...overrides,
     };
 }
@@ -267,6 +269,7 @@ describe("availableCredit", () => {
         paymentAccountId: null,
         installmentRelease: null,
         setAsideAccountId: null,
+        countsInSurplus: false,
     };
 
     it("takes the debt and what installments hold off the limit", () => {
@@ -332,6 +335,60 @@ describe("shortfallBefore", () => {
         expect(before("2026-11")).toBe(100000);
         expect(before("2026-12")).toBe(100000);
         expect(before("2027-01")).toBe(50000);
+    });
+});
+
+describe("surplusBefore", () => {
+    it("adds what the accounts the user marked closed the month before with", () => {
+        const accounts = [
+            anAccount("mp", "SIGHT", { initialBalance: 80000, countsInSurplus: true }),
+            anAccount("ahorro", "SAVINGS", { initialBalance: 500000, countsInSurplus: true }),
+            // Not marked: its balance is the user's to spend, whatever its type.
+            anAccount("rut", "SIGHT", { initialBalance: 300000 }),
+        ];
+        const movements = [
+            aMovement("almuerzo", "mp", "2026-10-20T15:00:00.000Z", -30000),
+            // Spent in November, too late for October's close.
+            aMovement("regalo", "mp", "2026-11-02T15:00:00.000Z", -40000),
+        ];
+
+        expect(surplusBefore("2026-11", accounts, movements, "America/Santiago", "CLP")).toBe(
+            50000 + 500000,
+        );
+    });
+
+    it("counts nothing of a marked account that closed owing, which the shortfall already carries", () => {
+        const accounts = [
+            anAccount("falabella", "CHECKING", { initialBalance: -20000, countsInSurplus: true }),
+        ];
+
+        expect(surplusBefore("2026-11", accounts, [], "America/Santiago", "CLP")).toBe(0);
+    });
+
+    it("leaves out marked accounts in another currency, and those deleted before", () => {
+        const accounts = [
+            anAccount("dolares", "SAVINGS", {
+                currency: "USD",
+                initialBalance: 1000,
+                countsInSurplus: true,
+            }),
+            anAccount("cerrada", "SAVINGS", {
+                initialBalance: 90000,
+                countsInSurplus: true,
+                deletedAt: "2026-09-10T12:00:00.000Z",
+            }),
+        ];
+
+        expect(surplusBefore("2026-11", accounts, [], "America/Santiago", "CLP")).toBe(0);
+    });
+
+    it("reads the month's close where the user lives", () => {
+        const accounts = [anAccount("mp", "SIGHT", { countsInSurplus: true })];
+        // 31 October at 22:00 in Santiago is already November in UTC.
+        const late = [aMovement("venta", "mp", "2026-11-01T01:00:00.000Z", 25000)];
+
+        expect(surplusBefore("2026-11", accounts, late, "America/Santiago", "CLP")).toBe(25000);
+        expect(surplusBefore("2026-11", accounts, late, "UTC", "CLP")).toBe(0);
     });
 });
 

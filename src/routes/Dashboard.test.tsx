@@ -315,6 +315,7 @@ describe("the monthly summary", () => {
             paymentAccountId: null,
             installmentRelease: null,
             setAsideAccountId: null,
+            countsInSurplus: false,
         };
         // September's 80.000 left the account that far below zero.
         useAccounts.setState({ accounts: [rut] });
@@ -845,7 +846,56 @@ describe("the month's savings", () => {
         expect(within(savings).getByText("Del ingreso").nextElementSibling).toHaveTextContent(
             "3 %",
         );
+        // What the income leaves once the month's savings are set aside.
+        expect(
+            within(savings).getByText("Te queda para ahorrar").nextElementSibling,
+        ).toHaveTextContent("$670.000");
+        expect(savings).toHaveTextContent("Queda del ingreso − ahorro del mes");
         expect(figure("Disponible")).toBe("$40.000");
+        expect(figure("Queda del ingreso")).toBe("$690.000");
+    });
+
+    it("shows as surplus what the accounts the user marked closed last month with, in no formula", () => {
+        /**
+         * A sight account in pesos that the user marks or not.
+         */
+        function anAccount(id: string, initialBalance: number, countsInSurplus: boolean): Account {
+            return {
+                ...stamps,
+                id,
+                userId: "user-1",
+                name: id,
+                institution: "Banco",
+                type: "SIGHT",
+                currency: "CLP",
+                initialBalance,
+                creditLimit: null,
+                statementClosingDay: null,
+                paymentDueDay: null,
+                paymentAccountId: null,
+                installmentRelease: null,
+                setAsideAccountId: null,
+                countsInSurplus,
+            };
+        }
+        // MercadoPago closed September with 150.000; the RUT, unmarked, with
+        // 400.000 after September's 80.000.
+        useAccounts.setState({
+            accounts: [anAccount("mp", 150000, true), anAccount("rut", 480000, false)],
+        });
+        renderAt();
+
+        const savings = screen.getByRole("region", { name: "Ahorros del mes" });
+        expect(within(savings).getByText("Excedentes").nextElementSibling).toHaveTextContent(
+            "$150.000",
+        );
+        expect(savings).toHaveTextContent("Tus cuentas marcadas al cierre de septiembre de 2026");
+        // Without savings, all the income leaves is still there to save.
+        expect(
+            within(savings).getByText("Te queda para ahorrar").nextElementSibling,
+        ).toHaveTextContent("$690.000");
+        expect(within(savings).queryByText("Del ingreso")).not.toBeInTheDocument();
+        expect(figure("Queda del ingreso")).toBe("$690.000");
     });
 
     it("stays out of the way in a month without savings", () => {

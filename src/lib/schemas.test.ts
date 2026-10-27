@@ -242,6 +242,7 @@ describe("accountSchema", () => {
         paymentAccountId: "",
         installmentRelease: "GRADUAL",
         setAsideAccountId: "",
+        countsInSurplus: false,
     };
 
     const card: AccountFormValues = {
@@ -256,6 +257,7 @@ describe("accountSchema", () => {
         paymentAccountId: "account-1",
         installmentRelease: "GRADUAL",
         setAsideAccountId: "",
+        countsInSurplus: false,
     };
 
     /**
@@ -280,6 +282,7 @@ describe("accountSchema", () => {
             paymentAccountId: null,
             installmentRelease: null,
             setAsideAccountId: null,
+            countsInSurplus: false,
         });
     });
 
@@ -297,6 +300,7 @@ describe("accountSchema", () => {
             paymentAccountId: "account-1",
             installmentRelease: "GRADUAL",
             setAsideAccountId: null,
+            countsInSurplus: false,
         });
     });
 
@@ -312,7 +316,14 @@ describe("accountSchema", () => {
             paymentAccountId: null,
             installmentRelease: null,
             setAsideAccountId: null,
+            countsInSurplus: false,
         });
+    });
+
+    it("keeps the surplus mark only on a debit account, since a credit one closes owing", () => {
+        expect(accountSchema.parse({ ...debit, countsInSurplus: true }).countsInSurplus).toBe(true);
+        // Marked as debit, then switched to a card in the form.
+        expect(accountSchema.parse({ ...card, countsInSurplus: true }).countsInSurplus).toBe(false);
     });
 
     it("gives a credit line a limit but no statement (decision 22)", () => {
@@ -326,6 +337,7 @@ describe("accountSchema", () => {
             paymentAccountId: null,
             installmentRelease: null,
             setAsideAccountId: null,
+            countsInSurplus: false,
         });
     });
 
@@ -343,6 +355,7 @@ describe("accountSchema", () => {
             paymentAccountId: null,
             installmentRelease: "GRADUAL",
             setAsideAccountId: null,
+            countsInSurplus: false,
         });
     });
 
