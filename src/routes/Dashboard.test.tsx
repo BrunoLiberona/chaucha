@@ -603,7 +603,7 @@ describe("the month with debts", () => {
         expect(screen.queryByRole("link", { name: /por cobrar/ })).not.toBeInTheDocument();
     });
 
-    it("adds up what people still owe, from any month, apart from the budget", () => {
+    it("adds up what people owe by the month's end, from any month before, apart from the budget", () => {
         useDebts.setState({
             debts: [
                 aDebt("farmacia-ana", {
@@ -627,18 +627,48 @@ describe("the month with debts", () => {
                     paidBaseAmount: 25000,
                     status: "PAID",
                 }),
+                aDebt("sin-fecha", {
+                    direction: "RECEIVABLE",
+                    amount: 3000,
+                    baseAmount: 3000,
+                    dueDate: null,
+                }),
+                aDebt("cuota-noviembre", {
+                    direction: "RECEIVABLE",
+                    amount: 30000,
+                    baseAmount: 30000,
+                    dueDate: "2026-11-05",
+                }),
                 aDebt("por-aprobar", { direction: "RECEIVABLE", approvalStatus: "PENDING" }),
                 aDebt("le-debo"),
             ],
         });
         renderAt();
 
-        expect(figure("Por cobrar")).toBe("$56.000");
+        expect(figure("Por cobrar")).toBe("$59.000");
+        expect(screen.getByText("$30.000 más vence después")).toBeInTheDocument();
         expect(figure("Gastado")).toBe("$200.000");
         expect(screen.getByRole("link", { name: "Ver lo que te deben" })).toHaveAttribute(
             "href",
             "/deudas?tipo=a-favor",
         );
+    });
+
+    it("counts what falls due in a later month once that month is shown", () => {
+        useDebts.setState({
+            debts: [
+                aDebt("cuota-noviembre", {
+                    direction: "RECEIVABLE",
+                    amount: 30000,
+                    baseAmount: 30000,
+                    dueDate: "2026-11-05",
+                }),
+            ],
+        });
+        renderAt("/dashboard?mes=2026-11");
+
+        expect(figure("Por cobrar")).toBe("$30.000");
+        expect(screen.queryByText(/vence después/)).not.toBeInTheDocument();
     });
 
     it("leaves out what is owed when nobody owes anything", () => {

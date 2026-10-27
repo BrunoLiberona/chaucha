@@ -24,7 +24,7 @@ async function startWithoutAccount(page: Page): Promise<void> {
  * card that pays from it.
  */
 async function createRutAndVisa(page: Page): Promise<void> {
-    await page.getByRole("link", { name: "Cuentas" }).first().click();
+    await page.getByRole("link", { name: "Cuentas bancarias" }).first().click();
     await expect(page).toHaveURL(/\/cuentas$/);
 
     await page.getByRole("link", { name: "Nueva cuenta" }).click();

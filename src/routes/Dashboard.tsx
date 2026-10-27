@@ -144,17 +144,18 @@ export default function Dashboard(): JSX.Element | null {
         user.baseCurrency,
     );
     const saved = savingsOfMonth(figures, month, savings, savingOccurrences);
-    // What people owe the user today, whatever month it was born in.
-    const receivable = debts
-        .filter(
-            (debt) =>
-                !debt.deletedAt &&
-                debt.direction === "RECEIVABLE" &&
-                (debt.status === "OPEN" || debt.status === "PARTIALLY_PAID") &&
-                debt.approvalStatus !== "PENDING" &&
-                debt.approvalStatus !== "REJECTED",
-        )
-        .reduce((sum, debt) => sum + Math.max(0, debt.baseAmount - debt.paidBaseAmount), 0);
+    // What people owe the user by the month's end, whatever month it was born
+    // in, apart from what falls due later.
+    let receivable = 0;
+    let receivableLater = 0;
+    for (const debt of debts) {
+        if (debt.deletedAt || debt.direction !== "RECEIVABLE") continue;
+        if (debt.status !== "OPEN" && debt.status !== "PARTIALLY_PAID") continue;
+        if (debt.approvalStatus === "PENDING" || debt.approvalStatus === "REJECTED") continue;
+        const owed = Math.max(0, debt.baseAmount - debt.paidBaseAmount);
+        if (debt.dueDate !== null && debt.dueDate.slice(0, 7) > month) receivableLater += owed;
+        else receivable += owed;
+    }
     // The month's pending occurrences, by their due dates.
     const pendingOfMonth = `/recurrentes?desde=${month}-01&hasta=${addDays(addMonths(`${month}-01`, 1), -1)}`;
     const previousMonth = formatYearMonth(addMonths(`${month}-01`, -1).slice(0, 7));
@@ -349,8 +350,12 @@ export default function Dashboard(): JSX.Element | null {
                                         <Figure
                                             label="Por cobrar"
                                             value={money(receivable)}
-                                            hint="De este mes y los anteriores"
-                                            info="Lo que te deben hoy, de cualquier mes. Cobrarlo no cambia el presupuesto: entra al saldo de tus cuentas."
+                                            hint={
+                                                receivableLater > 0
+                                                    ? `${money(receivableLater)} más vence después`
+                                                    : "De este mes y los anteriores"
+                                            }
+                                            info="Lo que te deben y vence hasta el fin de este mes, de cualquier mes en que naciera. Lo que vence después se cuenta en su mes. Cobrarlo no cambia el presupuesto: entra al saldo de tus cuentas."
                                         />
                                     )}
                                 </dl>
