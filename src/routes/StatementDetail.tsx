@@ -1,9 +1,17 @@
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
-import { Link, Navigate, useParams } from "react-router-dom";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { Alert, Button, Card, DateInput, Field, Select } from "../components/form";
+import { FilterPanel } from "../components/movementFilters";
 import { dayToText, parseDay } from "../lib/dates";
 import { cuotaNumber, isEstimated } from "../lib/installments";
+import {
+    filterMovements,
+    hasFilters,
+    readFilters,
+    writeFilters,
+    type MovementFilters,
+} from "../lib/movementFilters";
 import { formatMoney } from "../lib/money";
 import { STATEMENT_STATE_LABELS, pendingCuotas, statementFigures } from "../lib/statements";
 import { timestampToDay, transactionTotal } from "../lib/transactions";
@@ -13,6 +21,7 @@ import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
+import { useTransactionTypes } from "../stores/transactionTypes";
 import type { CreditStatement } from "../types";
 import { buttonClass } from "../lib/styles";
 import { BackLink, PageHeader } from "../components/ui";
@@ -20,8 +29,9 @@ import { BackLink, PageHeader } from "../components/ui";
 /**
  * RF2 and RF6: one statement of a card. What it billed and what was paid of
  * it, paying the rest, the cuotas due in it not registered yet, its dates, its
- * movements, and how much reached another account in the same period, to
- * check that what was set aside for the card matches what it spent.
+ * movements with the movements list's filters, and how much reached another
+ * account in the same period, to check that what was set aside for the card
+ * matches what it spent.
  */
 export default function StatementDetail(): JSX.Element | null {
     const { id } = useParams();
@@ -44,7 +54,11 @@ export default function StatementDetail(): JSX.Element | null {
     const purchases = useInstallments((s) => s.purchases);
     const installmentCuotas = useInstallments((s) => s.cuotas);
     const loadInstallments = useInstallments((s) => s.load);
+    const typesStatus = useTransactionTypes((s) => s.status);
+    const types = useTransactionTypes((s) => s.types);
+    const loadTypes = useTransactionTypes((s) => s.load);
     const [compareId, setCompareId] = useState("");
+    const [searchParams, setSearchParams] = useSearchParams();
 
     useEffect(() => {
         void loadAccounts();
@@ -52,13 +66,19 @@ export default function StatementDetail(): JSX.Element | null {
         void load();
         void loadRecurring();
         void loadInstallments();
-    }, [loadAccounts, loadTransactions, load, loadRecurring, loadInstallments]);
+        void loadTypes();
+    }, [loadAccounts, loadTransactions, load, loadRecurring, loadInstallments, loadTypes]);
 
     if (!user) return null;
     if (
-        [accountsStatus, transactionsStatus, status, recurringStatus, installmentsStatus].some(
-            (s) => s !== "ready",
-        )
+        [
+            accountsStatus,
+            transactionsStatus,
+            status,
+            recurringStatus,
+            installmentsStatus,
+            typesStatus,
+        ].some((s) => s !== "ready")
     ) {
         return <p className="p-8 text-sm text-muted">Cargando…</p>;
     }
@@ -84,6 +104,33 @@ export default function StatementDetail(): JSX.Element | null {
         ...installmentCuotas,
     ]);
     const money = (amount: number): string => formatMoney(amount, card.currency);
+
+    // The movements as the filters leave them. They live in the URL, as in the
+    // movements list, so coming back from one keeps them; the statement is
+    // the one on screen, never a filter of its own (decision 125).
+    const filters: MovementFilters = {
+        ...readFilters(searchParams, user.timezone),
+        statementId: null,
+    };
+    const shown = filterMovements(
+        figures.movements,
+        { ...filters, statementId: statement.id },
+        types,
+        user.timezone,
+        new Set(figures.movements.map((transaction) => transaction.id)),
+    );
+    const inList = writeFilters({ ...filters, statementId: statement.id });
+    inList.delete("mes");
+
+    /**
+     * Applies a change to the filters, replacing the URL rather than piling
+     * up history on every keystroke.
+     */
+    function change(changes: Partial<MovementFilters>): void {
+        const params = writeFilters({ ...filters, ...changes, statementId: null });
+        params.delete("mes");
+        setSearchParams(params, { replace: true });
+    }
 
     // What reached the account compared against, over the same days.
     const compared = accounts.find((account) => account.id === compareId);
@@ -224,12 +271,20 @@ export default function StatementDetail(): JSX.Element | null {
 
                 <StatementDates key={statement.id} statement={statement} />
 
+                {figures.movements.length > 0 && (
+                    <FilterPanel filters={filters} types={types} user={user} onChange={change} />
+                )}
+
                 <Card title="Movimientos">
-                    {figures.movements.length === 0 ? (
-                        <p className="text-sm text-ink-soft">No hay movimientos en el período.</p>
+                    {shown.length === 0 ? (
+                        <p className="text-sm text-ink-soft">
+                            {hasFilters(filters)
+                                ? "Ningún movimiento coincide con los filtros."
+                                : "No hay movimientos en el período."}
+                        </p>
                     ) : (
                         <ul className="divide-y divide-line">
-                            {figures.movements.map((transaction) => (
+                            {shown.map((transaction) => (
                                 <li key={transaction.id}>
                                     <Link
                                         to={
@@ -262,7 +317,7 @@ export default function StatementDetail(): JSX.Element | null {
                         </ul>
                     )}
                     <Link
-                        to={`/movimientos?facturacion=${statement.id}`}
+                        to={`/movimientos?${inList.toString()}`}
                         className="mt-3 inline-block text-sm font-medium text-ink-soft underline hover:text-ink"
                     >
                         Ver en movimientos
@@ -364,7 +419,7 @@ function StatementDates({ statement }: { statement: CreditStatement }): JSX.Elem
     }
 
     const fields = [
-        ["startDate", "Desde"],
+        ["startDate", "Inicio"],
         ["endDate", "Cierre"],
         ["dueDate", "Vencimiento"],
     ] as const;

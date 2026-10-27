@@ -152,6 +152,31 @@ test("bills each period, moves a purchase, pays part and fixes a shifted closing
     await expect(page.getByRole("link", { name: /Zapatos/ })).toBeVisible();
     await expect(page.getByRole("link", { name: /Libro/ })).toHaveCount(0);
 
+    // The menu has every card's statements: the open period, and September
+    // still owing past its due date.
+    await page.goto("/dashboard");
+    await page.getByRole("link", { name: "Facturaciones" }).first().click();
+    const card = page.getByRole("region", { name: "Visa" });
+    await expect(card.getByRole("link", { name: /22\/09\/2026 al 22\/10\/2026/ })).toContainText(
+        "$30.000",
+    );
+    await card.getByRole("link", { name: /Venció el 05\/10\/2026/ }).click();
+    await expect(page.getByRole("heading", { name: "23/08/2026 al 21/09/2026" })).toBeVisible();
+
+    // The open period's movements, narrowed by name and by days within it.
+    await page.goBack();
+    await card.getByRole("link", { name: /22\/09\/2026 al 22\/10\/2026/ }).click();
+    const open = page.locator("section").filter({ hasText: "Ver en movimientos" });
+    await expect(open).toContainText("Libro");
+    await expect(open).toContainText("Polera");
+    await page.getByText("Filtros").click();
+    await page.getByLabel("Nombre").fill("pole");
+    await expect(open).not.toContainText("Libro");
+    await expect(open).toContainText("Polera");
+    await page.getByLabel("Nombre").fill("");
+    await page.getByLabel("Desde").fill("01/10/2026");
+    await expect(open).toContainText("Ningún movimiento coincide con los filtros.");
+
     // The payment is a transfer, outside every budget, as any other.
     await page.goto("/movimientos?mes=2026-10");
     await expect(page.getByRole("link", { name: /Pago Visa/ })).toBeVisible();

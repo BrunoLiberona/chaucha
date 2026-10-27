@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vite
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
+import StatementCards from "./StatementCards";
 import StatementDetail from "./StatementDetail";
 import Statements from "./Statements";
 import type { TransactionWithItems } from "../repositories/transactions";
@@ -11,12 +12,14 @@ import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
-import type { Account, CreditStatement, Transfer, User } from "../types";
+import { useTransactionTypes } from "../stores/transactionTypes";
+import type { Account, CreditStatement, TransactionType, Transfer, User } from "../types";
 
 /**
- * RF2 and RF6 on screen: a card's statements with what each billed and where
- * it stands, and one statement with its payment, its dates, its movements and
- * the comparison with another account.
+ * RF2 and RF6 on screen: every card with its open period and what falls due
+ * next, a card's statements with what each billed and where it stands, and one
+ * statement with its payment, its dates, its movements, their filters and the
+ * comparison with another account.
  */
 
 const initialAccounts = useAccounts.getState();
@@ -24,6 +27,7 @@ const initialTransactions = useTransactions.getState();
 const initialStatements = useStatements.getState();
 const initialRecurring = useRecurring.getState();
 const initialInstallments = useInstallments.getState();
+const initialTypes = useTransactionTypes.getState();
 const initialSession = useSession.getState();
 
 const stamps = {
@@ -86,6 +90,23 @@ function aStatement(
 }
 
 /**
+ * An expense category.
+ */
+function aType(id: string, name: string): TransactionType {
+    return {
+        ...stamps,
+        id,
+        name,
+        userId: "user-1",
+        parentId: null,
+        icon: "🧾",
+        color: "#64748b",
+        kind: "EXPENSE",
+        isSystem: false,
+    };
+}
+
+/**
  * A transaction of one item on an account, signed from the account's side.
  */
 function aTransaction(
@@ -94,6 +115,7 @@ function aTransaction(
     day: string,
     amount: number,
     transferId: string | null = null,
+    typeId = "otros",
 ): TransactionWithItems {
     return {
         ...stamps,
@@ -113,7 +135,7 @@ function aTransaction(
                 id: `${id}-0`,
                 userId: "user-1",
                 transactionId: id,
-                typeId: "otros",
+                typeId,
                 name: id,
                 currency: "CLP",
                 quantity: 1,
@@ -152,6 +174,12 @@ const payment: Transfer = {
 let update: Mock;
 
 beforeEach(() => {
+    useTransactionTypes.setState(initialTypes, true);
+    useTransactionTypes.setState({
+        status: "ready",
+        types: [aType("otros", "Otros"), aType("comida", "Comida")],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
     useInstallments.setState(initialInstallments, true);
     useInstallments.setState({
         status: "ready",
@@ -213,6 +241,7 @@ function renderAt(path: string): void {
         <MemoryRouter initialEntries={[path]}>
             <Routes>
                 <Route path="/cuentas" element={<p>Lista de cuentas</p>} />
+                <Route path="/facturaciones" element={<StatementCards />} />
                 <Route path="/cuentas/:id/facturaciones" element={<Statements />} />
                 <Route path="/facturaciones/:id" element={<StatementDetail />} />
             </Routes>
@@ -220,7 +249,107 @@ function renderAt(path: string): void {
     );
 }
 
+/**
+ * The movements of September paid whole by the transfer.
+ */
+function septemberPaid(): void {
+    useTransactions.setState({
+        transactions: [
+            aTransaction("zapatos", "visa", "2026-09-01", -80000),
+            aTransaction("libro", "visa", "2026-10-01", -15000),
+            aTransaction("abono-rut", "rut", "2026-09-30", -80000, "abono"),
+            aTransaction("abono-visa", "visa", "2026-09-30", 80000, "abono"),
+        ],
+    });
+}
+
+describe("every card's statements", () => {
+    it("shows each card's open period and what falls due next, leading to both", () => {
+        renderAt("/facturaciones");
+
+        const card = screen.getByRole("region", { name: "Visa" });
+        const open = within(card).getByRole("link", { name: /23\/09\/2026 al 22\/10\/2026/ });
+        expect(open).toHaveAttribute("href", "/facturaciones/oct");
+        expect(open).toHaveTextContent("$15.000");
+        // September closed half paid, and its due date is already behind.
+        const due = within(card).getByRole("link", { name: /Venció el 05\/10\/2026/ });
+        expect(due).toHaveAttribute("href", "/facturaciones/sep");
+        expect(due).toHaveTextContent("faltan $50.000");
+        expect(within(card).getByRole("link", { name: "Ver todas" })).toHaveAttribute(
+            "href",
+            "/cuentas/visa/facturaciones",
+        );
+        expect(screen.queryByRole("region", { name: "Cuenta RUT" })).not.toBeInTheDocument();
+    });
+
+    it("points at the open period's due date once every closed one is paid", () => {
+        septemberPaid();
+        renderAt("/facturaciones");
+
+        const due = screen.getByRole("link", { name: /Vence el 05\/11\/2026/ });
+        expect(due).toHaveAttribute("href", "/facturaciones/oct");
+        expect(due).toHaveTextContent("$15.000");
+    });
+
+    it("asks for the closing day of a card that has none", () => {
+        useAccounts.setState({ accounts: [rut, { ...visa, statementClosingDay: null }] });
+        useStatements.setState({ statements: [], payments: [] });
+
+        renderAt("/facturaciones");
+
+        const card = screen.getByRole("region", { name: "Visa" });
+        expect(card).toHaveTextContent(/Indica el día de facturación/);
+        expect(within(card).getByRole("link", { name: "Editar la tarjeta" })).toHaveAttribute(
+            "href",
+            "/cuentas/visa",
+        );
+    });
+
+    it("leads to registering a card when there is none", () => {
+        useAccounts.setState({ accounts: [rut] });
+        useStatements.setState({ statements: [], payments: [] });
+
+        renderAt("/facturaciones");
+
+        expect(screen.getByText("Todavía no tienes tarjetas de crédito.")).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Nueva cuenta" })).toHaveAttribute(
+            "href",
+            "/cuentas/nueva",
+        );
+    });
+});
+
 describe("a card's statements", () => {
+    it("folds the paid ones away, so what is left to pay comes first", () => {
+        septemberPaid();
+        renderAt("/cuentas/visa/facturaciones");
+
+        const paid = screen.getByText("Pagadas (1)").closest("details");
+        if (!paid) throw new Error("No folded statements");
+        expect(paid).not.toHaveAttribute("open");
+        expect(
+            within(paid).getByRole("link", { name: /23\/08\/2026 al 22\/09\/2026/ }),
+        ).toBeInTheDocument();
+        expect(
+            within(paid).queryByRole("link", { name: /23\/09\/2026 al 22\/10\/2026/ }),
+        ).not.toBeInTheDocument();
+    });
+
+    it("shows no fold while nothing is paid", () => {
+        renderAt("/cuentas/visa/facturaciones");
+
+        expect(screen.queryByText(/Pagadas/)).not.toBeInTheDocument();
+    });
+
+    it("goes back to every card's statements", () => {
+        renderAt("/cuentas/visa/facturaciones");
+
+        expect(screen.getByRole("link", { name: "Volver" })).toHaveAttribute(
+            "href",
+            "/facturaciones",
+        );
+    });
+
     it("lists them newest first, with what each billed and where it stands", () => {
         renderAt("/cuentas/visa/facturaciones");
 
@@ -352,6 +481,49 @@ describe("one statement", () => {
             "href",
             "/movimientos?facturacion=sep",
         );
+    });
+
+    it("filters its movements by name, category and days within the period", async () => {
+        useTransactions.setState({
+            transactions: [
+                aTransaction("almuerzo", "visa", "2026-09-15", -8000, null, "comida"),
+                aTransaction("zapatos", "visa", "2026-09-01", -80000),
+            ],
+        });
+        const events = userEvent.setup();
+        renderAt("/facturaciones/sep");
+        const found = screen.getByRole("heading", { name: "Movimientos" }).parentElement;
+        if (!found) throw new Error("No movements card");
+        const movements: HTMLElement = found;
+
+        /**
+         * The names of the movements listed.
+         */
+        function listed(): string[] {
+            return within(movements)
+                .queryAllByRole("link", { name: /\d{2}\/\d{2}\/\d{4}/ })
+                .map((link) => link.textContent.split(/\d/)[0]);
+        }
+        expect(listed()).toEqual(["almuerzo", "zapatos"]);
+
+        await events.type(screen.getByLabelText("Nombre"), "ZAP");
+        expect(listed()).toEqual(["zapatos"]);
+        await events.clear(screen.getByLabelText("Nombre"));
+
+        await events.selectOptions(screen.getByLabelText("Categoría"), "comida");
+        expect(listed()).toEqual(["almuerzo"]);
+        await events.selectOptions(screen.getByLabelText("Categoría"), "");
+
+        await events.type(screen.getByLabelText("Desde"), "10092026");
+        expect(listed()).toEqual(["almuerzo"]);
+        expect(within(movements).getByRole("link", { name: "Ver en movimientos" })).toHaveAttribute(
+            "href",
+            "/movimientos?desde=2026-09-10&facturacion=sep",
+        );
+
+        await events.type(screen.getByLabelText("Hasta"), "12092026");
+        expect(listed()).toEqual([]);
+        expect(movements).toHaveTextContent("Ningún movimiento coincide con los filtros.");
     });
 
     it("compares it with what reached another account in the same days", async () => {
