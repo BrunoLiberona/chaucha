@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { DateInput, Field, Input, Select } from "../components/form";
 import { dayToText, parseDay } from "../lib/dates";
 import {
@@ -19,7 +19,7 @@ import {
     writeDebtFilters,
     type DebtFilters,
 } from "../lib/debts";
-import { useRememberSearch } from "../lib/listSearch";
+import { useFilterSearch, useRememberSearch } from "../lib/listSearch";
 import { formatMoney } from "../lib/money";
 import { formatYearMonth, typeLabel } from "../lib/transactionTypes";
 import { useContacts } from "../stores/contacts";
@@ -50,7 +50,7 @@ export default function Debts(): JSX.Element | null {
     const transactionsStatus = useTransactions((s) => s.status);
     const transactions = useTransactions((s) => s.transactions);
     const loadTransactions = useTransactions((s) => s.load);
-    const [searchParams, setSearchParams] = useSearchParams();
+    const [searchParams, replaceSearch] = useFilterSearch();
     useRememberSearch("/deudas", searchParams);
     const filters = readDebtFilters(searchParams);
     // The filters start folded unless one is already in use.
@@ -86,7 +86,7 @@ export default function Debts(): JSX.Element | null {
      * Changes some filters, keeping the rest, in the URL.
      */
     function change(changes: Partial<DebtFilters>): void {
-        setSearchParams(writeDebtFilters({ ...filters, ...changes }), { replace: true });
+        replaceSearch((current) => writeDebtFilters({ ...readDebtFilters(current), ...changes }));
     }
 
     /**
