@@ -894,22 +894,121 @@ describe("monthFigures with debts", () => {
         }
     });
 
-    it("adjudicates nothing while the debt waits for approval or was rejected", () => {
+    it("adjudicates nothing while the user has to answer the debt, nor once it was rejected", () => {
         const month = withDebts([
             aDebt("por-aprobar", {
                 direction: "RECEIVABLE",
                 originId: "farmacia-0",
                 approvalStatus: "PENDING",
             }),
+            aDebt("espejo", {
+                direction: "RECEIVABLE",
+                originId: "farmacia-0",
+                createdByUserId: "user-2",
+                sharedId: "espejo-de-ana",
+                approvalStatus: "PENDING",
+            }),
             aDebt("rechazada", {
                 direction: "RECEIVABLE",
                 originId: "farmacia-0",
+                sharedId: "rechazada",
                 approvalStatus: "REJECTED",
             }),
         ]);
 
         expect(month.adjudicated).toBe(0);
         expect(category(month.categories, "salud").spent).toBe(30000);
+    });
+
+    it("adjudicates a shared debt the user created while the other person has not answered it", () => {
+        // Half of the pharmacy is Ana's, and she has not accepted it yet: the
+        // user already knows it is not theirs.
+        const month = withDebts([
+            aDebt("farmacia-ana", {
+                direction: "RECEIVABLE",
+                originId: "farmacia-0",
+                sharedId: "farmacia-ana",
+                approvalStatus: "PENDING",
+                amount: 15000,
+            }),
+        ]);
+
+        expect(category(month.categories, "salud")).toMatchObject({
+            spent: 15000,
+            adjudicated: 15000,
+            collectable: 15000,
+        });
+    });
+
+    it("commits a shared payable debt the user created while the other person has not answered it", () => {
+        const month = withDebts([
+            aDebt("dentista", { sharedId: "dentista", approvalStatus: "PENDING" }),
+            aDebt("espejo", {
+                createdByUserId: "user-2",
+                sharedId: "espejo-de-ana",
+                approvalStatus: "PENDING",
+            }),
+        ]);
+
+        expect(month.committed).toBe(20000);
+    });
+
+    it("adds up what came in for receivable debts in the month, whatever month they were born in", () => {
+        // Ana pays in October what she owed from September, and something in November.
+        const debts = [
+            aDebt("septiembre-ana", {
+                direction: "RECEIVABLE",
+                originId: "septiembre-0",
+                amount: 15000,
+                paidAmount: 15000,
+                status: "PAID",
+            }),
+        ];
+        const payments = [
+            aTransaction("cobro", october, [["salud", 10000]], { paidDebtId: "septiembre-ana" }),
+            aTransaction("cobro-nov", "2026-11-05T15:00:00.000Z", [["salud", 5000]], {
+                paidDebtId: "septiembre-ana",
+            }),
+            aTransaction("pago", october, [["salud", -20000]], { paidDebtId: "dentista" }),
+        ];
+
+        const month = withDebts([...debts, aDebt("dentista", { status: "PAID" })], payments);
+        expect(month.collected).toBe(10000);
+        expect(category(month.categories, "salud").spent).toBe(30000 + 20000);
+    });
+
+    it("counts in the pocket view what the user paid for others and was not given back yet", () => {
+        const open = aDebt("farmacia-ana", {
+            direction: "RECEIVABLE",
+            originId: "farmacia-0",
+            amount: 15000,
+            paidAmount: 5000,
+            status: "PARTIALLY_PAID",
+        });
+        const own = withDebts([open]);
+        const pocket = monthFigures(
+            "2026-10",
+            types,
+            rules,
+            [],
+            transactions,
+            { recurring: [], occurrences: [], splits: [] },
+            [open],
+            [],
+            "America/Santiago",
+            "CLP",
+            "pocket",
+        );
+
+        expect(category(pocket.categories, "salud")).toMatchObject({
+            spent: 15000 + 10000,
+            adjudicated: 15000,
+            collectable: 10000,
+        });
+        expect(pocket.spent).toBe(own.spent + 10000);
+        expect(pocket.collectable).toBe(10000);
+        expect(pocket.available).toBe(own.available - 10000);
+        expect(pocket.incomeLeft).toBe(own.incomeLeft - 10000);
     });
 
     it("adds a child's adjudicated and committed debts to its parent", () => {

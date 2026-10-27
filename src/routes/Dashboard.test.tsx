@@ -603,6 +603,107 @@ describe("the month with debts", () => {
         expect(screen.queryByRole("link", { name: /por cobrar/ })).not.toBeInTheDocument();
     });
 
+    it("counts in what left the pocket what was paid for others and is still owed, when asked to", async () => {
+        localStorage.removeItem("spendingView");
+        useDebts.setState({
+            debts: [
+                aDebt("farmacia-ana", {
+                    direction: "RECEIVABLE",
+                    originId: "farmacia-0",
+                    amount: 10000,
+                    baseAmount: 10000,
+                    paidAmount: 4000,
+                    paidBaseAmount: 4000,
+                    status: "PARTIALLY_PAID",
+                }),
+            ],
+        });
+        renderAt();
+        expect(figure("Gastado")).toBe("$200.000");
+
+        await userEvent.click(screen.getByRole("radio", { name: "Lo que puse yo" }));
+
+        expect(figure("Gastado")).toBe("$206.000");
+        expect(localStorage.getItem("spendingView")).toBe("pocket");
+        localStorage.removeItem("spendingView");
+    });
+
+    it("shows what came in this month for debts of any month, apart from the budget", () => {
+        useDebts.setState({
+            debts: [
+                aDebt("septiembre-dipi", {
+                    direction: "RECEIVABLE",
+                    amount: 150000,
+                    baseAmount: 150000,
+                    paidAmount: 50000,
+                    paidBaseAmount: 50000,
+                    status: "PARTIALLY_PAID",
+                    dueDate: "2026-09-30",
+                }),
+            ],
+        });
+        useTransactions.setState({
+            transactions: [
+                ...useTransactions.getState().transactions,
+                {
+                    ...aTransaction("cobro-dipi", october, "salud", 50000),
+                    paidDebtId: "septiembre-dipi",
+                },
+            ],
+        });
+        renderAt();
+
+        expect(figure("Cobrado este mes")).toBe("$50.000");
+        expect(figure("Gastado")).toBe("$210.000");
+    });
+
+    it("says when someone rejected a debt the user created, whose share is the user's again", () => {
+        useDebts.setState({
+            debts: [
+                aDebt("farmacia-ana", {
+                    direction: "RECEIVABLE",
+                    originId: "farmacia-0",
+                    sharedId: "farmacia-ana",
+                    approvalStatus: "REJECTED",
+                    amount: 10000,
+                    baseAmount: 10000,
+                }),
+                aDebt("ya-anulada", {
+                    direction: "RECEIVABLE",
+                    sharedId: "ya-anulada",
+                    approvalStatus: "REJECTED",
+                    status: "CANCELLED",
+                }),
+            ],
+        });
+        renderAt();
+
+        expect(figure("Gastado")).toBe("$210.000");
+        expect(
+            screen.getByRole("link", { name: "1 deuda que creaste fue rechazada" }),
+        ).toHaveAttribute("href", "/deudas/farmacia-ana");
+    });
+
+    it("counts as owed a shared debt the user created that the other person has not answered", () => {
+        useDebts.setState({
+            debts: [
+                aDebt("farmacia-ana", {
+                    direction: "RECEIVABLE",
+                    originId: "farmacia-0",
+                    sharedId: "farmacia-ana",
+                    approvalStatus: "PENDING",
+                    amount: 10000,
+                    baseAmount: 10000,
+                }),
+            ],
+        });
+        renderAt();
+
+        expect(figure("Gastado")).toBe("$200.000");
+        expect(figure("Por cobrar")).toBe("$10.000");
+        expect(screen.getByText("$10.000 sin aceptar")).toBeInTheDocument();
+    });
+
     it("adds up what people owe by the month's end, from any month before, apart from the budget", () => {
         useDebts.setState({
             debts: [

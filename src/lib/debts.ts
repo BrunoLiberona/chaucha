@@ -27,6 +27,28 @@ export function isMirror(debt: Pick<Debt, "userId" | "createdByUserId">): boolea
     return debt.userId !== debt.createdByUserId;
 }
 
+/**
+ * Whether a debt waits for this user's answer (RF8): a mirror another user
+ * created, or one adjudicated before connections were shared.
+ */
+export function awaitsUser(
+    debt: Pick<Debt, "userId" | "createdByUserId" | "sharedId" | "approvalStatus">,
+): boolean {
+    return debt.approvalStatus === "PENDING" && (isMirror(debt) || debt.sharedId === null);
+}
+
+/**
+ * Whether a debt weighs on the user's budget and what they are owed. One the
+ * user created weighs while the other person has not answered it, since the
+ * user already knows the share is not theirs (decision 124); one waiting for
+ * the user's own answer does not until accepted, and a rejected one never.
+ */
+export function weighs(
+    debt: Pick<Debt, "userId" | "createdByUserId" | "sharedId" | "approvalStatus">,
+): boolean {
+    return debt.approvalStatus !== "REJECTED" && !awaitsUser(debt);
+}
+
 /** What a linked person may do to the user (RF8), as the pickers offer it. */
 export const DEBT_PERMISSION_LABELS: Record<DebtPermission, string> = {
     NONE: "Nada: sus deudas contigo no te llegan",

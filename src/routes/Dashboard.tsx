@@ -3,9 +3,9 @@ import { useEffect, useId, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { MonthPicker } from "../components/monthPicker";
 import { TypeIcon } from "../components/transactionType";
-import { Bar, EmptyState } from "../components/ui";
-import { monthFigures, type CategoryFigures } from "../lib/budget";
-import { isMirror } from "../lib/debts";
+import { Bar, EmptyState, Segmented } from "../components/ui";
+import { monthFigures, type CategoryFigures, type SpendingView } from "../lib/budget";
+import { awaitsUser, isMirror, weighs } from "../lib/debts";
 import { useRememberSearch } from "../lib/listSearch";
 import { formatMoney } from "../lib/money";
 import { addDays, addMonths } from "../lib/recurrence";
@@ -71,10 +71,19 @@ export default function Dashboard(): JSX.Element | null {
     const awaiting = debts.filter(
         (debt) =>
             !debt.deletedAt &&
-            debt.approvalStatus === "PENDING" &&
-            (isMirror(debt) || debt.sharedId === null) &&
+            awaitsUser(debt) &&
             (debt.status === "OPEN" || debt.status === "PARTIALLY_PAID"),
     ).length;
+    // Open debts the user created that the other person rejected: their share
+    // weighs on the user again until they cancel or delete them (decision 124).
+    const rejected = debts.filter(
+        (debt) =>
+            !debt.deletedAt &&
+            debt.approvalStatus === "REJECTED" &&
+            debt.sharedId !== null &&
+            !isMirror(debt) &&
+            (debt.status === "OPEN" || debt.status === "PARTIALLY_PAID"),
+    );
     // What another user splits with this one, not answered yet (decision 119).
     const unanswered = sharedSeries.filter(
         (series) => !series.deletedAt && series.approvalStatus === "PENDING",
@@ -86,6 +95,7 @@ export default function Dashboard(): JSX.Element | null {
     const loadSavings = useSavings((s) => s.load);
     const [searchParams, setSearchParams] = useSearchParams();
     useRememberSearch("/dashboard", searchParams);
+    const [view, setView] = useState<SpendingView>(readSpendingView);
 
     useEffect(() => {
         void loadNotifications();
@@ -125,7 +135,7 @@ export default function Dashboard(): JSX.Element | null {
         asked !== null && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked)
             ? asked
             : currentYearMonth(user.timezone);
-    const figures = monthFigures(
+    const own = monthFigures(
         month,
         types,
         rules,
@@ -143,18 +153,47 @@ export default function Dashboard(): JSX.Element | null {
         user.timezone,
         user.baseCurrency,
     );
-    const saved = savingsOfMonth(figures, month, savings, savingOccurrences);
+    // Savings resolve on the user's own part whatever the view shows.
+    const saved = savingsOfMonth(own, month, savings, savingOccurrences);
+    const figures =
+        view === "own"
+            ? own
+            : monthFigures(
+                  month,
+                  types,
+                  rules,
+                  monthBudgets,
+                  transactions,
+                  {
+                      recurring,
+                      purchases,
+                      occurrences: [...occurrences, ...cuotas],
+                      splits: [...splits, ...installmentSplits],
+                      shared: { series: sharedSeries, occurrences: sharedOccurrences },
+                  },
+                  debts,
+                  accounts,
+                  user.timezone,
+                  user.baseCurrency,
+                  view,
+              );
     // What people owe the user by the month's end, whatever month it was born
     // in, apart from what falls due later.
+    // Of it, what the other person has not accepted yet.
     let receivable = 0;
     let receivableLater = 0;
+    let receivableUnaccepted = 0;
     for (const debt of debts) {
         if (debt.deletedAt || debt.direction !== "RECEIVABLE") continue;
         if (debt.status !== "OPEN" && debt.status !== "PARTIALLY_PAID") continue;
-        if (debt.approvalStatus === "PENDING" || debt.approvalStatus === "REJECTED") continue;
+        if (!weighs(debt)) continue;
         const owed = Math.max(0, debt.baseAmount - debt.paidBaseAmount);
-        if (debt.dueDate !== null && debt.dueDate.slice(0, 7) > month) receivableLater += owed;
-        else receivable += owed;
+        if (debt.dueDate !== null && debt.dueDate.slice(0, 7) > month) {
+            receivableLater += owed;
+            continue;
+        }
+        receivable += owed;
+        if (debt.approvalStatus === "PENDING") receivableUnaccepted += owed;
     }
     // The month's pending occurrences, by their due dates.
     const pendingOfMonth = `/recurrentes?desde=${month}-01&hasta=${addDays(addMonths(`${month}-01`, 1), -1)}`;
@@ -185,6 +224,17 @@ export default function Dashboard(): JSX.Element | null {
                           awaiting === 1
                               ? "1 deuda espera tu respuesta"
                               : `${String(awaiting)} deudas esperan tu respuesta`,
+                  },
+              ]
+            : []),
+        ...(rejected.length > 0
+            ? [
+                  {
+                      to: rejected.length === 1 ? `/deudas/${rejected[0].id}` : "/deudas",
+                      text:
+                          rejected.length === 1
+                              ? "1 deuda que creaste fue rechazada"
+                              : `${String(rejected.length)} deudas que creaste fueron rechazadas`,
                   },
               ]
             : []),
@@ -268,6 +318,24 @@ export default function Dashboard(): JSX.Element | null {
                                 <h2 id="month-summary" className="text-sm font-medium text-muted">
                                     Presupuesto del mes
                                 </h2>
+                                <fieldset>
+                                    <legend className="sr-only">Cómo contar lo gastado</legend>
+                                    <Segmented
+                                        options={[
+                                            ["own", "Lo mío"],
+                                            ["pocket", "Lo que puse yo"],
+                                        ]}
+                                        selected={view}
+                                        input={{
+                                            name: "spending-view",
+                                            onChange: (event) => {
+                                                const chosen = event.target.value as SpendingView;
+                                                chooseSpendingView(chosen);
+                                                setView(chosen);
+                                            },
+                                        }}
+                                    />
+                                </fieldset>
                                 <dl className="space-y-4">
                                     <Figure
                                         prominent
@@ -296,11 +364,19 @@ export default function Dashboard(): JSX.Element | null {
                                             label="Gastado"
                                             value={money(figures.spent)}
                                             hint={
-                                                figures.adjudicated > 0
-                                                    ? `Además pagaste ${money(figures.adjudicated)} por otros`
-                                                    : undefined
+                                                view === "pocket"
+                                                    ? figures.collectable > 0
+                                                        ? `${money(figures.collectable)} pagaste por otros y no te devuelven`
+                                                        : undefined
+                                                    : figures.adjudicated > 0
+                                                      ? `Además pagaste ${money(figures.adjudicated)} por otros`
+                                                      : undefined
                                             }
-                                            info="Lo que gastaste para ti este mes. Lo que pagaste por otras personas no cuenta: queda en las deudas que te deben."
+                                            info={
+                                                view === "pocket"
+                                                    ? "Lo que salió de tu bolsillo este mes: lo tuyo más lo que pagaste por otras personas y todavía no te devuelven. Cuando te pagan, baja."
+                                                    : "Lo que gastaste para ti este mes. Lo que pagaste por otras personas no cuenta: queda en las deudas que te deben."
+                                            }
                                         />
                                         <Figure
                                             dot={over ? "bg-danger-bar-soft" : "bg-pending-bar"}
@@ -343,17 +419,33 @@ export default function Dashboard(): JSX.Element | null {
                                                 ? "Ingreso esperado − gastado − comprometido − sobregiro"
                                                 : "Ingreso esperado − gastado − comprometido"
                                         }
-                                        info="Lo que te sobra del ingreso del mes, contando con que te devuelvan lo que pagaste por otros."
+                                        info={
+                                            view === "pocket"
+                                                ? "Lo que te sobra del ingreso del mes si no te devuelven lo que pagaste por otros."
+                                                : "Lo que te sobra del ingreso del mes, contando con que te devuelvan lo que pagaste por otros."
+                                        }
                                         alert={figures.incomeLeft < 0}
                                     />
+                                    {figures.collected > 0 && (
+                                        <Figure
+                                            label="Cobrado este mes"
+                                            value={money(figures.collected)}
+                                            info="Lo que te pagaron este mes de deudas a favor, de cualquier mes. No cambia el presupuesto: ese gasto ya se descontó en el mes en que pagaste por la otra persona. Entra al saldo de tus cuentas."
+                                        />
+                                    )}
                                     {receivable > 0 && (
                                         <Figure
                                             label="Por cobrar"
                                             value={money(receivable)}
                                             hint={
-                                                receivableLater > 0
-                                                    ? `${money(receivableLater)} más vence después`
-                                                    : "De este mes y los anteriores"
+                                                [
+                                                    receivableUnaccepted > 0 &&
+                                                        `${money(receivableUnaccepted)} sin aceptar`,
+                                                    receivableLater > 0 &&
+                                                        `${money(receivableLater)} más vence después`,
+                                                ]
+                                                    .filter(Boolean)
+                                                    .join(" · ") || "De este mes y los anteriores"
                                             }
                                             info="Lo que te deben y vence hasta el fin de este mes, de cualquier mes en que naciera. Lo que vence después se cuenta en su mes. Cobrarlo no cambia el presupuesto: entra al saldo de tus cuentas."
                                         />
@@ -461,6 +553,31 @@ export default function Dashboard(): JSX.Element | null {
             </div>
         </div>
     );
+}
+
+/**
+ * How this device last chose to count the month's spending, the user's own
+ * part unless told otherwise (decision 124).
+ */
+function readSpendingView(): SpendingView {
+    try {
+        return localStorage.getItem("spendingView") === "pocket" ? "pocket" : "own";
+    } catch {
+        return "own";
+    }
+}
+
+/**
+ * Keeps on this device how to count the month's spending, like the theme
+ * (decision 123).
+ */
+function chooseSpendingView(view: SpendingView): void {
+    try {
+        if (view === "own") localStorage.removeItem("spendingView");
+        else localStorage.setItem("spendingView", view);
+    } catch {
+        // Without storage the choice still holds until the page reloads.
+    }
 }
 
 /**
