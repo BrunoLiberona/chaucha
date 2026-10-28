@@ -176,16 +176,46 @@ function AccountRow({
                 </div>
                 {/* A card's line as parts of its limit: used, held by cuotas, free. */}
                 {available !== null && account.creditLimit !== null && (
-                    <Bar
-                        total={account.creditLimit}
-                        segments={[
-                            {
-                                value: -balance,
-                                tone: available < 0 ? "danger" : "positive",
-                            },
-                            { value: reserved, tone: available < 0 ? "danger-soft" : "pending" },
-                        ]}
-                    />
+                    <div className="space-y-1.5">
+                        <Bar
+                            total={account.creditLimit}
+                            segments={[
+                                {
+                                    value: -balance,
+                                    tone: available < 0 ? "danger" : "positive",
+                                },
+                                {
+                                    value: reserved,
+                                    tone: available < 0 ? "danger-soft" : "pending",
+                                },
+                            ]}
+                        />
+                        <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted tabular-nums">
+                            <span className="flex items-center gap-1.5">
+                                <span
+                                    aria-hidden="true"
+                                    className={`size-2 rounded-full ${available < 0 ? "bg-danger-bar" : "bg-positive-bar"}`}
+                                />
+                                Usado {formatMoney(Math.max(-balance, 0), account.currency)}
+                            </span>
+                            {reserved > 0 && (
+                                <span className="flex items-center gap-1.5">
+                                    <span
+                                        aria-hidden="true"
+                                        className={`size-2 rounded-full ${available < 0 ? "bg-danger-bar-soft" : "bg-pending-bar"}`}
+                                    />
+                                    En cuotas {formatMoney(reserved, account.currency)}
+                                </span>
+                            )}
+                            <span className="flex items-center gap-1.5">
+                                <span
+                                    aria-hidden="true"
+                                    className="size-2 rounded-full bg-sunken ring-1 ring-line-strong"
+                                />
+                                Disponible
+                            </span>
+                        </p>
+                    </div>
                 )}
             </Link>
             {account.type === "CREDIT_CARD" && <StatementLine card={account} />}

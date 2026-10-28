@@ -1,12 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { setAsideWeeks } from "./setAsides";
-import type { CreditStatement, Transaction, TransactionItem, Transfer } from "../types";
+import { isCuotaSetAside, setAsidePlan, setAsideTotal } from "./setAsides";
+import type {
+    CreditStatement,
+    ScheduledOccurrence,
+    Transaction,
+    TransactionItem,
+    Transfer,
+} from "../types";
 
 /**
  * RF2's weekly set-asides (decision 126): a statement split into weeks from
  * Monday to Sunday, clipped to its period, each with what the card spent in
- * it and what was set aside for it. A week must never lose a movement or a
- * set-aside the statement holds, or the difference would lie.
+ * it and what was set aside for it, with its cuotas apart (decision 128). A
+ * week must never lose a movement or a set-aside the statement holds, nor
+ * count a cuota, or the difference would lie.
  */
 
 const stamps = {
@@ -99,10 +106,43 @@ function legs(id: string, amount: number): (Transaction & { items: TransactionIt
 }
 
 const timezone = "America/Santiago";
+const noCuotas = { ids: new Set<string>(), pending: [] };
 
-describe("setAsideWeeks", () => {
+/**
+ * The weeks of October with no cuotas.
+ */
+function weeksOf(
+    movements: (Transaction & { items: TransactionItem[] })[],
+    transfers: Transfer[] = [],
+    transactions: (Transaction & { items: TransactionItem[] })[] = [],
+): ReturnType<typeof setAsidePlan>["weeks"] {
+    return setAsidePlan(october, movements, noCuotas, transfers, transactions, timezone).weeks;
+}
+
+/**
+ * A pending cuota of a purchase in installments on the Visa.
+ */
+function aCuota(id: string, amount: number): ScheduledOccurrence {
+    return {
+        ...stamps,
+        id,
+        userId: "user-1",
+        recurringTransactionId: null,
+        savingScheduleId: null,
+        installmentPurchaseId: "tele",
+        scheduledDate: "2026-10-01",
+        date: "2026-10-22",
+        amount,
+        exchangeRate: 1,
+        baseAmount: amount,
+        status: "PENDING",
+        edited: false,
+    };
+}
+
+describe("setAsidePlan", () => {
     it("splits the period into weeks from Monday to Sunday, clipped to it", () => {
-        const weeks = setAsideWeeks(october, [], [], [], timezone);
+        const weeks = weeksOf([]);
 
         expect(weeks.map((week) => [week.from, week.to])).toEqual([
             ["2026-09-23", "2026-09-27"],
@@ -123,7 +163,7 @@ describe("setAsideWeeks", () => {
             aTransaction("devolucion", "visa", "2026-10-01T15:00:00.000Z", 4000),
         ];
 
-        const weeks = setAsideWeeks(october, movements, [], [], timezone);
+        const weeks = weeksOf(movements);
 
         expect(weeks.map((week) => week.spent)).toEqual([35000, 11000, 0, 0, 0]);
     });
@@ -132,7 +172,7 @@ describe("setAsideWeeks", () => {
         // Bought on the closing day of the previous period, billed in this one.
         const moved = aTransaction("polera", "visa", "2026-09-22T15:00:00.000Z", -10000);
 
-        const weeks = setAsideWeeks(october, [moved], [], [], timezone);
+        const weeks = weeksOf([moved]);
 
         expect(weeks[0].spent).toBe(10000);
     });
@@ -153,13 +193,7 @@ describe("setAsideWeeks", () => {
             ...legs("septiembre", 99000),
         ];
 
-        const [first, second] = setAsideWeeks(
-            october,
-            movements,
-            transfers,
-            transactions,
-            timezone,
-        );
+        const [first, second] = weeksOf(movements, transfers, transactions);
 
         expect(first.setAside).toBe(25000);
         expect(first.transfers.map((transfer) => transfer.id)).toEqual(["primera", "otra-vez"]);
@@ -171,8 +205,72 @@ describe("setAsideWeeks", () => {
         // Set aside for 19 to 25 October before the bank moved the closing to the 22nd.
         const transfers = [aSetAside("ultima", "visa", "2026-10-19", "2026-10-25")];
 
-        const weeks = setAsideWeeks(october, [], transfers, legs("ultima", 7000), timezone);
+        const weeks = weeksOf([], transfers, legs("ultima", 7000));
 
         expect(weeks[4].setAside).toBe(7000);
+    });
+
+    it("keeps the cuotas out of the week of the closing, confirmed or not, with their own set-aside", () => {
+        // A cuota confirmed lands on the closing, Thursday 22 October.
+        const confirmed = {
+            ...aTransaction("cuota-1", "visa", "2026-10-22T15:00:00.000Z", -50000),
+            scheduledOccurrenceId: "cuota-1",
+        };
+        const lunch = aTransaction("almuerzo", "visa", "2026-10-20T15:00:00.000Z", -8000);
+        const transfers = [
+            aSetAside("cuotas", "visa", "2026-09-23", "2026-10-22"),
+            aSetAside("semana", "visa", "2026-10-19", "2026-10-22"),
+        ];
+
+        const plan = setAsidePlan(
+            october,
+            [confirmed, lunch],
+            { ids: new Set(["cuota-1", "cuota-2"]), pending: [aCuota("cuota-2", 30000)] },
+            transfers,
+            [...legs("cuotas", 60000), ...legs("semana", 8000)],
+            timezone,
+        );
+
+        expect(plan.weeks[4].spent).toBe(8000);
+        expect(plan.weeks[4].setAside).toBe(8000);
+        expect(plan.weeks[0].setAside).toBe(0);
+        expect(plan.cuotas).toMatchObject({
+            from: "2026-09-23",
+            to: "2026-10-22",
+            spent: 80000,
+            setAside: 60000,
+        });
+        expect(plan.cuotas.transfers.map((transfer) => transfer.id)).toEqual(["cuotas"]);
+    });
+});
+
+describe("isCuotaSetAside", () => {
+    it("tells the cuotas' set-aside by its days going past a Sunday, which no week's do", () => {
+        expect(isCuotaSetAside({ setAsideFrom: "2026-09-23", setAsideTo: "2026-10-22" })).toBe(
+            true,
+        );
+        expect(isCuotaSetAside({ setAsideFrom: "2026-09-28", setAsideTo: "2026-10-04" })).toBe(
+            false,
+        );
+        expect(isCuotaSetAside({ setAsideFrom: "2026-10-19", setAsideTo: "2026-10-22" })).toBe(
+            false,
+        );
+    });
+});
+
+describe("setAsideTotal", () => {
+    it("adds up the weeks and the cuotas of the statement, and no other's", () => {
+        const transfers = [
+            aSetAside("semana", "visa", "2026-09-28", "2026-10-04"),
+            aSetAside("cuotas", "visa", "2026-09-23", "2026-10-22"),
+            aSetAside("septiembre", "visa", "2026-09-14", "2026-09-20"),
+        ];
+        const transactions = [
+            ...legs("semana", 10000),
+            ...legs("cuotas", 50000),
+            ...legs("septiembre", 99000),
+        ];
+
+        expect(setAsideTotal(october, transfers, transactions)).toBe(60000);
     });
 });

@@ -20,8 +20,8 @@ import { monthFigures } from "../lib/budget";
 import { amountToText, formatAmountInput, formatMoney, parseAmount } from "../lib/money";
 import { SAVING_MODE_LABELS, occurrenceAmount, savingsOfMonth } from "../lib/savings";
 import { cuotaNumber, cuotasOf, isEstimated, purchasesMissingValues } from "../lib/installments";
-import { setAsideWeeks, type SetAsideWeek } from "../lib/setAsides";
-import { statementFigures } from "../lib/statements";
+import { isCuotaSetAside, setAsidePlan, type SetAsideWeek } from "../lib/setAsides";
+import { cuotaIds, pendingCuotas, statementFigures } from "../lib/statements";
 import { transferSchema, type TransferFormValues, type TransferValues } from "../lib/schemas";
 import { dayToTimestamp, latestRate, timestampToDay } from "../lib/transactions";
 import { selectableTypes, typeLabel } from "../lib/transactionTypes";
@@ -104,7 +104,7 @@ interface Keepable {
  * Setting a week of a statement aside
  * (`/movimientos/traspasos/nuevo?apartado=&semana=`) starts from the card's
  * paying account, towards its set-aside one, for what is left of the week
- * (decision 126).
+ * (decision 126); `semana=cuotas` sets aside its cuotas (decision 128).
  */
 export default function TransferEditor(): JSX.Element | null {
     const { id } = useParams();
@@ -251,8 +251,8 @@ export default function TransferEditor(): JSX.Element | null {
     const paidId = payments.find((payment) => payment.id === id)?.statementId;
     const paid = statements.find((candidate) => candidate.id === paidId);
 
-    // The week being set aside, while its card is active and has a set-aside
-    // account (decision 126).
+    // The week being set aside, or the cuotas, while its card is active and
+    // has a set-aside account (decisions 126 and 128).
     const kept = statements.find((candidate) => candidate.id === keptId);
     const keptCard = accounts.find(
         (account) => account.id === kept?.accountId && !account.deletedAt,
@@ -272,9 +272,21 @@ export default function TransferEditor(): JSX.Element | null {
             user.timezone,
             today,
         );
-        const week = setAsideWeeks(kept, movements, setAsides, transactions, user.timezone).find(
-            (candidate) => candidate.from === weekFrom,
+        const plan = setAsidePlan(
+            kept,
+            movements,
+            {
+                ids: cuotaIds(recurring, [...occurrences, ...cuotas]),
+                pending: pendingCuotas(kept, purchases, recurring, [...occurrences, ...cuotas]),
+            },
+            setAsides,
+            transactions,
+            user.timezone,
         );
+        const week =
+            weekFrom === "cuotas"
+                ? plan.cuotas
+                : plan.weeks.find((candidate) => candidate.from === weekFrom);
         if (week) {
             const left = Math.max(week.spent - week.setAside, 0);
             keepable = { statement: kept, card: keptCard, keeper, week, left };
@@ -397,9 +409,11 @@ export default function TransferEditor(): JSX.Element | null {
 
                 {keepable && (
                     <Alert tone="info">
-                        Abono de la semana del {dayToText(keepable.week.from)} al{" "}
-                        {dayToText(keepable.week.to)} de <strong>{keepable.card.name}</strong> en{" "}
-                        {keepable.keeper.name}: faltan{" "}
+                        {weekFrom === "cuotas"
+                            ? "Abono de las cuotas de la facturación"
+                            : "Abono de la semana"}{" "}
+                        del {dayToText(keepable.week.from)} al {dayToText(keepable.week.to)} de{" "}
+                        <strong>{keepable.card.name}</strong> en {keepable.keeper.name}: faltan{" "}
                         {formatMoney(keepable.left, keepable.card.currency)}.
                     </Alert>
                 )}
@@ -417,7 +431,8 @@ export default function TransferEditor(): JSX.Element | null {
                         ) : (
                             <strong>{keptFor.name}</strong>
                         )}{" "}
-                        por lo gastado del {dayToText(storedSetAside.setAsideFrom)} al{" "}
+                        {isCuotaSetAside(storedSetAside) ? "por las cuotas" : "por lo gastado"} del{" "}
+                        {dayToText(storedSetAside.setAsideFrom)} al{" "}
                         {dayToText(storedSetAside.setAsideTo)}.
                     </Alert>
                 )}
