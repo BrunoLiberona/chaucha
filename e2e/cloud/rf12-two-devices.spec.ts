@@ -152,7 +152,7 @@ test("an occurrence paid on one device and skipped later on the other stays paid
     await first.page.getByLabel("Nombre").fill("Arriendo");
     const category = first.page.getByLabel("Categoría");
     const value = await category
-        .getByRole("option", { name: "Casa › Arriendo" })
+        .getByRole("option", { name: "Casa › Arriendo/Dividendo" })
         .first()
         .getAttribute("value");
     await category.selectOption(value ?? "");

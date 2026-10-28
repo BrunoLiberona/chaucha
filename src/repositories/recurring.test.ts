@@ -91,7 +91,7 @@ beforeEach(async () => {
     rut = await createAccount(user.id, debit("Cuenta RUT"));
     dolares = await createAccount(user.id, debit("Dólares", "USD"));
     await ensureDefaultTypes(user.id);
-    arriendo = await typeNamed("Arriendo");
+    arriendo = await typeNamed("Arriendo/Dividendo");
     sueldo = await typeNamed("Sueldo");
 });
 

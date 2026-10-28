@@ -632,7 +632,7 @@ describe("startSync", () => {
         const reads: Promise<unknown>[] = [];
         onStatus.mockImplementation(() => reads.push(syncSummary()));
         const types = await ensureDefaultTypes(user.id).then(() => db.transactionTypes.toArray());
-        const rent = types.find((type) => type.name === "Arriendo");
+        const rent = types.find((type) => type.name === "Arriendo/Dividendo");
 
         await expect(
             createRecurring(user.id, {

@@ -44,7 +44,7 @@ beforeEach(async () => {
         countsInSurplus: false,
     });
     await ensureDefaultTypes(user.id);
-    const arriendo = (await listTypes(user.id)).find((type) => type.name === "Arriendo");
+    const arriendo = (await listTypes(user.id)).find((type) => type.name === "Arriendo/Dividendo");
     if (!arriendo) throw new Error("No default types");
 
     rent = {
