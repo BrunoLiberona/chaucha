@@ -3,20 +3,21 @@ import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import { dayToText } from "../lib/dates";
 import { formatMoney } from "../lib/money";
-import { statementFigures } from "../lib/statements";
+import { setAsideTotal } from "../lib/setAsides";
+import { STATEMENT_STATE_LABELS, statementFigures } from "../lib/statements";
 import { buttonClass } from "../lib/styles";
 import { timestampToDay } from "../lib/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
-import { EmptyState, PageHeader } from "../components/ui";
+import { Badge, Bar, EmptyState, PageHeader } from "../components/ui";
 
 /**
- * RF2: every credit card at a glance, with its open period and what falls due
- * next, so the statements need not be looked for under each account. What
- * falls due next is the oldest closed statement left to pay, or the open one
- * when every closed one is paid.
+ * RF2: every credit card at a glance, with its last two statements not paid
+ * yet, oldest first, so the statements need not be looked for under each
+ * account. Each one shows what it billed, what was paid of it and what was
+ * set aside for it (decision 126), as figures and as a bar.
  */
 export default function StatementCards(): JSX.Element | null {
     const user = useSession((s) => s.user);
@@ -29,6 +30,7 @@ export default function StatementCards(): JSX.Element | null {
     const status = useStatements((s) => s.status);
     const statements = useStatements((s) => s.statements);
     const payments = useStatements((s) => s.payments);
+    const setAsides = useStatements((s) => s.setAsides);
     const load = useStatements((s) => s.load);
 
     useEffect(() => {
@@ -67,8 +69,9 @@ export default function StatementCards(): JSX.Element | null {
                         const money = (amount: number): string =>
                             formatMoney(amount, card.currency);
 
-                        // Its statements oldest first, each with its figures today.
-                        const own = statements
+                        // The last two not paid yet, oldest first, each with its
+                        // figures today and what was set aside for it.
+                        const pending = statements
                             .filter((statement) => statement.accountId === card.id)
                             .map((statement) => ({
                                 statement,
@@ -81,12 +84,11 @@ export default function StatementCards(): JSX.Element | null {
                                     user.timezone,
                                     today,
                                 ),
-                            }));
-                        const open = own.find(({ figures }) => figures.state === "OPEN");
-                        const due =
-                            own.find(({ figures }) =>
-                                ["UNPAID", "PARTIALLY_PAID"].includes(figures.state),
-                            ) ?? open;
+                                setAside: setAsideTotal(statement, setAsides, transactions),
+                            }))
+                            .filter(({ figures }) => figures.state !== "PAID")
+                            .slice(-2);
+                        const keeps = card.setAsideAccountId !== null;
 
                         return (
                             <section
@@ -117,60 +119,117 @@ export default function StatementCards(): JSX.Element | null {
                                             Editar la tarjeta
                                         </Link>
                                     </p>
+                                ) : pending.length === 0 ? (
+                                    <p className="p-4 text-sm text-ink-soft">
+                                        No tienes facturaciones por pagar.
+                                    </p>
                                 ) : (
                                     <ul className="divide-y divide-line">
-                                        {open && (
-                                            <li>
-                                                <Link
-                                                    to={`/facturaciones/${open.statement.id}`}
-                                                    className="flex items-start justify-between gap-4 p-4 transition hover:bg-subtle"
-                                                >
-                                                    <div className="min-w-0">
-                                                        <p className="text-xs text-muted">
-                                                            Período abierto
-                                                        </p>
-                                                        <p className="text-sm text-ink">
-                                                            {dayToText(open.statement.startDate)} al{" "}
-                                                            {dayToText(open.statement.endDate)}
-                                                        </p>
-                                                    </div>
-                                                    <p className="shrink-0 font-medium text-ink tabular-nums">
-                                                        {money(open.figures.billed)}
-                                                    </p>
-                                                </Link>
-                                            </li>
-                                        )}
-                                        {due && (
-                                            <li>
-                                                <Link
-                                                    to={`/facturaciones/${due.statement.id}`}
-                                                    className="flex items-start justify-between gap-4 p-4 transition hover:bg-subtle"
-                                                >
-                                                    <div className="min-w-0">
-                                                        <p className="text-xs text-muted">
-                                                            Próximo vencimiento
-                                                        </p>
-                                                        <p
-                                                            className={`text-sm ${
-                                                                due.statement.dueDate !== null &&
-                                                                due.statement.dueDate < today
-                                                                    ? "text-danger"
-                                                                    : "text-ink"
-                                                            }`}
-                                                        >
-                                                            {due.statement.dueDate === null
-                                                                ? `Cierra el ${dayToText(due.statement.endDate)}`
-                                                                : `${due.statement.dueDate < today ? "Venció" : "Vence"} el ${dayToText(due.statement.dueDate)}`}
-                                                        </p>
-                                                    </div>
-                                                    <p className="shrink-0 font-medium text-ink tabular-nums">
-                                                        {due === open
-                                                            ? money(due.figures.billed)
-                                                            : `faltan ${money(due.figures.billed - due.figures.paid)}`}
-                                                    </p>
-                                                </Link>
-                                            </li>
-                                        )}
+                                        {pending.map(({ statement, figures, setAside }) => {
+                                            const overdue =
+                                                figures.state !== "OPEN" &&
+                                                statement.dueDate !== null &&
+                                                statement.dueDate < today;
+                                            const left = Math.max(figures.billed - figures.paid, 0);
+
+                                            // Paid, then set aside beyond it.
+                                            const extra = Math.max(
+                                                Math.min(setAside, figures.billed) - figures.paid,
+                                                0,
+                                            );
+
+                                            return (
+                                                <li key={statement.id}>
+                                                    <Link
+                                                        to={`/facturaciones/${statement.id}`}
+                                                        className="block space-y-3 p-4 transition hover:bg-subtle"
+                                                    >
+                                                        <div className="flex items-start justify-between gap-4">
+                                                            <div className="min-w-0">
+                                                                <p className="text-sm text-ink">
+                                                                    {dayToText(statement.startDate)}{" "}
+                                                                    al{" "}
+                                                                    {dayToText(statement.endDate)}
+                                                                </p>
+                                                                <p
+                                                                    className={`text-xs ${overdue ? "font-medium text-danger" : "text-muted"}`}
+                                                                >
+                                                                    {statement.dueDate === null
+                                                                        ? `Cierra el ${dayToText(statement.endDate)}`
+                                                                        : `${overdue ? "Venció" : "Vence"} el ${dayToText(statement.dueDate)}`}
+                                                                </p>
+                                                            </div>
+                                                            <div className="shrink-0 text-right">
+                                                                <Badge
+                                                                    tone={
+                                                                        overdue
+                                                                            ? "danger"
+                                                                            : figures.state ===
+                                                                                "OPEN"
+                                                                              ? "neutral"
+                                                                              : "pending"
+                                                                    }
+                                                                >
+                                                                    {
+                                                                        STATEMENT_STATE_LABELS[
+                                                                            figures.state
+                                                                        ]
+                                                                    }
+                                                                </Badge>
+                                                                <p className="mt-1 font-medium text-ink tabular-nums">
+                                                                    {figures.state === "OPEN"
+                                                                        ? money(figures.billed)
+                                                                        : `faltan ${money(left)}`}
+                                                                </p>
+                                                            </div>
+                                                        </div>
+                                                        <Bar
+                                                            total={figures.billed}
+                                                            segments={[
+                                                                {
+                                                                    value: figures.paid,
+                                                                    tone: "positive",
+                                                                },
+                                                                {
+                                                                    value: extra,
+                                                                    tone: "positive-soft",
+                                                                },
+                                                            ]}
+                                                        />
+                                                        <dl className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-soft tabular-nums">
+                                                            <div className="flex items-center gap-1.5">
+                                                                <dt>Gastado</dt>
+                                                                <dd className="font-medium text-ink">
+                                                                    {money(figures.billed)}
+                                                                </dd>
+                                                            </div>
+                                                            <div className="flex items-center gap-1.5">
+                                                                <span
+                                                                    aria-hidden="true"
+                                                                    className="size-2 rounded-full bg-positive-bar"
+                                                                />
+                                                                <dt>Pagado</dt>
+                                                                <dd className="font-medium text-ink">
+                                                                    {money(figures.paid)}
+                                                                </dd>
+                                                            </div>
+                                                            {keeps && (
+                                                                <div className="flex items-center gap-1.5">
+                                                                    <span
+                                                                        aria-hidden="true"
+                                                                        className="size-2 rounded-full bg-positive-bar-soft"
+                                                                    />
+                                                                    <dt>Abonado</dt>
+                                                                    <dd className="font-medium text-ink">
+                                                                        {money(setAside)}
+                                                                    </dd>
+                                                                </div>
+                                                            )}
+                                                        </dl>
+                                                    </Link>
+                                                </li>
+                                            );
+                                        })}
                                     </ul>
                                 )}
                             </section>

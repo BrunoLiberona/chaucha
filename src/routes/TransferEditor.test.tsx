@@ -628,6 +628,52 @@ describe("setting a week of a statement aside (decision 126)", () => {
         expect(screen.getByLabelText("Monto (CLP)")).toHaveValue("30.000");
     });
 
+    it("sets the cuotas aside apart from the weeks, over the whole period (decision 128)", async () => {
+        // A cuota of 30.000 confirmed on the closing, besides the purchase.
+        const cuota = {
+            ...stamps,
+            id: "cuota-1",
+            userId: "user-1",
+            recurringTransactionId: null,
+            savingScheduleId: null,
+            installmentPurchaseId: "tele",
+            scheduledDate: "2026-09-01",
+            date: "2026-09-22",
+            amount: 30000,
+            exchangeRate: 1,
+            baseAmount: 30000,
+            status: "PAID" as const,
+            edited: false,
+        };
+        useInstallments.setState({ cuotas: [cuota] });
+        useTransactions.setState({
+            transactions: [
+                { ...aLeg("compra", "x", "visa", "CLP", -80000, 1), transferId: null },
+                {
+                    ...aLeg("cuota", "x", "visa", "CLP", -30000, 1),
+                    timestamp: "2026-09-22T15:00:00.000Z",
+                    transferId: null,
+                    scheduledOccurrenceId: "cuota-1",
+                },
+            ],
+        });
+        const events = userEvent.setup();
+        renderAt("/movimientos/traspasos/nuevo?apartado=sep&semana=cuotas");
+
+        expect(
+            screen.getByText(/cuotas de la facturación del 23\/08\/2026 al 22\/09\/2026/),
+        ).toBeInTheDocument();
+        expect(screen.getByLabelText("Monto (CLP)")).toHaveValue("30.000");
+        await events.click(screen.getByRole("button", { name: "Abonar" }));
+
+        expect(actions.createTransfer).toHaveBeenCalledWith(
+            expect.objectContaining({
+                amount: 30000,
+                setAside: { cardId: "visa", from: "2026-08-23", to: "2026-09-22" },
+            }),
+        );
+    });
+
     it("tells when the card has no set-aside account", () => {
         useAccounts.setState({ accounts: [rut, savings, { ...visa, setAsideAccountId: null }] });
         renderAt("/movimientos/traspasos/nuevo?apartado=sep&semana=2026-09-14");

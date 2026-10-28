@@ -14,8 +14,13 @@ import {
     type MovementFilters,
 } from "../lib/movementFilters";
 import { formatMoney } from "../lib/money";
-import { setAsideWeeks } from "../lib/setAsides";
-import { STATEMENT_STATE_LABELS, pendingCuotas, statementFigures } from "../lib/statements";
+import { setAsidePlan, type SetAsideWeek } from "../lib/setAsides";
+import {
+    STATEMENT_STATE_LABELS,
+    cuotaIds,
+    pendingCuotas,
+    statementFigures,
+} from "../lib/statements";
 import { timestampToDay, transactionTotal } from "../lib/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useInstallments } from "../stores/installments";
@@ -24,16 +29,16 @@ import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
-import type { CreditStatement } from "../types";
+import type { Account, CreditStatement } from "../types";
 import { buttonClass } from "../lib/styles";
-import { BackLink, PageHeader } from "../components/ui";
+import { Badge, Bar, BackLink, PageHeader } from "../components/ui";
 
 /**
  * RF2 and RF6: one statement of a card. What it billed and what was paid of
  * it, paying the rest, the cuotas due in it not registered yet, its dates, its
  * movements with the movements list's filters, and its weeks, each with what
  * the card spent and what was set aside for it in the card's set-aside
- * account (decision 126).
+ * account (decision 126), with its cuotas set aside apart (decision 128).
  */
 export default function StatementDetail(): JSX.Element | null {
     const { id } = useParams();
@@ -61,6 +66,7 @@ export default function StatementDetail(): JSX.Element | null {
     const types = useTransactionTypes((s) => s.types);
     const loadTypes = useTransactionTypes((s) => s.load);
     const [searchParams, replaceSearch] = useFilterSearch();
+    const [allMovements, setAllMovements] = useState(false);
 
     useEffect(() => {
         void loadAccounts();
@@ -140,16 +146,32 @@ export default function StatementDetail(): JSX.Element | null {
         });
     }
 
+    // The movements shown before asking for the rest.
+    const fewMovements = 5;
+    const listed = allMovements ? shown : shown.slice(0, fewMovements);
+
     // The weeks already started, each weighed against what was set aside for
-    // it (decision 126).
+    // it (decision 126), and the cuotas apart (decision 128).
     const keeper = accounts.find((account) => account.id === card.setAsideAccountId);
-    const weeks = setAsideWeeks(
+    const ids = cuotaIds(recurring, [...occurrences, ...installmentCuotas]);
+    const plan = setAsidePlan(
         statement,
         figures.movements,
+        { ids, pending: cuotas },
         setAsides,
         transactions,
         user.timezone,
-    ).filter((week) => week.from <= today);
+    );
+    const weeks = plan.weeks.filter((week) => week.from <= today);
+    const weeksSpent = weeks.reduce((sum, week) => sum + week.spent, 0);
+    const weeksSetAside = weeks.reduce((sum, week) => sum + week.setAside, 0);
+    const cuotaCount =
+        cuotas.length +
+        figures.movements.filter(
+            (transaction) =>
+                transaction.scheduledOccurrenceId !== null &&
+                ids.has(transaction.scheduledOccurrenceId),
+        ).length;
 
     return (
         <div className="p-4 sm:p-8">
@@ -288,7 +310,7 @@ export default function StatementDetail(): JSX.Element | null {
                         </p>
                     ) : (
                         <ul className="divide-y divide-line">
-                            {shown.map((transaction) => (
+                            {listed.map((transaction) => (
                                 <li key={transaction.id}>
                                     <Link
                                         to={
@@ -320,12 +342,28 @@ export default function StatementDetail(): JSX.Element | null {
                             ))}
                         </ul>
                     )}
-                    <Link
-                        to={`/movimientos?${inList.toString()}`}
-                        className="mt-3 inline-block text-sm font-medium text-ink-soft underline hover:text-ink"
-                    >
-                        Ver en movimientos
-                    </Link>
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
+                        {shown.length > fewMovements && (
+                            <button
+                                type="button"
+                                aria-expanded={allMovements}
+                                className="font-medium text-ink underline"
+                                onClick={() => {
+                                    setAllMovements(!allMovements);
+                                }}
+                            >
+                                {allMovements
+                                    ? "Ver menos"
+                                    : `Ver los ${String(shown.length)} movimientos`}
+                            </button>
+                        )}
+                        <Link
+                            to={`/movimientos?${inList.toString()}`}
+                            className="font-medium text-ink-soft underline hover:text-ink"
+                        >
+                            Ver en movimientos
+                        </Link>
+                    </div>
                 </Card>
 
                 <Card
@@ -345,72 +383,166 @@ export default function StatementDetail(): JSX.Element | null {
                             </Link>
                         </p>
                     ) : (
-                        <ul className="divide-y divide-line">
-                            {weeks.map((week) => {
-                                const left = week.spent - week.setAside;
-                                const setAsideLink = `/movimientos/traspasos/nuevo?apartado=${statement.id}&semana=${week.from}`;
-                                return (
-                                    <li key={week.from} className="space-y-1 py-3 text-sm">
-                                        <p className="font-medium text-ink">
-                                            {dayToText(week.from)} al {dayToText(week.to)}
-                                        </p>
-                                        <p className="text-ink-soft tabular-nums">
-                                            Gastado {money(week.spent)}
-                                            {week.transfers.length > 0 &&
-                                                ` · Abonado ${money(week.setAside)}`}
-                                        </p>
-                                        <p
-                                            className={
-                                                left !== 0 && week.transfers.length > 0
-                                                    ? "font-medium text-pending"
-                                                    : "text-ink"
-                                            }
-                                        >
-                                            {left > 0
-                                                ? week.transfers.length > 0
-                                                    ? `Faltan ${money(left)} desde el último abono`
-                                                    : `Falta abonar ${money(left)}`
-                                                : left < 0
-                                                  ? `Sobran ${money(-left)}`
-                                                  : week.spent === 0 && week.transfers.length === 0
-                                                    ? "Sin gastos"
-                                                    : "Al día"}
-                                        </p>
-                                        <p className="flex flex-wrap gap-x-4 gap-y-1">
-                                            {week.transfers.map((transfer) => (
-                                                <Link
-                                                    key={transfer.id}
-                                                    to={`/movimientos/traspasos/${transfer.id}`}
-                                                    className="text-ink-soft underline hover:text-ink"
-                                                >
-                                                    Abono del{" "}
-                                                    {dayToText(
-                                                        timestampToDay(
-                                                            transfer.timestamp,
-                                                            user.timezone,
-                                                        ),
-                                                    )}
-                                                </Link>
-                                            ))}
-                                            {left > 0 && (
-                                                <Link
-                                                    to={setAsideLink}
-                                                    className="font-medium text-ink underline"
-                                                >
-                                                    {week.transfers.length > 0
-                                                        ? "Abonar la diferencia"
-                                                        : "Abonar"}
-                                                </Link>
-                                            )}
-                                        </p>
-                                    </li>
-                                );
-                            })}
-                        </ul>
+                        <>
+                            {weeksSpent > 0 && (
+                                <div className="mb-4 space-y-2 text-sm">
+                                    <Bar
+                                        total={weeksSpent}
+                                        segments={[{ value: weeksSetAside, tone: "positive" }]}
+                                    />
+                                    <p className="flex flex-wrap gap-x-4 gap-y-1 text-ink-soft tabular-nums">
+                                        <span className="flex items-center gap-1.5">
+                                            <span
+                                                aria-hidden="true"
+                                                className="size-2 rounded-full bg-positive-bar"
+                                            />
+                                            Abonado {money(weeksSetAside)} de {money(weeksSpent)}
+                                        </span>
+                                        {weeksSpent > weeksSetAside && (
+                                            <span className="flex items-center gap-1.5">
+                                                <span
+                                                    aria-hidden="true"
+                                                    className="size-2 rounded-full bg-sunken ring-1 ring-line-strong"
+                                                />
+                                                Falta {money(weeksSpent - weeksSetAside)}
+                                            </span>
+                                        )}
+                                    </p>
+                                </div>
+                            )}
+                            <ul className="space-y-2">
+                                {weeks.map((week) => (
+                                    <SetAsideRow
+                                        key={week.from}
+                                        title={`${dayToText(week.from)} al ${dayToText(week.to)}`}
+                                        days={week}
+                                        current={week.to >= today}
+                                        card={card}
+                                        link={`/movimientos/traspasos/nuevo?apartado=${statement.id}&semana=${week.from}`}
+                                    />
+                                ))}
+                            </ul>
+                        </>
                     )}
                 </Card>
+
+                {keeper && (plan.cuotas.spent !== 0 || plan.cuotas.transfers.length > 0) && (
+                    <Card
+                        title="Abono de las cuotas"
+                        description={`Lo que factura este período en cuotas, apartado en ${keeper.name} por separado de las semanas.`}
+                    >
+                        <ul>
+                            <SetAsideRow
+                                title={[
+                                    `${String(cuotaCount)} ${cuotaCount === 1 ? "cuota" : "cuotas"}`,
+                                    cuotas.length > 0 && `${String(cuotas.length)} por confirmar`,
+                                ]
+                                    .filter(Boolean)
+                                    .join(" · ")}
+                                days={plan.cuotas}
+                                current={false}
+                                card={card}
+                                link={`/movimientos/traspasos/nuevo?apartado=${statement.id}&semana=cuotas`}
+                            />
+                        </ul>
+                    </Card>
+                )}
             </div>
         </div>
+    );
+}
+
+/**
+ * Some days of a statement weighed against what was set aside for them, a
+ * week or its cuotas (decisions 126 and 128): a mark and a badge with where
+ * they stand, the bar of what was set aside of what they spent, and the
+ * set-asides made with the one still to make.
+ */
+function SetAsideRow({
+    title,
+    days,
+    current,
+    card,
+    link,
+}: {
+    title: string;
+    days: SetAsideWeek;
+    current: boolean;
+    card: Account;
+    link: string;
+}): JSX.Element {
+    const user = useSession((s) => s.user);
+    const money = (amount: number): string => formatMoney(amount, card.currency);
+    const left = days.spent - days.setAside;
+    const touched = days.transfers.length > 0;
+
+    // Where the days stand, in one tone for the mark and the badge.
+    const state =
+        left > 0
+            ? {
+                  tone: "pending" as const,
+                  mark: "bg-pending-bar",
+                  text: touched ? `Faltan ${money(left)}` : `Falta abonar ${money(left)}`,
+              }
+            : left < 0
+              ? {
+                    tone: "positive" as const,
+                    mark: "bg-positive-bar",
+                    text: `Sobran ${money(-left)}`,
+                }
+              : days.spent === 0 && !touched
+                ? { tone: "neutral" as const, mark: "bg-line-strong", text: "Sin gastos" }
+                : { tone: "positive" as const, mark: "bg-positive-bar", text: "Al día" };
+
+    return (
+        <li
+            className={`relative overflow-hidden rounded-xl border py-3 pr-3 pl-5 text-sm ${
+                state.tone === "pending" ? "border-pending-line bg-pending-soft" : "border-line"
+            }`}
+        >
+            <span aria-hidden="true" className={`absolute inset-y-0 left-0 w-1.5 ${state.mark}`} />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-medium text-ink">{title}</p>
+                <span className="flex flex-wrap items-center gap-1.5">
+                    {current && <Badge>En curso</Badge>}
+                    <Badge tone={state.tone}>
+                        {state.tone === "positive" && <span aria-hidden="true">✓&nbsp;</span>}
+                        {state.text}
+                    </Badge>
+                </span>
+            </div>
+            {days.spent > 0 && (
+                <div className="mt-2">
+                    <Bar
+                        total={days.spent}
+                        segments={[{ value: days.setAside, tone: "positive" }]}
+                    />
+                </div>
+            )}
+            <p className="mt-2 text-ink-soft tabular-nums">
+                Gastado {money(days.spent)}
+                {touched && ` · Abonado ${money(days.setAside)}`}
+            </p>
+            {(touched || left > 0) && (
+                <p className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+                    {days.transfers.map((transfer) => (
+                        <Link
+                            key={transfer.id}
+                            to={`/movimientos/traspasos/${transfer.id}`}
+                            className="text-ink-soft underline hover:text-ink"
+                        >
+                            Abono del{" "}
+                            {user && dayToText(timestampToDay(transfer.timestamp, user.timezone))}
+                        </Link>
+                    ))}
+                    {left > 0 && (
+                        <Link to={link} className="font-medium text-ink underline">
+                            {touched ? "Abonar la diferencia" : "Abonar"}
+                        </Link>
+                    )}
+                </p>
+            )}
+        </li>
     );
 }
 

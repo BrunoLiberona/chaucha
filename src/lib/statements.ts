@@ -189,6 +189,29 @@ export function pendingCuotas(
         .sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/**
+ * The ids of the occurrences that are cuotas: those of RF13 and those of the
+ * recurrences marked as one before it. A transaction confirming one of them
+ * carries it in `scheduledOccurrenceId`.
+ */
+export function cuotaIds(
+    recurring: RecurringTransaction[],
+    occurrences: ScheduledOccurrence[],
+): Set<string> {
+    const marked = new Set(
+        recurring.filter((series) => series.isInstallment).map((series) => series.id),
+    );
+    return new Set(
+        occurrences
+            .filter(
+                (occurrence) =>
+                    occurrence.installmentPurchaseId !== null ||
+                    marked.has(occurrence.recurringTransactionId ?? ""),
+            )
+            .map((occurrence) => occurrence.id),
+    );
+}
+
 /** How each state of a statement is named in the interface. */
 export const STATEMENT_STATE_LABELS: Record<StatementState, string> = {
     OPEN: "Abierta",

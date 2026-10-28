@@ -210,6 +210,15 @@ describe("active accounts", () => {
         expect(row).toHaveTextContent(/disponible de \$1\.500\.000/);
     });
 
+    it("names each part of a card's bar, so its colors need no guessing", () => {
+        renderAccounts();
+
+        const row = within(activeList()).getByRole("link", { name: /Visa/ });
+        expect(row).toHaveTextContent("Usado $300.000");
+        expect(row).toHaveTextContent("Disponible");
+        expect(row).not.toHaveTextContent("En cuotas");
+    });
+
     it("holds every cuota still to come of a purchase in installments, and says the whole debt", () => {
         useRecurring.setState({
             recurring: [
@@ -240,6 +249,7 @@ describe("active accounts", () => {
         const row = within(activeList()).getByRole("link", { name: /Visa/ });
         expect(row).toHaveTextContent(/\$900\.000/);
         expect(row).toHaveTextContent("deuda total $600.000");
+        expect(row).toHaveTextContent("En cuotas $300.000");
     });
 
     it("tells when a card pays from a deleted account", () => {
