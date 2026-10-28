@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
-import { Link, Navigate, useParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 import { Alert, Button, Card, DateInput, Field } from "../components/form";
 import { FilterPanel } from "../components/movementFilters";
 import { dayToText, parseDay } from "../lib/dates";
@@ -67,6 +67,7 @@ export default function StatementDetail(): JSX.Element | null {
     const loadTypes = useTransactionTypes((s) => s.load);
     const [searchParams, replaceSearch] = useFilterSearch();
     const [allMovements, setAllMovements] = useState(false);
+    const location = useLocation();
 
     useEffect(() => {
         void loadAccounts();
@@ -112,6 +113,11 @@ export default function StatementDetail(): JSX.Element | null {
         ...installmentCuotas,
     ]);
     const money = (amount: number): string => formatMoney(amount, card.currency);
+
+    // Back to the card's list when opened from it, or else to every card's
+    // statements, on this one's card.
+    const state: unknown = location.state;
+    const fromList = typeof state === "object" && state !== null && "list" in state;
 
     // The movements as the filters leave them. They live in the URL, as in the
     // movements list, so coming back from one keeps them; the statement is
@@ -179,7 +185,15 @@ export default function StatementDetail(): JSX.Element | null {
                 <PageHeader
                     title="Facturación"
                     subtitle={card.name}
-                    back={<BackLink to={`/cuentas/${card.id}/facturaciones`} />}
+                    back={
+                        <BackLink
+                            to={
+                                fromList
+                                    ? `/cuentas/${card.id}/facturaciones`
+                                    : `/facturaciones?tarjeta=${card.id}`
+                            }
+                        />
+                    }
                 />
 
                 <Card

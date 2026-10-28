@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import StatementCards from "./StatementCards";
@@ -347,6 +347,24 @@ describe("every card's statements", () => {
         );
     });
 
+    it("opens on the card asked for, as an account or a statement leads to it", () => {
+        const scrollTo = vi.spyOn(window, "scrollTo");
+        const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect");
+
+        // Below the fold, it scrolls to the card.
+        box.mockReturnValue({ top: 900, bottom: 1200 } as DOMRect);
+        renderAt("/facturaciones?tarjeta=visa");
+        expect(scrollTo).toHaveBeenLastCalledWith(0, 884);
+        cleanup();
+
+        // Already in full view, it stays put.
+        scrollTo.mockClear();
+        box.mockReturnValue({ top: 100, bottom: 400 } as DOMRect);
+        renderAt("/facturaciones?tarjeta=visa");
+        expect(scrollTo).not.toHaveBeenCalled();
+        vi.restoreAllMocks();
+    });
+
     it("asks for the closing day of a card that has none", () => {
         useAccounts.setState({ accounts: [rut, { ...visa, statementClosingDay: null }] });
         useStatements.setState({ statements: [], payments: [] });
@@ -397,12 +415,12 @@ describe("a card's statements", () => {
         expect(screen.queryByText(/Pagadas/)).not.toBeInTheDocument();
     });
 
-    it("goes back to every card's statements", () => {
+    it("goes back to every card's statements, on this card", () => {
         renderAt("/cuentas/visa/facturaciones");
 
         expect(screen.getByRole("link", { name: "Volver" })).toHaveAttribute(
             "href",
-            "/facturaciones",
+            "/facturaciones?tarjeta=visa",
         );
     });
 
@@ -437,6 +455,27 @@ describe("a card's statements", () => {
 });
 
 describe("one statement", () => {
+    it("goes back to every card's statements, on its card, when not opened from the card's list", () => {
+        renderAt("/facturaciones/sep");
+
+        expect(screen.getByRole("link", { name: "Volver" })).toHaveAttribute(
+            "href",
+            "/facturaciones?tarjeta=visa",
+        );
+    });
+
+    it("goes back to the card's list when opened from it", async () => {
+        const events = userEvent.setup();
+        renderAt("/cuentas/visa/facturaciones");
+
+        await events.click(screen.getByRole("link", { name: /23\/08\/2026 al 22\/09\/2026/ }));
+
+        expect(screen.getByRole("link", { name: "Volver" })).toHaveAttribute(
+            "href",
+            "/cuentas/visa/facturaciones",
+        );
+    });
+
     it("shows what it billed, what was paid and leads to paying the rest", () => {
         renderAt("/facturaciones/sep");
 
