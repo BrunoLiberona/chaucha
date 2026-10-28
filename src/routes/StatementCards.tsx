@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import { useEffect } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { dayToText } from "../lib/dates";
 import { formatMoney } from "../lib/money";
 import { setAsideTotal } from "../lib/setAsides";
@@ -17,7 +17,9 @@ import { Badge, Bar, EmptyState, PageHeader } from "../components/ui";
  * RF2: every credit card at a glance, with its last two statements not paid
  * yet, oldest first, so the statements need not be looked for under each
  * account. Each one shows what it billed, what was paid of it and what was
- * set aside for it (decision 126), as figures and as a bar.
+ * set aside for it (decision 126), as figures and as a bar. Arriving for
+ * one card (`?tarjeta=`), from its account or one of its statements, opens on
+ * it.
  */
 export default function StatementCards(): JSX.Element | null {
     const user = useSession((s) => s.user);
@@ -32,6 +34,9 @@ export default function StatementCards(): JSX.Element | null {
     const payments = useStatements((s) => s.payments);
     const setAsides = useStatements((s) => s.setAsides);
     const load = useStatements((s) => s.load);
+    const location = useLocation();
+    const focused = new URLSearchParams(location.search).get("tarjeta");
+    const ready = [accountsStatus, transactionsStatus, status].every((s) => s === "ready");
 
     useEffect(() => {
         void loadAccounts();
@@ -39,8 +44,20 @@ export default function StatementCards(): JSX.Element | null {
         void load();
     }, [loadAccounts, loadTransactions, load]);
 
+    // The card asked for, once the list is there, with a little room above.
+    // One already in full view stays put, so the page keeps its title.
+    useEffect(() => {
+        if (!ready || focused === null) return;
+        const box = document
+            .getElementById(`card-${focused}`)
+            ?.closest("section")
+            ?.getBoundingClientRect();
+        if (box && (box.top < 0 || box.bottom > window.innerHeight)) {
+            window.scrollTo(0, box.top + window.scrollY - 16);
+        }
+    }, [ready, focused, location.key]);
+
     if (!user) return null;
-    const ready = [accountsStatus, transactionsStatus, status].every((s) => s === "ready");
     const today = timestampToDay(new Date().toISOString(), user.timezone);
     const cards = accounts.filter(
         (account) => !account.deletedAt && account.type === "CREDIT_CARD",

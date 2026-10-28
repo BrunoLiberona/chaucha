@@ -13,7 +13,8 @@ import { BackLink, PageHeader } from "../components/ui";
 
 /**
  * RF2: the statements of one card, newest first, with what each billed, what
- * was paid of it and where it stands.
+ * was paid of it and where it stands. A statement opened from here goes back
+ * here; from anywhere else, to every card's statements.
  */
 export default function Statements(): JSX.Element | null {
     const { id } = useParams();
@@ -76,6 +77,7 @@ export default function Statements(): JSX.Element | null {
                     <li key={statement.id}>
                         <Link
                             to={`/facturaciones/${statement.id}`}
+                            state={{ list: "card" }}
                             className="flex items-start justify-between gap-4 p-4 transition hover:bg-subtle"
                         >
                             <div className="min-w-0">
@@ -112,7 +114,7 @@ export default function Statements(): JSX.Element | null {
                 <PageHeader
                     title="Facturaciones"
                     subtitle={card.name}
-                    back={<BackLink to="/facturaciones" />}
+                    back={<BackLink to={`/facturaciones?tarjeta=${card.id}`} />}
                 />
 
                 <section className="rounded-2xl border border-line bg-surface">

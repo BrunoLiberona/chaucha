@@ -225,7 +225,8 @@ function AccountRow({
 
 /**
  * What a card has to pay next (RF2): the oldest closed statement not fully
- * paid, or else the open one so far, leading to all of its statements.
+ * paid, or else the open one so far, leading to every card's statements on
+ * this one.
  */
 function StatementLine({ card }: { card: Account }): JSX.Element | null {
     const user = useSession((s) => s.user);
@@ -267,7 +268,7 @@ function StatementLine({ card }: { card: Account }): JSX.Element | null {
 
     return (
         <Link
-            to={`/cuentas/${card.id}/facturaciones`}
+            to={`/facturaciones?tarjeta=${card.id}`}
             className="block border-t border-line px-4 py-2 text-sm text-ink-soft transition hover:bg-subtle hover:text-ink"
         >
             {text} ›

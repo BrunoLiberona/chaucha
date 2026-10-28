@@ -308,7 +308,7 @@ describe("active accounts", () => {
         // billed there too (decision 95).
         const line = within(activeList()).getByRole("link", { name: /Por pagar/ });
         expect(line).toHaveTextContent("Por pagar $345.000, vence el 05/10/2026");
-        expect(line).toHaveAttribute("href", "/cuentas/visa/facturaciones");
+        expect(line).toHaveAttribute("href", "/facturaciones?tarjeta=visa");
         vi.useRealTimers();
     });
 
