@@ -39,6 +39,7 @@ describe("DEFAULT_TYPES", () => {
                 "Viajes/Paseos",
                 "Sueldo",
                 "Intereses y reajustes",
+                "Ventas",
                 "Giro",
                 "Ahorro",
                 "Otros",
@@ -57,9 +58,9 @@ describe("DEFAULT_TYPES", () => {
         }
 
         expect(childrenOf("mercaderia")).toEqual(["Supermercado", "Negocio", "Feria", "Otros"]);
-        expect(childrenOf("casa")).toEqual(["Arriendo", "Gastos Comunes", "Servicios", "Otros"]);
+        expect(childrenOf("casa")).toEqual(["Arriendo/Dividendo", "Servicios", "Otros"]);
         expect(childrenOf("movilizacion")).toEqual(["Metro", "Micro", "Uber", "Otros"]);
-        expect(DEFAULT_TYPES.filter((type) => type.parentKey !== null)).toHaveLength(12);
+        expect(DEFAULT_TYPES.filter((type) => type.parentKey !== null)).toHaveLength(11);
     });
 
     it("keeps the default tree valid: one level deep, a child with its parent's kind, never under a wildcard", () => {
@@ -90,9 +91,14 @@ describe("DEFAULT_TYPES", () => {
                 .map((type) => type.name)
                 .sort();
 
-        expect(byKind("INCOME")).toEqual(["Intereses y reajustes", "Otros ingresos", "Sueldo"]);
+        expect(byKind("INCOME")).toEqual([
+            "Intereses y reajustes",
+            "Otros ingresos",
+            "Sueldo",
+            "Ventas",
+        ]);
         expect(byKind("TRANSFER")).toEqual(["Ahorro", "Giro", "Traspaso"]);
-        expect(byKind("EXPENSE")).toHaveLength(27);
+        expect(byKind("EXPENSE")).toHaveLength(26);
     });
 
     it("uses unique keys, since each type's id is derived from its key", () => {

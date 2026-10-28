@@ -112,8 +112,7 @@ describe("ensureDefaultTypes", () => {
         const casa = await byName("Casa");
         const children = (await listTypes("user-1")).filter((type) => type.parentId === casa.id);
         expect(children.map((type) => type.name)).toEqual([
-            "Arriendo",
-            "Gastos Comunes",
+            "Arriendo/Dividendo",
             "Otros",
             "Servicios",
         ]);

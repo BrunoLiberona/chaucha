@@ -82,7 +82,7 @@ test("projects a recurrence into the month, pays one occurrence and skips anothe
     page.on("pageerror", (error) => noise.push(`pageerror: ${error.message}`));
 
     await startWithAccount(page);
-    await recurring(page, "Arriendo", "Casa › Arriendo", "450000", "05/10/2026", "3");
+    await recurring(page, "Arriendo", "Casa › Arriendo/Dividendo", "450000", "05/10/2026", "3");
     await recurring(page, "Sueldo", "Sueldo", "1500000", "30/10/2026", null);
 
     // The rent is overdue since yesterday, and next due in November.

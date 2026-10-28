@@ -78,6 +78,7 @@ export const TYPE_ICONS = [
     "🚍",
     "🚕",
     "🐷",
+    "🏷️",
 ];
 
 /**
@@ -111,8 +112,7 @@ export const DEFAULT_TYPES: DefaultType[] = [
         ["otros", "Otros", "📦"],
     ]),
     ...withChildren(root("casa", "Casa", "🏠", "#78716c", "EXPENSE"), [
-        ["arriendo", "Arriendo", "🔑"],
-        ["gastos-comunes", "Gastos Comunes", "🏢"],
+        ["arriendo", "Arriendo/Dividendo", "🔑"],
         ["servicios", "Servicios", "💡"],
         ["otros", "Otros", "📦"],
     ]),
@@ -135,6 +135,7 @@ export const DEFAULT_TYPES: DefaultType[] = [
     root("viajes", "Viajes/Paseos", "✈️", "#06b6d4", "EXPENSE"),
     root("sueldo", "Sueldo", "💼", "#22c55e", "INCOME"),
     root("intereses", "Intereses y reajustes", "📈", "#14b8a6", "INCOME"),
+    root("ventas", "Ventas", "🏷️", "#22c55e", "INCOME"),
     root("giro", "Giro", "🏧", "#64748b", "TRANSFER"),
     root("ahorro", "Ahorro", "🐷", "#ec4899", "TRANSFER"),
     { ...root("otros", "Otros", "📦", "#64748b", "EXPENSE"), isSystem: true },
