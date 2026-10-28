@@ -132,7 +132,7 @@ Tres notas sobre el orden:
 
 - Criterios de Aceptación:
 
-    - [x] Cada usuario tendrá de manera predeterminada los siguientes tipos de transacciones: Mercadería (con las subcategorías Supermercado, Negocio, Feria y Otros), Casa (con Arriendo/Dividendo, Servicios y Otros), Movilización (con Metro, Micro, Uber y Otros), Hobbies, Servicios, Salidas, Deudas, Mascotas, Salud, Ropa/Accesorios, Educación, Regalos, Tecnología, Viajes/Paseos, Compra a Cuotas y Otros como gastos; Sueldo, Intereses y reajustes, Ventas y Otros ingresos como ingresos; Giro, Ahorro y Traspaso como traspasos.
+    - [x] Cada usuario tendrá de manera predeterminada los siguientes tipos de transacciones: Mercadería (con las subcategorías Supermercado, Negocio, Feria y Otros), Casa (con Arriendo/Dividendo, Servicios y Otros), Movilización (con Metro, Micro, Uber y Otros), Hobbies, Servicios, Salidas, Deudas, Mascotas, Salud, Ropa/Accesorios, Educación, Regalos, Tecnología, Viajes/Paseos y Otros como gastos; Sueldo, Intereses y reajustes, Ventas y Otros ingresos como ingresos; Giro, Ahorro y Traspaso como traspasos.
     - [x] Añadir un nuevo tipo de transacción, con propiedades Nombre, Naturaleza (Gasto, Ingreso, Traspaso), Ícono, Color, Presupuesto Mensual (constante o específico por mes).
     - [x] Editar las propiedades de un tipo de transacción.
     - [x] Eliminar un tipo de transacción. La eliminación es lógica: el tipo deja de aparecer en selectores, pero las transacciones históricas conservan su clasificación y los presupuestos de meses ya cerrados no cambian.
