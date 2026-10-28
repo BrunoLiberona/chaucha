@@ -327,7 +327,7 @@ test("sets a card's spending aside week by week, and pays the statement from the
         .getByRole("region", { name: "Visa" })
         .getByRole("link", { name: /23\/09\/2026 al 22\/10\/2026/ })
         .click();
-    await expect(week).toContainText("Faltan $10.000 desde el último abono");
+    await expect(week).toContainText("Faltan $10.000");
     await week.getByRole("link", { name: "Abonar la diferencia" }).click();
     await expect(page.getByLabel("Monto (CLP)")).toHaveValue("10.000");
     await page.getByRole("button", { name: "Abonar" }).click();

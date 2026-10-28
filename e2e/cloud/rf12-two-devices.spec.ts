@@ -355,7 +355,7 @@ test("a card's set-aside account and a week set aside on one device reach the ot
     await first.page.goto("/facturaciones");
     await first.page
         .getByRole("region", { name: "Visa" })
-        .getByRole("link", { name: /Período abierto/ })
+        .getByRole("link", { name: /Abierta/ })
         .click();
     await first.page
         .locator("li")
