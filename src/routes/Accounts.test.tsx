@@ -305,9 +305,9 @@ describe("active accounts", () => {
         renderAccounts();
 
         // The 300.000 the Visa owed when registered, within September, are
-        // billed there too (decision 95).
+        // not billed (decision 132).
         const line = within(activeList()).getByRole("link", { name: /Por pagar/ });
-        expect(line).toHaveTextContent("Por pagar $345.000, vence el 05/10/2026");
+        expect(line).toHaveTextContent("Por pagar $45.000, vence el 05/10/2026");
         expect(line).toHaveAttribute("href", "/facturaciones?tarjeta=visa");
         vi.useRealTimers();
     });

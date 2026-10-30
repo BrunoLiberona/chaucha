@@ -492,26 +492,28 @@ describe("one statement", () => {
         );
     });
 
-    it("bills what the card owed when registered, in the period it was registered in", () => {
-        // Registered on 10 September owing 100.000 (decision 95).
+    it("asks nothing more when less than 10 is left, which the bank forgives (decision 133)", () => {
+        useTransactions.setState({
+            transactions: [
+                aTransaction("zapatos", "visa", "2026-09-01", -80007),
+                aTransaction("abono-rut", "rut", "2026-09-30", -80000, "abono"),
+                aTransaction("abono-visa", "visa", "2026-09-30", 80000, "abono"),
+            ],
+        });
+        renderAt("/facturaciones/sep");
+
+        expect(screen.getByText("Facturado").nextSibling).toHaveTextContent("$80.007");
+        expect(screen.queryByText("Falta pagar")).not.toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: "Pagar" })).not.toBeInTheDocument();
+    });
+
+    it("never bills what the card owed when registered (decision 132)", () => {
         const owing = { ...visa, initialBalance: -100000, createdAt: "2026-09-10T12:00:00.000Z" };
         useAccounts.setState({ accounts: [rut, owing] });
         renderAt("/facturaciones/sep");
 
-        expect(screen.getByText("Facturado").nextSibling).toHaveTextContent("$180.000");
-        expect(screen.getByText("Incluye la deuda inicial").nextSibling).toHaveTextContent(
-            "$100.000",
-        );
-        expect(screen.getByText("Falta pagar").nextSibling).toHaveTextContent("$150.000");
-    });
-
-    it("says nothing of an initial debt in any other period", () => {
-        const owing = { ...visa, initialBalance: -100000, createdAt: "2026-09-10T12:00:00.000Z" };
-        useAccounts.setState({ accounts: [rut, owing] });
-        renderAt("/facturaciones/oct");
-
-        expect(screen.getByText("Facturado").nextSibling).toHaveTextContent("$15.000");
-        expect(screen.queryByText("Incluye la deuda inicial")).not.toBeInTheDocument();
+        expect(screen.getByText("Facturado").nextSibling).toHaveTextContent("$80.000");
+        expect(screen.getByText("Falta pagar").nextSibling).toHaveTextContent("$50.000");
     });
 
     it("lists the cuotas due in it nobody registered yet, leading to confirm each", () => {

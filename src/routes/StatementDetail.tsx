@@ -106,7 +106,8 @@ export default function StatementDetail(): JSX.Element | null {
         user.timezone,
         today,
     );
-    const remaining = figures.billed - figures.paid;
+    // Nothing left once paid, rounding forgiven (decision 133).
+    const remaining = figures.state === "PAID" ? 0 : figures.billed - figures.paid;
     const own = payments.filter((payment) => payment.statementId === statement.id);
     const cuotas = pendingCuotas(statement, purchases, recurring, [
         ...occurrences,
@@ -212,12 +213,6 @@ export default function StatementDetail(): JSX.Element | null {
                                 {money(figures.billed)}
                             </dd>
                         </div>
-                        {figures.opening !== 0 && (
-                            <div className="flex justify-between">
-                                <dt className="text-ink-soft">Incluye la deuda inicial</dt>
-                                <dd className="text-ink tabular-nums">{money(figures.opening)}</dd>
-                            </div>
-                        )}
                         <div className="flex justify-between">
                             <dt className="text-ink-soft">Pagado</dt>
                             <dd className="text-ink tabular-nums">{money(figures.paid)}</dd>
