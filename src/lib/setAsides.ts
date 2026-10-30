@@ -1,4 +1,4 @@
-import { addDays } from "./recurrence";
+import { addDays, addMonths } from "./recurrence";
 import { timestampToDay, transactionTotal } from "./transactions";
 import { transferLegs } from "./transfers";
 import type {
@@ -11,8 +11,8 @@ import type {
 
 /**
  * Days of a statement to set aside for, in the card's currency: a week from
- * Monday to Sunday clipped to its period (decision 126), or its cuotas,
- * which span the whole period (decision 128).
+ * Monday to Sunday clipped to its period (decision 126) and to its month
+ * (decision 129), or its cuotas, which span the whole period (decision 128).
  *
  * - `spent`: what the card's movements of these days owe, positive for
  *   purchases, with refunds taken from it. For the cuotas, those confirmed
@@ -62,11 +62,13 @@ export function setAsidePlan(
     transactions: (Transaction & { items: TransactionItem[] })[],
     timezone: string,
 ): SetAsidePlan {
-    // The weeks: each one ends on the Sunday after its start, or on the closing.
+    // The weeks: each one ends on the Sunday after its start, on the last day of
+    // its month, or on the closing, whichever comes first, so no set-aside
+    // covers two months (decision 129).
     const weeks: SetAsideWeek[] = [];
     for (let from = statement.startDate; from <= statement.endDate;) {
-        const sunday = sundayOf(from);
-        const to = sunday < statement.endDate ? sunday : statement.endDate;
+        const monthEnd = addDays(addMonths(`${from.slice(0, 7)}-01`, 1), -1);
+        const to = [sundayOf(from), monthEnd, statement.endDate].sort()[0];
         weeks.push({ from, to, spent: 0, setAside: 0, transfers: [] });
         from = addDays(to, 1);
     }

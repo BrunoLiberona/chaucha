@@ -299,14 +299,15 @@ test("sets a card's spending aside week by week, and pays the statement from the
     await page.getByRole("button", { name: "Guardar cambios" }).click();
     await expect(page).toHaveURL(/\/cuentas$/);
 
-    // A purchase on Tuesday 29 September, in the week from Monday 28.
+    // A purchase on Tuesday 29 September, in the week from Monday 28 to the end of
+    // the month (decision 129).
     await purchase(page, "Zapatos", "29/09/2026", "30.000");
     await page.goto("/facturaciones");
     await page
         .getByRole("region", { name: "Visa" })
         .getByRole("link", { name: /23\/09\/2026 al 22\/10\/2026/ })
         .click();
-    const week = page.locator("li").filter({ hasText: "28/09/2026 al 04/10/2026" });
+    const week = page.locator("li").filter({ hasText: "28/09/2026 al 30/09/2026" });
     await expect(week).toContainText("Falta abonar $30.000");
 
     // Setting it aside from the paying account into MercadoPago.
@@ -321,7 +322,7 @@ test("sets a card's spending aside week by week, and pays the statement from the
     await expect(week).toContainText("Al día");
 
     // A purchase registered later in that week shows what changed.
-    await purchase(page, "Libro", "01/10/2026", "10.000");
+    await purchase(page, "Libro", "30/09/2026", "10.000");
     await page.goto("/facturaciones");
     await page
         .getByRole("region", { name: "Visa" })

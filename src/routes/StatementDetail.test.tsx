@@ -669,7 +669,7 @@ describe("one statement's weekly set-asides (decision 126)", () => {
         timestamp: "2026-09-02T15:00:00.000Z",
         statementId: null,
         setAsideCardId: "visa",
-        setAsideFrom: "2026-08-31",
+        setAsideFrom: "2026-09-01",
         setAsideTo: "2026-09-06",
     };
 
@@ -692,13 +692,13 @@ describe("one statement's weekly set-asides (decision 126)", () => {
         const weeks = screen.getByRole("heading", { name: "Abonos por semana" }).parentElement;
         if (!weeks) throw new Error("No weeks card");
         expect(weeks).toHaveTextContent("MercadoPago");
-        expect(within(weeks).getAllByRole("listitem")).toHaveLength(6);
-        const zapatos = week("31/08/2026 al 06/09/2026");
+        expect(within(weeks).getAllByRole("listitem")).toHaveLength(7);
+        const zapatos = week("01/09/2026 al 06/09/2026");
         expect(zapatos).toHaveTextContent("Gastado $80.000");
         expect(zapatos).toHaveTextContent("Falta abonar $80.000");
         expect(within(zapatos).getByRole("link", { name: "Abonar" })).toHaveAttribute(
             "href",
-            "/movimientos/traspasos/nuevo?apartado=sep&semana=2026-08-31",
+            "/movimientos/traspasos/nuevo?apartado=sep&semana=2026-09-01",
         );
         expect(week("23/08/2026 al 23/08/2026")).toHaveTextContent("Sin gastos");
     });
@@ -714,7 +714,7 @@ describe("one statement's weekly set-asides (decision 126)", () => {
         useStatements.setState({ setAsides: [setAside] });
         renderAt("/facturaciones/sep");
 
-        const zapatos = week("31/08/2026 al 06/09/2026");
+        const zapatos = week("01/09/2026 al 06/09/2026");
         expect(zapatos).toHaveTextContent("Abonado $50.000");
         expect(zapatos).toHaveTextContent("Faltan $30.000");
         expect(
@@ -722,7 +722,7 @@ describe("one statement's weekly set-asides (decision 126)", () => {
         ).toHaveAttribute("href", "/movimientos/traspasos/apartado");
         expect(within(zapatos).getByRole("link", { name: "Abonar la diferencia" })).toHaveAttribute(
             "href",
-            "/movimientos/traspasos/nuevo?apartado=sep&semana=2026-08-31",
+            "/movimientos/traspasos/nuevo?apartado=sep&semana=2026-09-01",
         );
     });
 
@@ -737,7 +737,7 @@ describe("one statement's weekly set-asides (decision 126)", () => {
         useStatements.setState({ setAsides: [setAside] });
         renderAt("/facturaciones/sep");
 
-        expect(week("31/08/2026 al 06/09/2026")).toHaveTextContent("Sobran $10.000");
+        expect(week("01/09/2026 al 06/09/2026")).toHaveTextContent("Sobran $10.000");
         expect(screen.queryByRole("link", { name: /Abonar/ })).not.toBeInTheDocument();
     });
 
@@ -746,7 +746,7 @@ describe("one statement's weekly set-asides (decision 126)", () => {
 
         // Today is Saturday 10 October.
         expect(week("05/10/2026 al 11/10/2026")).toHaveTextContent("En curso");
-        expect(week("28/09/2026 al 04/10/2026")).not.toHaveTextContent("En curso");
+        expect(week("28/09/2026 al 30/09/2026")).not.toHaveTextContent("En curso");
         expect(screen.queryByText("12/10/2026 al 18/10/2026")).not.toBeInTheDocument();
     });
 
