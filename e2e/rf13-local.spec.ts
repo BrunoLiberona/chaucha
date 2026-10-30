@@ -198,7 +198,6 @@ test("registers a purchase already being billed, keeping the credit the card was
     await openOctober(page);
     const cuotas = page.locator("section").filter({ hasText: "Cuotas por confirmar" });
     await expect(cuotas).toContainText("Refrigeradorcuota 4 de 12");
-    await expect(page.getByText(/Incluye la deuda inicial/)).toHaveCount(0);
 
     // Its cuotas are listed one by one, the first three billed before.
     await page.goto("/cuotas");

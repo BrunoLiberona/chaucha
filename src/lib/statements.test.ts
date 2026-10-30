@@ -45,7 +45,7 @@ function aStatement(id: string, startDate: string, endDate: string): CreditState
 }
 
 // The Visa, registered with nothing owed.
-const visa = { initialBalance: 0, createdAt: "2026-08-01T12:00:00.000Z" };
+const visa = { currency: "CLP" as const };
 
 const september = aStatement("sep", "2026-08-23", "2026-09-22");
 const october = aStatement("oct", "2026-09-23", "2026-10-22");
@@ -254,38 +254,43 @@ describe("statementFigures", () => {
         expect(covered.state).toBe("PAID");
     });
 
-    it("bills what the card owed when registered in the period holding that day, and only there", () => {
-        // Registered on 10 September owing 200.000, paid in part.
-        const owing = { initialBalance: -200000, createdAt: "2026-09-10T12:00:00.000Z" };
-        const figures = (statement: CreditStatement): StatementFigures =>
+    it("never bills what the card owed when registered, which only weighs on its credit", () => {
+        // Registered on 10 September owing 200.000 (decision 132).
+        const owing = { ...visa, initialBalance: -200000, createdAt: "2026-09-10T12:00:00.000Z" };
+
+        expect(
             statementFigures(
-                statement,
+                september,
                 owing,
                 statements,
                 transactions,
                 payments,
                 "America/Santiago",
                 "2026-10-20",
-            );
-
-        expect(figures(september)).toMatchObject({
-            opening: 200000,
-            billed: 200000 + 40000,
-            paid: 30000,
-            state: "PARTIALLY_PAID",
-        });
-        expect(figures(october).opening).toBe(0);
-        expect(figures(october).billed).toBe(50000 - 5000 + 9500);
+            ),
+        ).toMatchObject({ billed: 40000, paid: 30000, state: "PARTIALLY_PAID" });
     });
 
-    it("reads the day the card was registered where the user lives", () => {
-        // 22 September at 23:00 in Santiago is already the 23rd in UTC.
-        const late = { initialBalance: -200000, createdAt: "2026-09-23T02:00:00.000Z" };
-        const opening = (timezone: string): number =>
-            statementFigures(september, late, statements, [], [], timezone, "2026-10-20").opening;
+    it("is paid when less than 10 is left, which the bank rounds down to tens and forgives", () => {
+        // 40.000 billed, 30.000 paid, and then the rest of it rounded down.
+        const after = (rest: number): StatementFigures =>
+            statementFigures(
+                september,
+                visa,
+                statements,
+                [
+                    ...transactions,
+                    aTransaction("resto", "2026-10-05T15:00:00.000Z", rest, {
+                        transferId: "resto-sep",
+                    }),
+                ],
+                [...payments, { id: "resto-sep", statementId: "sep" }],
+                "America/Santiago",
+                "2026-10-20",
+            );
 
-        expect(opening("America/Santiago")).toBe(200000);
-        expect(opening("UTC")).toBe(0);
+        expect(after(9991).state).toBe("PAID");
+        expect(after(9990).state).toBe("PARTIALLY_PAID");
     });
 });
 

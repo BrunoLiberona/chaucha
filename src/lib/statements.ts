@@ -1,3 +1,4 @@
+import { currencyDecimals } from "./money";
 import { addDays } from "./recurrence";
 import { timestampToDay, transactionTotal } from "./transactions";
 import type {
@@ -70,16 +71,14 @@ export type StatementState = "OPEN" | "UNPAID" | "PARTIALLY_PAID" | "PAID";
  *
  * - `movements`: the card's transactions that belong to it, newest first,
  *   without the legs of the transfers that pay a statement.
- * - `opening`: what the card owed when it was registered, which belongs to
- *   the statement holding that day (decision 95), and zero on every other.
  * - `billed`: what they owe, in the card's currency, positive when there is
- *   something to pay. The opening debt and purchases add to it, refunds and
- *   unlinked payments to the card take from it.
+ *   something to pay. Purchases add to it, refunds and unlinked payments to
+ *   the card take from it. What the card owed when it was registered is not
+ *   billed anywhere (decision 132).
  * - `paid`: what reached the card through the transfers that pay it.
  */
 export interface StatementFigures {
     movements: (Transaction & { items: TransactionItem[] })[];
-    opening: number;
     billed: number;
     paid: number;
     state: StatementState;
@@ -90,10 +89,14 @@ export interface StatementFigures {
  * `transactions` are the live ones of the user with their items, transfer legs
  * included; `payments` the live transfers that pay any statement; `statements`
  * the live ones of every card.
+ *
+ * It is paid once what is left is less than 10 of the currency's smallest
+ * unit: a bank that rounds what it charges down to tens forgives the rest
+ * (decision 133).
  */
 export function statementFigures(
     statement: CreditStatement,
-    card: Pick<Account, "initialBalance" | "createdAt">,
+    card: Pick<Account, "currency">,
     statements: CreditStatement[],
     transactions: (Transaction & { items: TransactionItem[] })[],
     payments: Pick<Transfer, "id" | "statementId">[],
@@ -117,20 +120,11 @@ export function statementFigures(
             statementOf(transaction, statements, timezone)?.id === statement.id,
     );
 
-    // What the card owed when it was registered, billed in the period that
-    // holds that day, so it is paid as any statement is (decision 95).
-    const registered = timestampToDay(card.createdAt, timezone);
-    const opening =
-        statement.startDate <= registered && registered <= statement.endDate
-            ? -card.initialBalance
-            : 0;
-    const billed =
-        opening -
-        movements.reduce(
-            (sum, transaction) =>
-                sum + transactionTotal(transaction.items) * (transaction.accountRate ?? 1),
-            0,
-        );
+    const billed = -movements.reduce(
+        (sum, transaction) =>
+            sum + transactionTotal(transaction.items) * (transaction.accountRate ?? 1),
+        0,
+    );
 
     // What the transfers paying it brought to the card.
     const paid = onCard
@@ -140,15 +134,17 @@ export function statementFigures(
         )
         .reduce((sum, transaction) => sum + transactionTotal(transaction.items), 0);
 
+    // Paid, but for what a bank rounding down to tens leaves.
+    const forgiven = 10 / 10 ** currencyDecimals(card.currency);
     const state: StatementState =
         today <= statement.endDate
             ? "OPEN"
-            : paid >= billed
+            : paid > billed - forgiven
               ? "PAID"
               : paid > 0
                 ? "PARTIALLY_PAID"
                 : "UNPAID";
-    return { movements, opening, billed, paid, state };
+    return { movements, billed, paid, state };
 }
 
 /**

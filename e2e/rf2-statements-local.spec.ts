@@ -215,7 +215,7 @@ test("purging the card takes its statements, and its purchases stay without it",
     await expect(page.getByRole("link", { name: /Zapatos/ })).toContainText("Sin cuenta");
 });
 
-test("a card registered by what the bank shows works out its debt, billed in its first statement", async ({
+test("a card registered by what the bank shows works out its debt, which no statement bills", async ({
     page,
 }) => {
     await startWithCard(page);
@@ -255,23 +255,22 @@ test("a card registered by what the bank shows works out its debt, billed in its
     const visa = page.getByRole("link", { name: /^Visa/ });
     await expect(visa).toContainText("$280.000");
 
-    // The debt is billed in the period the card was registered in, and paid
-    // as any statement.
+    // The debt only weighs on the credit: the statement bills the purchases
+    // alone (decision 132).
     await page.getByRole("link", { name: /Facturación abierta/ }).click();
     await page.getByRole("link", { name: /23\/09\/2026 al 22\/10\/2026/ }).click();
-    await expect(figure(page, "Incluye la deuda inicial")).toContainText("$220.000");
-    await expect(figure(page, "Facturado")).toContainText("$420.000");
+    await expect(figure(page, "Facturado")).toContainText("$200.000");
     await page.getByRole("link", { name: "Pagar" }).click();
-    await expect(page.getByLabel("Monto (CLP)")).toHaveValue("420.000");
+    await expect(page.getByLabel("Monto (CLP)")).toHaveValue("200.000");
     await page.getByRole("button", { name: "Pagar" }).click();
     await expect(page).toHaveURL(/\/facturaciones\/.+$/);
-    await expect(figure(page, "Pagado")).toContainText("$420.000");
+    await expect(figure(page, "Pagado")).toContainText("$200.000");
     await expect(figure(page, "Falta pagar")).toHaveCount(0);
 
     // What was typed survives a reload.
     await page.reload();
     await page.goto("/cuentas");
-    await expect(visa).toContainText("$700.000");
+    await expect(visa).toContainText("$480.000");
 });
 
 test("sets a card's spending aside week by week, and pays the statement from there", async ({
