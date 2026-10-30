@@ -134,8 +134,16 @@ test("holds the purchase, confirms a cuota in its statement and frees what it pa
     await page.getByRole("button", { name: "Pagar" }).click();
     await expect(page).toHaveURL(/\/facturaciones\/.+$/);
 
-    // Paid, the card frees what the cuota paid off of the purchase, not its
-    // value: $95.236 of the $110.000, the rest being interest.
+    // Paid before October closes, the bank has not billed the cuota yet: the
+    // purchase still holds all it owes, and the payment is credit (decision
+    // 131).
+    await page.goto("/cuentas");
+    await expect(visa).toContainText("$810.000");
+
+    // Once October closes, the card frees what the cuota paid off of the
+    // purchase, not its value: $95.236 of the $110.000, the rest being
+    // interest.
+    await page.clock.setFixedTime(new Date("2026-10-23T15:00:00.000Z"));
     await page.goto("/cuentas");
     await expect(visa).toContainText("$795.236");
     await page.goto("/cuotas");

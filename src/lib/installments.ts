@@ -202,25 +202,25 @@ export function amortization(amount: number, values: number[]): number[] {
  *
  * The cuotas billed before the purchase was registered count as billed and
  * paid (decision 102). `settled` are the confirmed cuotas whose statement was
- * paid in full, which only `AT_END` reads.
+ * paid in full, which only `AT_END` reads. `isBilled` says which cuotas the
+ * bank billed already: every one not pending, unless it says otherwise for a
+ * confirmed one whose statement has not closed (decision 131).
  */
 export function heldBy(
     purchase: Pick<InstallmentPurchase, "id" | "amount">,
     cuotas: ScheduledOccurrence[],
     release: InstallmentRelease,
     settled: ReadonlySet<string>,
+    isBilled: (cuota: ScheduledOccurrence) => boolean = (cuota) => cuota.status !== "PENDING",
 ): number {
     if (release === "NONE") return 0;
 
-    const billed = cuotas.filter((cuota) => cuota.status !== "PENDING");
+    const billed = cuotas.filter(isBilled);
     if (release === "GRADUAL") {
         const paidOff = amortization(
             purchase.amount,
             cuotas.map((cuota) => cuota.amount),
-        ).reduce(
-            (sum, principal, index) => sum + (cuotas[index].status === "PENDING" ? 0 : principal),
-            0,
-        );
+        ).reduce((sum, principal, index) => sum + (isBilled(cuotas[index]) ? principal : 0), 0);
         return Math.max(0, purchase.amount - paidOff);
     }
 
@@ -279,6 +279,32 @@ export function settledCuotas(
         if (paid.get(statement.id)) settled.add(cuota.id);
     }
     return settled;
+}
+
+/**
+ * The day the statement billing each confirmed cuota closes, by cuota: the
+ * statement of the transaction that confirmed it. Until then the bank has not
+ * billed it (decision 131). `transactions` are the live ones.
+ */
+export function cuotaClosings(
+    occurrences: ScheduledOccurrence[],
+    statements: CreditStatement[],
+    transactions: Transaction[],
+    timezone: string,
+): Map<string, string> {
+    const cuotas = new Set(
+        occurrences
+            .filter((occurrence) => occurrence.installmentPurchaseId !== null)
+            .map((occurrence) => occurrence.id),
+    );
+    const closing = new Map<string, string>();
+    for (const transaction of transactions) {
+        const id = transaction.scheduledOccurrenceId;
+        if (transaction.deletedAt || id === null || !cuotas.has(id)) continue;
+        const statement = statementOf(transaction, statements, timezone);
+        if (statement) closing.set(id, statement.endDate);
+    }
+    return closing;
 }
 
 /** Where a purchase in installments stands (RF13). */

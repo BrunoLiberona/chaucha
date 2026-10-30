@@ -18,9 +18,9 @@ import {
     ACCOUNT_TYPE_LABELS,
     availableCredit,
     currencyLock,
-    currentBalance,
     initialBalanceFor,
     isCreditType,
+    listedBalance,
     reservedInstallments,
     shownOn,
     splitAt,
@@ -596,7 +596,7 @@ function Derivation({
 
     const sized = { ...account, creditLimit: credit && "value" in limit ? limit.value : null };
     const { upTo, after } = splitAt(account.id, day.value, transactions, statements, timezone);
-    const held = credit ? reservedInstallments(account, holdings, day.value) : 0;
+    const held = credit ? reservedInstallments(account, holdings, day.value, day.value) : 0;
     if (upTo.length === 0 && after.length === 0 && held === 0) return null;
 
     const initialBalance = initialBalanceFor(
@@ -610,10 +610,14 @@ function Derivation({
     );
 
     // What the list will show, with everything registered and every cuota to come.
-    const listed = currentBalance({ ...sized, initialBalance }, transactions);
+    const today = timestampToDay(new Date().toISOString(), timezone);
+    const listed = listedBalance({ ...sized, initialBalance }, transactions, holdings, today);
     const listedShown =
-        availableCredit(sized, listed, credit ? reservedInstallments(account, holdings) : 0) ??
-        listed;
+        availableCredit(
+            sized,
+            listed,
+            credit ? reservedInstallments(account, holdings, undefined, today) : 0,
+        ) ?? listed;
 
     const count = (n: number): string => `${String(n)} movimiento${n === 1 ? "" : "s"}`;
     return (

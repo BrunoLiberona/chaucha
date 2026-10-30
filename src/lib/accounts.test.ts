@@ -3,12 +3,14 @@ import {
     availableCredit,
     currentBalance,
     initialBalanceFor,
+    listedBalance,
     reservedInstallments,
     shortfallBefore,
     shownOn,
     surplusBefore,
     type Holdings,
 } from "./accounts";
+import { amortization } from "./installments";
 import type {
     Account,
     CreditStatement,
@@ -39,7 +41,7 @@ const card = { id: "visa", installmentRelease: null };
  * were before RF13 (decision 104).
  */
 function legacy(recurring: RecurringTransaction[], occurrences: ScheduledOccurrence[]): Holdings {
-    return { purchases: [], recurring, occurrences, settled: new Set() };
+    return { purchases: [], recurring, occurrences, settled: new Set(), closing: new Map() };
 }
 
 /**
@@ -243,6 +245,7 @@ describe("reservedInstallments", () => {
             recurring: [aPurchase()],
             occurrences: cuotas,
             settled: new Set(),
+            closing: new Map(),
         };
 
         expect(reservedInstallments(card, both)).toBe(900000 + 12 * 50000);
@@ -275,6 +278,70 @@ describe("availableCredit", () => {
     it("takes the debt and what installments hold off the limit", () => {
         expect(availableCredit(visa, -100000, 500000)).toBe(400000);
         expect(availableCredit(visa, -100000)).toBe(900000);
+    });
+});
+
+describe("a cuota confirmed before its statement closes (decision 131)", () => {
+    const tz = "America/Santiago";
+    const visa = anAccount("visa", "CREDIT_CARD", { creditLimit: 1000000 });
+    const november = aStatement("2026-10-21", "2026-11-20");
+
+    // A purchase of 300.000 in three cuotas of 105.000, the first one billed
+    // in November and confirmed already, dated on its payment day.
+    const notebook: InstallmentPurchase = {
+        ...stamps,
+        id: "notebook",
+        userId: "user-1",
+        accountId: "visa",
+        typeId: "tecnologia",
+        name: "Notebook",
+        currency: "CLP",
+        amount: 300000,
+        installments: 3,
+        priorInstallments: 0,
+        firstMonth: "2026-11",
+        purchaseDate: "2026-10-21",
+        cuotaAmount: 105000,
+    };
+    const cuotas = ["2026-11", "2026-12", "2027-01"].map((month, index) => ({
+        ...anOccurrence(`${month}-01`, index === 0 ? "PAID" : "PENDING", 105000),
+        id: `notebook-${month}`,
+        recurringTransactionId: null,
+        installmentPurchaseId: "notebook",
+    }));
+    const confirmed = {
+        ...aMovement("cuota", "visa", "2026-12-05T15:00:00.000Z", -105000),
+        statementId: november.id,
+        scheduledOccurrenceId: "notebook-2026-11",
+    };
+    const holdings: Holdings = {
+        purchases: [notebook],
+        recurring: [],
+        occurrences: cuotas,
+        settled: new Set(),
+        closing: new Map([["notebook-2026-11", november.endDate]]),
+    };
+
+    it("holds only what it pays off of the purchase until then, as the bank bills it at the close", () => {
+        const balance = listedBalance(visa, [confirmed], holdings, "2026-10-30");
+        const reserved = reservedInstallments(visa, holdings, undefined, "2026-10-30");
+
+        expect(availableCredit(visa, balance, reserved)).toBe(700000);
+        expect(shownOn(visa, "2026-10-30", [confirmed], [november], holdings, tz)).toBe(700000);
+    });
+
+    it("takes its interest from the credit once its statement closed", () => {
+        const [paidOff] = amortization(300000, [105000, 105000, 105000]);
+        const balance = listedBalance(visa, [confirmed], holdings, "2026-11-21");
+        const reserved = reservedInstallments(visa, holdings, undefined, "2026-11-21");
+
+        expect(balance).toBe(-105000);
+        expect(availableCredit(visa, balance, reserved)).toBeCloseTo(
+            1000000 - 105000 - (300000 - paidOff),
+        );
+        expect(shownOn(visa, "2026-11-21", [confirmed], [november], holdings, tz)).toBeCloseTo(
+            1000000 - 105000 - (300000 - paidOff),
+        );
     });
 });
 
