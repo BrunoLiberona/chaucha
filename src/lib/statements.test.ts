@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
     closingDate,
     dueAfter,
+    forgivenRests,
     nextMonth,
     pendingCuotas,
     statementFigures,
@@ -291,6 +292,54 @@ describe("statementFigures", () => {
 
         expect(after(9991).state).toBe("PAID");
         expect(after(9990).state).toBe("PARTIALLY_PAID");
+    });
+});
+
+describe("forgivenRests", () => {
+    const card = { id: "visa", currency: "CLP" as const };
+    const payments = [{ id: "pago-sep", statementId: "sep" }];
+
+    it("is what a paid statement left unpaid, which the bank forgave (decision 134)", () => {
+        const transactions = [
+            aTransaction("zapatos", "2026-09-01T15:00:00.000Z", -40007),
+            aTransaction("pago", "2026-10-03T15:00:00.000Z", 40000, { transferId: "pago-sep" }),
+            aTransaction("libro", "2026-10-01T15:00:00.000Z", -15003),
+        ];
+
+        expect(
+            forgivenRests(
+                [card],
+                statements,
+                transactions,
+                payments,
+                "America/Santiago",
+                "2026-10-20",
+            ),
+        ).toEqual([{ accountId: "visa", endDate: "2026-09-22", amount: 7 }]);
+    });
+
+    it("is nothing for a statement paid in full, paid in part or still open", () => {
+        const full = [
+            aTransaction("zapatos", "2026-09-01T15:00:00.000Z", -40000),
+            aTransaction("pago", "2026-10-03T15:00:00.000Z", 40000, { transferId: "pago-sep" }),
+        ];
+        const part = [
+            aTransaction("zapatos", "2026-09-01T15:00:00.000Z", -40000),
+            aTransaction("pago", "2026-10-03T15:00:00.000Z", 30000, { transferId: "pago-sep" }),
+        ];
+
+        for (const transactions of [full, part]) {
+            expect(
+                forgivenRests(
+                    [card],
+                    statements,
+                    transactions,
+                    payments,
+                    "America/Santiago",
+                    "2026-10-20",
+                ),
+            ).toEqual([]);
+        }
     });
 });
 

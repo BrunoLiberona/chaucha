@@ -310,6 +310,7 @@ async function held(purchaseId: string): Promise<number> {
         occurrences: await cuotasOfPurchase(purchaseId),
         settled: new Set(),
         closing: new Map(),
+        forgiven: [],
     });
 }
 

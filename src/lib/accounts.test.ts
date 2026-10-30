@@ -41,7 +41,14 @@ const card = { id: "visa", installmentRelease: null };
  * were before RF13 (decision 104).
  */
 function legacy(recurring: RecurringTransaction[], occurrences: ScheduledOccurrence[]): Holdings {
-    return { purchases: [], recurring, occurrences, settled: new Set(), closing: new Map() };
+    return {
+        purchases: [],
+        recurring,
+        occurrences,
+        settled: new Set(),
+        closing: new Map(),
+        forgiven: [],
+    };
 }
 
 /**
@@ -246,6 +253,7 @@ describe("reservedInstallments", () => {
             occurrences: cuotas,
             settled: new Set(),
             closing: new Map(),
+            forgiven: [],
         };
 
         expect(reservedInstallments(card, both)).toBe(900000 + 12 * 50000);
@@ -320,6 +328,7 @@ describe("a cuota confirmed before its statement closes (decision 131)", () => {
         occurrences: cuotas,
         settled: new Set(),
         closing: new Map([["notebook-2026-11", november.endDate]]),
+        forgiven: [],
     };
 
     it("holds only what it pays off of the purchase until then, as the bank bills it at the close", () => {
@@ -342,6 +351,31 @@ describe("a cuota confirmed before its statement closes (decision 131)", () => {
         expect(shownOn(visa, "2026-11-21", [confirmed], [november], holdings, tz)).toBeCloseTo(
             1000000 - 105000 - (300000 - paidOff),
         );
+    });
+});
+
+describe("what the bank forgave of a paid statement (decision 134)", () => {
+    const tz = "America/Santiago";
+    const cmr = anAccount("visa", "CREDIT_CARD", { creditLimit: 1000000 });
+    const september = aStatement("2026-08-23", "2026-09-22");
+    const zapatos = aMovement("zapatos", "visa", "2026-09-01T15:00:00.000Z", -80007);
+    const pago = aMovement("pago", "visa", "2026-10-05T15:00:00.000Z", 80000);
+    const holdings: Holdings = {
+        ...legacy([], []),
+        forgiven: [{ accountId: "visa", endDate: september.endDate, amount: 7 }],
+    };
+
+    it("leaves the card's debt with it, as the bank does once the statement is paid", () => {
+        expect(listedBalance(cmr, [zapatos, pago], holdings, "2026-10-30")).toBe(0);
+        expect(shownOn(cmr, "2026-10-30", [zapatos, pago], [september], holdings, tz)).toBe(
+            1000000,
+        );
+    });
+
+    it("leaves another card's alone", () => {
+        const other = { ...holdings, forgiven: [{ ...holdings.forgiven[0], accountId: "master" }] };
+
+        expect(listedBalance(cmr, [zapatos, pago], other, "2026-10-30")).toBe(-7);
     });
 });
 
