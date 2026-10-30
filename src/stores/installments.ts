@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type { Holdings } from "../lib/accounts";
 import { now } from "../lib/id";
 import { cuotaClosings, settledCuotas } from "../lib/installments";
+import { forgivenRests } from "../lib/statements";
 import { timestampToDay } from "../lib/transactions";
 import * as repository from "../repositories/installments";
 import type { InstallmentInput } from "../repositories/installments";
@@ -141,12 +142,21 @@ export function useHoldings(): Holdings {
             timestampToDay(now(), timezone),
         );
         const closing = cuotaClosings(cuotas, statements, transactions, timezone);
+        const forgiven = forgivenRests(
+            accounts,
+            statements,
+            transactions,
+            payments,
+            timezone,
+            timestampToDay(now(), timezone),
+        );
         return {
             purchases,
             recurring,
             occurrences: [...occurrences, ...cuotas],
             settled,
             closing,
+            forgiven,
         };
     }, [
         user,

@@ -148,6 +148,42 @@ export function statementFigures(
 }
 
 /**
+ * What each paid statement of the cards still had left, which the bank
+ * forgave (decision 133): it leaves the card's debt with the statement paid
+ * (decision 134). Only statements with something left are listed, with the
+ * day they closed. `transactions` are the live ones with their items, transfer
+ * legs included, and `payments` the live transfers that pay a statement.
+ */
+export function forgivenRests(
+    cards: Pick<Account, "id" | "currency">[],
+    statements: CreditStatement[],
+    transactions: (Transaction & { items: TransactionItem[] })[],
+    payments: Pick<Transfer, "id" | "statementId">[],
+    timezone: string,
+    today: string,
+): { accountId: string; endDate: string; amount: number }[] {
+    const rests: { accountId: string; endDate: string; amount: number }[] = [];
+    for (const card of cards) {
+        for (const statement of statements.filter((own) => own.accountId === card.id)) {
+            const figures = statementFigures(
+                statement,
+                card,
+                statements,
+                transactions,
+                payments,
+                timezone,
+                today,
+            );
+            const rest = figures.billed - figures.paid;
+            if (figures.state === "PAID" && rest > 0) {
+                rests.push({ accountId: card.id, endDate: statement.endDate, amount: rest });
+            }
+        }
+    }
+    return rests;
+}
+
+/**
  * The cuotas of purchases in installments on the statement's card that it
  * bills and nobody confirmed yet (decision 92), by date: those of RF13, by
  * the month their statement closes in since they fall due when it is paid

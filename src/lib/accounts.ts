@@ -93,10 +93,9 @@ export function shownOn(
     holdings: Holdings,
     timezone: string,
 ): number {
-    const balance = currentBalance(
-        account,
-        splitAt(account.id, day, transactions, statements, timezone).upTo,
-    );
+    const balance =
+        currentBalance(account, splitAt(account.id, day, transactions, statements, timezone).upTo) +
+        forgivenBy(account.id, holdings, day);
     return (
         availableCredit(account, balance, reservedInstallments(account, holdings, day, day)) ??
         balance
@@ -108,15 +107,16 @@ export function shownOn(
  * those dated later included (decision 95), but for the cuotas confirmed for a
  * statement that has not closed yet. The bank bills them at the close, and
  * until then what they pay off of the purchase is still held by it (decision
- * 131).
+ * 131). What the bank forgave of a paid statement is no longer owed (decision
+ * 134).
  */
 export function listedBalance(
     account: Pick<Account, "id" | "initialBalance">,
     transactions: (Transaction & { items: TransactionItem[] })[],
-    holdings: Pick<Holdings, "closing">,
+    holdings: Pick<Holdings, "closing" | "forgiven">,
     day: string,
 ): number {
-    return currentBalance(
+    const balance = currentBalance(
         account,
         transactions.filter(
             (transaction) =>
@@ -124,6 +124,17 @@ export function listedBalance(
                 (holdings.closing.get(transaction.scheduledOccurrenceId) ?? day) <= day,
         ),
     );
+    return balance + forgivenBy(account.id, holdings, day);
+}
+
+/**
+ * What the bank forgave of the account's paid statements closed by `day`
+ * (decision 134), which the balance no longer owes.
+ */
+function forgivenBy(accountId: string, holdings: Pick<Holdings, "forgiven">, day: string): number {
+    return holdings.forgiven
+        .filter((rest) => rest.accountId === accountId && rest.endDate <= day)
+        .reduce((sum, rest) => sum + rest.amount, 0);
 }
 
 /**
@@ -239,7 +250,9 @@ export function availableCredit(
  * and the recurrences marked as one before it (decision 104), with the
  * occurrences of both. `settled` are the confirmed cuotas whose statement was
  * paid in full (`settledCuotas`), and `closing` the day the statement billing
- * each confirmed cuota of RF13 closes (`cuotaClosings`).
+ * each confirmed cuota of RF13 closes (`cuotaClosings`). `forgiven` is what
+ * the bank forgave of each paid statement (`forgivenRests`), which is not
+ * about installments but weighs on the same credit.
  */
 export interface Holdings {
     purchases: InstallmentPurchase[];
@@ -247,6 +260,7 @@ export interface Holdings {
     occurrences: ScheduledOccurrence[];
     settled: ReadonlySet<string>;
     closing: ReadonlyMap<string, string>;
+    forgiven: { accountId: string; endDate: string; amount: number }[];
 }
 
 /**
