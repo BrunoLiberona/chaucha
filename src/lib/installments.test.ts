@@ -169,6 +169,22 @@ describe("the value of a cuota not known yet (decision 99)", () => {
         ]);
     });
 
+    it("leaves the rounding to the last one when the common value is the purchase split without interest, as the bank does", () => {
+        // 1.007.987 in 12: eleven of 83.998 and a last one of 84.009, whether
+        // the user typed the common value or the last one.
+        const samsung = { amount: 1007987, installments: 12 };
+        const bank = [...Array<number>(11).fill(83998), 84009];
+        expect(defaultCuotaValues(aPurchase({ ...samsung, cuotaAmount: 83998 }))).toEqual(bank);
+        expect(defaultCuotaValues(aPurchase({ ...samsung, cuotaAmount: 83999 }))).toEqual(bank);
+        expect(impliedRate(1007987, bank)).toBe(0);
+    });
+
+    it("keeps the common value of a purchase with interest", () => {
+        expect(defaultCuotaValues(aPurchase({ amount: 100000, cuotaAmount: 33500 }))).toEqual([
+            33500, 33500, 33500,
+        ]);
+    });
+
     it("is an estimate only while neither the purchase nor the cuota has a value", () => {
         expect(isEstimated(aPurchase(), aCuota("2026-10", 100000))).toBe(true);
         expect(

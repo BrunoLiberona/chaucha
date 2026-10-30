@@ -97,14 +97,22 @@ export function cuotaDate(
  * (decision 99): its common value when known, or else the purchase split in
  * equal parts, rounded to the currency, with the last one taking what the
  * rounding left so they add up to the purchase.
+ *
+ * A common value less than one unit of the currency away from the equal part
+ * is that split, as the bank bills a purchase without interest (decision
+ * 130): typed for every cuota, they would not add up to the purchase, and the
+ * difference would read as interest.
  */
 export function defaultCuotaValues(
     purchase: Pick<InstallmentPurchase, "amount" | "installments" | "cuotaAmount" | "currency">,
 ): number[] {
-    if (purchase.cuotaAmount !== null) {
+    const scale = 10 ** currencyDecimals(purchase.currency);
+    if (
+        purchase.cuotaAmount !== null &&
+        Math.abs(purchase.cuotaAmount - purchase.amount / purchase.installments) * scale >= 1
+    ) {
         return Array.from({ length: purchase.installments }, () => purchase.cuotaAmount ?? 0);
     }
-    const scale = 10 ** currencyDecimals(purchase.currency);
     const part = Math.floor((purchase.amount / purchase.installments) * scale) / scale;
     return Array.from({ length: purchase.installments }, (_, index) =>
         index < purchase.installments - 1
