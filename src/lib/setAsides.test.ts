@@ -141,12 +141,13 @@ function aCuota(id: string, amount: number): ScheduledOccurrence {
 }
 
 describe("setAsidePlan", () => {
-    it("splits the period into weeks from Monday to Sunday, clipped to it", () => {
+    it("splits the period into weeks from Monday to Sunday, clipped to it and to each month, so what is set aside in a month covers only that month's spending", () => {
         const weeks = weeksOf([]);
 
         expect(weeks.map((week) => [week.from, week.to])).toEqual([
             ["2026-09-23", "2026-09-27"],
-            ["2026-09-28", "2026-10-04"],
+            ["2026-09-28", "2026-09-30"],
+            ["2026-10-01", "2026-10-04"],
             ["2026-10-05", "2026-10-11"],
             ["2026-10-12", "2026-10-18"],
             ["2026-10-19", "2026-10-22"],
@@ -165,7 +166,7 @@ describe("setAsidePlan", () => {
 
         const weeks = weeksOf(movements);
 
-        expect(weeks.map((week) => week.spent)).toEqual([35000, 11000, 0, 0, 0]);
+        expect(weeks.map((week) => week.spent)).toEqual([35000, 15000, -4000, 0, 0, 0]);
     });
 
     it("puts a movement moved by hand into the statement in the week nearest its day", () => {
@@ -207,7 +208,17 @@ describe("setAsidePlan", () => {
 
         const weeks = weeksOf([], transfers, legs("ultima", 7000));
 
-        expect(weeks[4].setAside).toBe(7000);
+        expect(weeks[5].setAside).toBe(7000);
+    });
+
+    it("keeps a set-aside made for a week spanning two months in the month of its first day", () => {
+        // Made before weeks were clipped to each month (decision 129).
+        const transfers = [aSetAside("antigua", "visa", "2026-09-28", "2026-10-04")];
+
+        const weeks = weeksOf([], transfers, legs("antigua", 12000));
+
+        expect(weeks[1].setAside).toBe(12000);
+        expect(weeks[2].setAside).toBe(0);
     });
 
     it("keeps the cuotas out of the week of the closing, confirmed or not, with their own set-aside", () => {
@@ -231,8 +242,8 @@ describe("setAsidePlan", () => {
             timezone,
         );
 
-        expect(plan.weeks[4].spent).toBe(8000);
-        expect(plan.weeks[4].setAside).toBe(8000);
+        expect(plan.weeks[5].spent).toBe(8000);
+        expect(plan.weeks[5].setAside).toBe(8000);
         expect(plan.weeks[0].setAside).toBe(0);
         expect(plan.cuotas).toMatchObject({
             from: "2026-09-23",
