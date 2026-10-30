@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { create } from "zustand";
 import type { Holdings } from "../lib/accounts";
 import { now } from "../lib/id";
-import { settledCuotas } from "../lib/installments";
+import { cuotaClosings, settledCuotas } from "../lib/installments";
 import { timestampToDay } from "../lib/transactions";
 import * as repository from "../repositories/installments";
 import type { InstallmentInput } from "../repositories/installments";
@@ -140,7 +140,14 @@ export function useHoldings(): Holdings {
             timezone,
             timestampToDay(now(), timezone),
         );
-        return { purchases, recurring, occurrences: [...occurrences, ...cuotas], settled };
+        const closing = cuotaClosings(cuotas, statements, transactions, timezone);
+        return {
+            purchases,
+            recurring,
+            occurrences: [...occurrences, ...cuotas],
+            settled,
+            closing,
+        };
     }, [
         user,
         purchases,

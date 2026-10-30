@@ -5,7 +5,7 @@ import { Alert, Button, Card } from "../components/form";
 import {
     ACCOUNT_TYPE_LABELS,
     availableCredit,
-    currentBalance,
+    listedBalance,
     reservedInstallments,
 } from "../lib/accounts";
 import { dayToText } from "../lib/dates";
@@ -27,6 +27,7 @@ import { Bar, PageHeader } from "../components/ui";
  * where they can be restored or purged.
  */
 export default function Accounts(): JSX.Element {
+    const user = useSession((s) => s.user);
     const status = useAccounts((s) => s.status);
     const accounts = useAccounts((s) => s.accounts);
     const load = useAccounts((s) => s.load);
@@ -54,6 +55,7 @@ export default function Accounts(): JSX.Element {
 
     const active = accounts.filter((account) => !account.deletedAt);
     const deleted = accounts.filter((account) => account.deletedAt);
+    const today = timestampToDay(new Date().toISOString(), user?.timezone ?? "UTC");
 
     return (
         <div className="p-4 sm:p-8">
@@ -82,8 +84,18 @@ export default function Accounts(): JSX.Element {
                                             key={account.id}
                                             account={account}
                                             accounts={accounts}
-                                            balance={currentBalance(account, transactions)}
-                                            reserved={reservedInstallments(account, holdings)}
+                                            balance={listedBalance(
+                                                account,
+                                                transactions,
+                                                holdings,
+                                                today,
+                                            )}
+                                            reserved={reservedInstallments(
+                                                account,
+                                                holdings,
+                                                undefined,
+                                                today,
+                                            )}
                                         />
                                     ))}
                                 </ul>

@@ -309,6 +309,7 @@ async function held(purchaseId: string): Promise<number> {
         recurring: [],
         occurrences: await cuotasOfPurchase(purchaseId),
         settled: new Set(),
+        closing: new Map(),
     });
 }
 

@@ -98,7 +98,31 @@ export function shownOn(
         splitAt(account.id, day, transactions, statements, timezone).upTo,
     );
     return (
-        availableCredit(account, balance, reservedInstallments(account, holdings, day)) ?? balance
+        availableCredit(account, balance, reservedInstallments(account, holdings, day, day)) ??
+        balance
+    );
+}
+
+/**
+ * The balance the list of accounts shows on `day`: every movement registered,
+ * those dated later included (decision 95), but for the cuotas confirmed for a
+ * statement that has not closed yet. The bank bills them at the close, and
+ * until then what they pay off of the purchase is still held by it (decision
+ * 131).
+ */
+export function listedBalance(
+    account: Pick<Account, "id" | "initialBalance">,
+    transactions: (Transaction & { items: TransactionItem[] })[],
+    holdings: Pick<Holdings, "closing">,
+    day: string,
+): number {
+    return currentBalance(
+        account,
+        transactions.filter(
+            (transaction) =>
+                transaction.scheduledOccurrenceId === null ||
+                (holdings.closing.get(transaction.scheduledOccurrenceId) ?? day) <= day,
+        ),
     );
 }
 
@@ -214,13 +238,15 @@ export function availableCredit(
  * What the purchases in installments on the user's cards are: those of RF13,
  * and the recurrences marked as one before it (decision 104), with the
  * occurrences of both. `settled` are the confirmed cuotas whose statement was
- * paid in full (`settledCuotas`).
+ * paid in full (`settledCuotas`), and `closing` the day the statement billing
+ * each confirmed cuota of RF13 closes (`cuotaClosings`).
  */
 export interface Holdings {
     purchases: InstallmentPurchase[];
     recurring: RecurringTransaction[];
     occurrences: ScheduledOccurrence[];
     settled: ReadonlySet<string>;
+    closing: ReadonlyMap<string, string>;
 }
 
 /**
@@ -228,7 +254,9 @@ export interface Holdings {
  * as the card frees it (`heldBy`, decision 100), plus the recurrences marked
  * as one before it (decision 104). A deleted purchase holds nothing. With
  * `startedBy`, only the purchases made by that day count, as the bank shows
- * them then (decision 95).
+ * them then (decision 95). With `billedBy`, a cuota confirmed for a statement
+ * that closes after that day still holds what it pays off, since the bank has
+ * not billed it yet (decision 131).
  *
  * A recurrence holds every cuota still to come (decision 92), read from its
  * calendar past the 12 months of materialized occurrences: a pending
@@ -240,6 +268,7 @@ export function reservedInstallments(
     card: Pick<Account, "id" | "installmentRelease">,
     holdings: Holdings,
     startedBy = "9999-12-31",
+    billedBy = "9999-12-31",
 ): number {
     let reserved = 0;
     for (const purchase of holdings.purchases) {
@@ -250,6 +279,10 @@ export function reservedInstallments(
             cuotasOf(purchase, holdings.occurrences),
             card.installmentRelease ?? "GRADUAL",
             holdings.settled,
+            (cuota) =>
+                cuota.status === "SKIPPED" ||
+                (cuota.status === "PAID" &&
+                    (holdings.closing.get(cuota.id) ?? billedBy) <= billedBy),
         );
     }
 
