@@ -4,11 +4,13 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { Alert, Button, Card, Field, Input, Select } from "../components/form";
 import { dayToText } from "../lib/dates";
 import { DEBT_DIRECTION_LABELS, DEBT_PERMISSION_LABELS, remaining } from "../lib/debts";
+import { projectedCuotaShares } from "../lib/installments";
 import { formatMoney, parseRate } from "../lib/money";
 import { overlappingRecurrence, projectedShares } from "../lib/recurrence";
 import { selectableTypes, typeLabel } from "../lib/transactionTypes";
 import { useContacts } from "../stores/contacts";
 import { useDebts } from "../stores/debts";
+import { useInstallments } from "../stores/installments";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useTransactionTypes } from "../stores/transactionTypes";
@@ -26,8 +28,9 @@ import { BackLink, PageHeader } from "../components/ui";
  * RF8: one person of the circle (`/personas/:id`). Their name, their
  * connection to an account of the App (RF12b), what they split with the user
  * from their own recurrences and purchases (decision 119), the debts with them
- * still open (RF9), what the recurrences shared with them will owe them
- * occurrence by occurrence (RF7), and deleting them.
+ * still open (RF9), what the recurrences and purchases in installments shared
+ * with them will owe them occurrence by occurrence and cuota by cuota (RF7,
+ * RF13), and deleting them.
  */
 export default function ContactEditor(): JSX.Element | null {
     const { id } = useParams();
@@ -40,6 +43,11 @@ export default function ContactEditor(): JSX.Element | null {
     const occurrences = useRecurring((s) => s.occurrences);
     const splits = useRecurring((s) => s.splits);
     const loadRecurring = useRecurring((s) => s.load);
+    const installmentsStatus = useInstallments((s) => s.status);
+    const purchases = useInstallments((s) => s.purchases);
+    const cuotas = useInstallments((s) => s.cuotas);
+    const purchaseSplits = useInstallments((s) => s.splits);
+    const loadInstallments = useInstallments((s) => s.load);
     const debtsStatus = useDebts((s) => s.status);
     const debts = useDebts((s) => s.debts);
     const series = useDebts((s) => s.series);
@@ -49,21 +57,43 @@ export default function ContactEditor(): JSX.Element | null {
     useEffect(() => {
         void load();
         void loadRecurring();
+        void loadInstallments();
         void loadDebts();
         void loadTypes();
-    }, [load, loadRecurring, loadDebts, loadTypes]);
+    }, [load, loadRecurring, loadInstallments, loadDebts, loadTypes]);
 
     if (!user) return null;
 
-    const ready = status === "ready" && recurringStatus === "ready" && debtsStatus === "ready";
+    const ready =
+        status === "ready" &&
+        recurringStatus === "ready" &&
+        installmentsStatus === "ready" &&
+        debtsStatus === "ready";
     const contact = contacts.find((candidate) => candidate.id === id && !candidate.deletedAt);
-    const projected = contact ? projectedShares(contact.id, recurring, occurrences, splits) : [];
+
+    // What the shared occurrences and cuotas will owe them, merged by due date.
+    const projected = contact
+        ? [
+              ...projectedShares(contact.id, recurring, occurrences, splits),
+              ...projectedCuotaShares(contact.id, purchases, cuotas, purchaseSplits),
+          ].sort((a, b) => a.occurrence.date.localeCompare(b.occurrence.date))
+        : [];
     const total = projected.reduce((sum, { share }) => sum + share.baseAmount, 0);
+
+    // What stays in force if they are deleted.
     const sharedCount = new Set(
         splits
             .filter((split) => split.contactId === contact?.id)
             .map((split) => split.recurringTransactionId),
     ).size;
+    const sharedPurchases = purchases.filter(
+        (purchase) =>
+            !purchase.deletedAt &&
+            purchaseSplits.some(
+                (split) =>
+                    split.installmentPurchaseId === purchase.id && split.contactId === contact?.id,
+            ),
+    ).length;
 
     return (
         <div className="p-4 sm:p-8">
@@ -115,12 +145,12 @@ export default function ContactEditor(): JSX.Element | null {
                         />
 
                         <Card
-                            title="Te deberá por recurrencias"
-                            description="Lo que le toca de las instancias pendientes que comparten. La deuda nace recién al pagar cada una."
+                            title="Te deberá por recurrencias y cuotas"
+                            description="Lo que le toca de las instancias y cuotas pendientes que comparten. La deuda nace recién al pagar cada una."
                         >
                             {projected.length === 0 ? (
                                 <p className="text-sm text-ink-soft">
-                                    No comparte ninguna instancia pendiente contigo.
+                                    No comparte ninguna instancia ni cuota pendiente contigo.
                                 </p>
                             ) : (
                                 <>
@@ -129,16 +159,21 @@ export default function ContactEditor(): JSX.Element | null {
                                         className="divide-y divide-line text-sm"
                                     >
                                         {projected.map(
-                                            ({ occurrence, recurring: parent, share }) => (
+                                            ({ occurrence, name, currency, estimated, share }) => (
                                                 <li
                                                     key={occurrence.id}
                                                     className="flex justify-between gap-3 py-2"
                                                 >
                                                     <span className="text-ink-soft">
-                                                        {dayToText(occurrence.date)} · {parent.name}
+                                                        {dayToText(occurrence.date)} · {name}
                                                     </span>
                                                     <span className="shrink-0 text-ink tabular-nums">
-                                                        {formatMoney(share.amount, parent.currency)}
+                                                        {formatMoney(share.amount, currency)}
+                                                        {estimated && (
+                                                            <span className="ml-1 text-xs text-muted">
+                                                                estimado
+                                                            </span>
+                                                        )}
                                                     </span>
                                                 </li>
                                             ),
@@ -154,7 +189,11 @@ export default function ContactEditor(): JSX.Element | null {
                             )}
                         </Card>
 
-                        <DeleteContact contact={contact} sharedCount={sharedCount} />
+                        <DeleteContact
+                            contact={contact}
+                            sharedCount={sharedCount}
+                            sharedPurchases={sharedPurchases}
+                        />
                     </>
                 )}
             </div>
@@ -668,20 +707,33 @@ function RenameContact({ contact }: { contact: Contact }): JSX.Element {
 
 /**
  * Deletion, behind a confirmation that says which agreements stay in force:
- * the person leaves the pickers, but their splits keep applying (decision
- * 46). It can be undone from the list.
+ * the person leaves the pickers, but their splits of recurrences and
+ * purchases in installments keep applying (decision 46). It can be undone
+ * from the list.
  */
 function DeleteContact({
     contact,
     sharedCount,
+    sharedPurchases,
 }: {
     contact: Contact;
     sharedCount: number;
+    sharedPurchases: number;
 }): JSX.Element {
     const navigate = useNavigate();
     const remove = useContacts((s) => s.remove);
     const [confirming, setConfirming] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
+
+    // What they share with the user, in words.
+    const shared = [
+        sharedCount > 0 &&
+            `${String(sharedCount)} ${sharedCount === 1 ? "recurrencia" : "recurrencias"}`,
+        sharedPurchases > 0 &&
+            `${String(sharedPurchases)} ${
+                sharedPurchases === 1 ? "compra en cuotas" : "compras en cuotas"
+            }`,
+    ].filter(Boolean);
 
     /**
      * Deletes the person and goes back to the list.
@@ -705,10 +757,8 @@ function DeleteContact({
                 <div className="space-y-3">
                     <p className="text-sm text-ink-soft">
                         ¿Eliminar a <strong>{contact.name}</strong>?
-                        {sharedCount > 0 &&
-                            ` Comparte ${String(sharedCount)} ${
-                                sharedCount === 1 ? "recurrencia" : "recurrencias"
-                            } contigo, y su parte sigue vigente hasta que la quites.`}
+                        {shared.length > 0 &&
+                            ` Comparte ${shared.join(" y ")} contigo, y su parte sigue vigente hasta que la quites.`}
                     </p>
                     <div className="flex gap-2">
                         <Button variant="danger" onClick={() => void confirm()}>

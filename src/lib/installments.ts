@@ -1,11 +1,12 @@
 import { currencyDecimals } from "./money";
-import { addMonths } from "./recurrence";
+import { addMonths, occurrenceShares, type ProjectedShare } from "./recurrence";
 import { closingDate, dueAfter, statementFigures, statementOf } from "./statements";
 import type {
     Account,
     CreditStatement,
     InstallmentPurchase,
     InstallmentRelease,
+    RecurringSplit,
     ScheduledOccurrence,
     Transaction,
     TransactionItem,
@@ -145,6 +146,47 @@ export function cuotasOf(
                 occurrence.installmentPurchaseId === purchase.id && !occurrence.deletedAt,
         )
         .sort((a, b) => a.scheduledDate.localeCompare(b.scheduledDate));
+}
+
+/**
+ * What a person will be owed by the cuotas still to confirm of the purchases
+ * split with them, cuota by cuota and by due date, as the recurrences'
+ * occurrences (RF8, RF13). Each is named as the transaction confirming it
+ * will be, and an estimate is marked as such. The debt is born on confirming.
+ */
+export function projectedCuotaShares(
+    contactId: string,
+    purchases: InstallmentPurchase[],
+    cuotas: ScheduledOccurrence[],
+    splits: RecurringSplit[],
+): ProjectedShare[] {
+    const purchaseById = new Map(
+        purchases.filter((one) => !one.deletedAt).map((one) => [one.id, one]),
+    );
+    return cuotas
+        .filter((cuota) => cuota.status === "PENDING" && !cuota.deletedAt)
+        .flatMap((cuota) => {
+            const purchase = purchaseById.get(cuota.installmentPurchaseId ?? "");
+            if (!purchase) return [];
+            const ofPurchase = splits.filter(
+                (split) => split.installmentPurchaseId === purchase.id,
+            );
+            const share = occurrenceShares(cuota, ofPurchase).find(
+                (candidate) => candidate.contactId === contactId,
+            );
+            return share
+                ? [
+                      {
+                          occurrence: cuota,
+                          name: `${purchase.name}, cuota ${String(cuotaNumber(purchase, cuota))} de ${String(purchase.installments)}`,
+                          currency: purchase.currency,
+                          estimated: isEstimated(purchase, cuota),
+                          share,
+                      },
+                  ]
+                : [];
+        })
+        .sort((a, b) => a.occurrence.date.localeCompare(b.occurrence.date));
 }
 
 /**

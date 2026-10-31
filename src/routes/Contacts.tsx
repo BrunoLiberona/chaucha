@@ -2,10 +2,12 @@ import type { JSX } from "react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Alert, Button, Card, Field, Input } from "../components/form";
+import { projectedCuotaShares } from "../lib/installments";
 import { formatMoney } from "../lib/money";
 import { projectedShares } from "../lib/recurrence";
 import type { ContactPurgePreview } from "../repositories/contacts";
 import { useContacts } from "../stores/contacts";
+import { useInstallments } from "../stores/installments";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import type { Contact } from "../types";
@@ -13,8 +15,8 @@ import { PageHeader } from "../components/ui";
 
 /**
  * RF8: the people of the user's circle, each with what the shared recurrences
- * will owe them, a way to add someone, and the deleted ones apart, where
- * they can be restored or purged.
+ * and purchases in installments will owe them, a way to add someone, and the
+ * deleted ones apart, where they can be restored or purged.
  */
 export default function Contacts(): JSX.Element | null {
     const user = useSession((s) => s.user);
@@ -26,12 +28,19 @@ export default function Contacts(): JSX.Element | null {
     const occurrences = useRecurring((s) => s.occurrences);
     const splits = useRecurring((s) => s.splits);
     const loadRecurring = useRecurring((s) => s.load);
+    const installmentsStatus = useInstallments((s) => s.status);
+    const purchases = useInstallments((s) => s.purchases);
+    const cuotas = useInstallments((s) => s.cuotas);
+    const purchaseSplits = useInstallments((s) => s.splits);
+    const loadInstallments = useInstallments((s) => s.load);
 
-    // What each person will be owed comes from the recurrences.
+    // What each person will be owed comes from the recurrences and the
+    // purchases in installments.
     useEffect(() => {
         void load();
         void loadRecurring();
-    }, [load, loadRecurring]);
+        void loadInstallments();
+    }, [load, loadRecurring, loadInstallments]);
 
     if (!user) return null;
 
@@ -43,7 +52,9 @@ export default function Contacts(): JSX.Element | null {
             <div className="mx-auto w-full max-w-lg space-y-4 lg:max-w-3xl">
                 <PageHeader title="Personas" />
 
-                {status !== "ready" || recurringStatus !== "ready" ? (
+                {status !== "ready" ||
+                recurringStatus !== "ready" ||
+                installmentsStatus !== "ready" ? (
                     <p className="text-sm text-muted">Cargando…</p>
                 ) : (
                     <>
@@ -55,12 +66,20 @@ export default function Contacts(): JSX.Element | null {
                             ) : (
                                 <ul className="divide-y divide-line">
                                     {active.map((contact) => {
-                                        const owed = projectedShares(
-                                            contact.id,
-                                            recurring,
-                                            occurrences,
-                                            splits,
-                                        ).reduce((sum, { share }) => sum + share.baseAmount, 0);
+                                        const owed = [
+                                            ...projectedShares(
+                                                contact.id,
+                                                recurring,
+                                                occurrences,
+                                                splits,
+                                            ),
+                                            ...projectedCuotaShares(
+                                                contact.id,
+                                                purchases,
+                                                cuotas,
+                                                purchaseSplits,
+                                            ),
+                                        ].reduce((sum, { share }) => sum + share.baseAmount, 0);
                                         return (
                                             <li key={contact.id}>
                                                 <Link
