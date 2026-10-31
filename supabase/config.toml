@@ -242,6 +242,16 @@ otp_expiry = 3600
 # admin_email = "admin@email.com"
 # sender_name = "Admin"
 
+# The two emails the app sends, styled like its auth card. The hosted project does not read
+# these files: their subject and HTML are pasted in the dashboard (Authentication → Emails).
+[auth.email.template.confirmation]
+subject = "Confirma tu correo en Chaucha"
+content_path = "./supabase/templates/confirmation.html"
+
+[auth.email.template.recovery]
+subject = "Restablece tu contraseña de Chaucha"
+content_path = "./supabase/templates/recovery.html"
+
 # Uncomment to customize email template
 # [auth.email.template.invite]
 # subject = "You have been invited"
