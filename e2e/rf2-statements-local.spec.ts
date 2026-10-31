@@ -6,9 +6,10 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
  * closing day belongs to the period it closes and can be moved to the next,
  * paying is a transfer from the card's paying account, the bank's shifted
  * closing is fixed by hand, purging the card takes its statements while its
- * purchases stay, and a card registered by what the bank shows works out its
- * debt. Purchases in installments are in rf13-local.spec.ts. The clock is
- * fixed on Saturday 10 October 2026.
+ * purchases stay, a card registered by what the bank shows works out its
+ * debt, and a card with a set-aside account sets its weeks and its cuotas
+ * aside apart. Purchases in installments are in rf13-local.spec.ts. The clock
+ * is fixed on Saturday 10 October 2026.
  */
 
 test.beforeEach(async ({ page }) => {
@@ -339,6 +340,111 @@ test("sets a card's spending aside week by week, and pays the statement from the
     // Paying the statement starts from MercadoPago.
     await page.getByRole("link", { name: "Pagar" }).click();
     await expect(page.getByLabel("Desde").locator("option:checked")).toHaveText("MercadoPago");
+
+    expect(noise).toEqual([]);
+});
+
+test("sets the statement's cuotas aside apart from its weeks, for what the bank bills", async ({
+    page,
+}) => {
+    const noise: string[] = [];
+    page.on("console", (message) => {
+        if (["error", "warning"].includes(message.type())) {
+            noise.push(`${message.type()}: ${message.text()}`);
+        }
+    });
+    page.on("pageerror", (error) => noise.push(`pageerror: ${error.message}`));
+
+    // The Visa sets money aside in MercadoPago, and October bills a purchase
+    // of the week from Monday 28 September and the first of three cuotas of
+    // $100.000.
+    await startWithCard(page);
+    await page.goto("/cuentas/nueva");
+    await page.getByLabel("Nombre").fill("MercadoPago");
+    await page.getByLabel("Banco o institución").fill("Mercado Pago");
+    await page.getByLabel("Tipo").selectOption("SIGHT");
+    await page.getByLabel(/Saldo hoy/).fill("0");
+    await page.getByRole("button", { name: "Agregar cuenta" }).click();
+    await expect(page).toHaveURL(/\/cuentas$/);
+    await page.getByRole("link", { name: /^Visa/ }).click();
+    await page.getByLabel(/Cuenta de apartado/).selectOption({ label: "MercadoPago" });
+    await page.getByRole("button", { name: "Guardar cambios" }).click();
+    await expect(page).toHaveURL(/\/cuentas$/);
+    await purchase(page, "Zapatos", "29/09/2026", "30.000");
+    await page.goto("/cuotas/nueva");
+    await page.getByLabel("Nombre").fill("Televisor");
+    await choose(page.getByLabel("Categoría"), "Tecnología");
+    await page.getByLabel(/Fecha de compra/).fill("01/10/2026");
+    await page.getByLabel(/Monto de la compra/).fill("300.000");
+    await page.getByLabel("Número de cuotas").fill("3");
+    await choose(page.getByLabel("Primera cuota se cobra en"), "22/10/2026");
+    await page.getByLabel(/Valor de la cuota/).fill("100.000");
+    await page.getByRole("button", { name: "Registrar compra" }).click();
+    await expect(page).toHaveURL(/\/cuotas$/);
+
+    // The cuota is not in the weeks: they only weigh the purchase, and the
+    // cuota waits in its own box, still to confirm (decision 128).
+    await page.goto("/facturaciones");
+    await page
+        .getByRole("region", { name: "Visa" })
+        .getByRole("link", { name: /23\/09\/2026 al 22\/10\/2026/ })
+        .click();
+    await expect(page.getByText("Abonado $0 de $30.000")).toBeVisible();
+    const box = page.locator("li").filter({ hasText: /^1 cuota/ });
+    await expect(box).toContainText("1 cuota · 1 por confirmar");
+    await expect(box).toContainText("Falta abonar $100.000");
+
+    // Setting the cuotas aside covers the whole period, from the paying
+    // account into MercadoPago.
+    await box.getByRole("link", { name: "Abonar" }).click();
+    await expect(
+        page.getByText(
+            "Abono de las cuotas de la facturación del 23/09/2026 al 22/10/2026 de Visa en MercadoPago: faltan $100.000.",
+        ),
+    ).toBeVisible();
+    await expect(page.getByLabel("Desde").locator("option:checked")).toHaveText("Cuenta RUT");
+    await expect(page.getByLabel("Hacia").locator("option:checked")).toHaveText("MercadoPago");
+    await expect(page.getByLabel("Monto (CLP)")).toHaveValue("100.000");
+    await page.getByRole("button", { name: "Abonar" }).click();
+    await expect(page).toHaveURL(/\/facturaciones\/.+$/);
+    await expect(box).toContainText("Al día");
+    await expect(page.getByText("Abonado $0 de $30.000")).toBeVisible();
+
+    // The bank bills the cuota at $110.000: once confirmed, the box asks for
+    // the difference.
+    await page
+        .locator("section")
+        .filter({ hasText: "Cuotas por confirmar" })
+        .getByRole("link", { name: "Confirmar" })
+        .click();
+    await page.getByLabel("Monto (CLP)").fill("110.000");
+    await page.getByRole("button", { name: "Registrar pago" }).click();
+    await expect(page).toHaveURL(/\/cuotas\/.+$/);
+    await page.goto("/facturaciones");
+    await page
+        .getByRole("region", { name: "Visa" })
+        .getByRole("link", { name: /23\/09\/2026 al 22\/10\/2026/ })
+        .click();
+    await expect(box).toContainText("1 cuota");
+    await expect(box).not.toContainText("por confirmar");
+    await expect(box).toContainText("Faltan $10.000");
+    await expect(page.getByText("Abonado $0 de $30.000")).toBeVisible();
+    await box.getByRole("link", { name: "Abonar la diferencia" }).click();
+    await expect(page.getByLabel("Monto (CLP)")).toHaveValue("10.000");
+    await page.getByRole("button", { name: "Abonar" }).click();
+    await expect(page).toHaveURL(/\/facturaciones\/.+$/);
+
+    // Both set-asides persist, and each says it is for the cuotas.
+    await page.reload();
+    await expect(box).toContainText("Abonado $110.000");
+    await expect(box).toContainText("Al día");
+    await box
+        .getByRole("link", { name: /Abono del/ })
+        .first()
+        .click();
+    await expect(
+        page.getByText("Abono para Visa por las cuotas del 23/09/2026 al 22/10/2026."),
+    ).toBeVisible();
 
     expect(noise).toEqual([]);
 });
