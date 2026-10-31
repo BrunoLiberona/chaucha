@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="es">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <meta name="color-scheme" content="light dark" />
+        <meta name="supported-color-schemes" content="light dark" />
+        <title>Restablece tu contraseña</title>
+        <!-- The app's auth card (AuthCard in src/components/form.tsx) as email
+             HTML: tables and inline styles, since most clients drop the rest.
+             Colors are the tokens of src/index.css; the dark ones apply only
+             where the client honors prefers-color-scheme. -->
+        <style>
+            @media (prefers-color-scheme: dark) {
+                .canvas {
+                    background-color: #111715 !important;
+                }
+                .surface {
+                    background-color: #18201e !important;
+                }
+                .ink {
+                    color: #e4ebe7 !important;
+                }
+                .ink-soft {
+                    color: #b3bfba !important;
+                }
+                .muted {
+                    color: #8c9994 !important;
+                }
+                .line {
+                    border-color: #26302d !important;
+                }
+                .button {
+                    background-color: #7cc2aa !important;
+                    color: #0e1a16 !important;
+                }
+                .link {
+                    color: #7cc2aa !important;
+                }
+            }
+        </style>
+    </head>
+    <body
+        class="canvas"
+        style="
+            margin: 0;
+            padding: 0;
+            background-color: #f2f4f1;
+            font-family:
+                &quot;Figtree&quot;,
+                -apple-system,
+                BlinkMacSystemFont,
+                &quot;Segoe UI&quot;,
+                Roboto,
+                Helvetica,
+                Arial,
+                sans-serif;
+        "
+    >
+        <table
+            role="presentation"
+            class="canvas"
+            width="100%"
+            cellpadding="0"
+            cellspacing="0"
+            border="0"
+            style="background-color: #f2f4f1"
+        >
+            <tr>
+                <td align="center" style="padding: 40px 16px">
+                    <table
+                        role="presentation"
+                        width="100%"
+                        cellpadding="0"
+                        cellspacing="0"
+                        border="0"
+                        style="max-width: 448px"
+                    >
+                        <tr>
+                            <td align="center" style="padding-bottom: 24px">
+                                <table
+                                    role="presentation"
+                                    cellpadding="0"
+                                    cellspacing="0"
+                                    border="0"
+                                >
+                                    <tr>
+                                        <td
+                                            width="32"
+                                            height="32"
+                                            align="center"
+                                            valign="middle"
+                                            style="
+                                                width: 32px;
+                                                height: 32px;
+                                                background-color: #1f5c4d;
+                                                border-radius: 8px;
+                                            "
+                                        >
+                                            <div
+                                                style="
+                                                    width: 13px;
+                                                    height: 13px;
+                                                    margin: 0 auto;
+                                                    border: 2.5px solid #f2f4f1;
+                                                    border-radius: 50%;
+                                                    line-height: 13px;
+                                                    text-align: center;
+                                                "
+                                            >
+                                                <div
+                                                    style="
+                                                        display: inline-block;
+                                                        width: 7px;
+                                                        height: 7px;
+                                                        background-color: #d2a54f;
+                                                        border-radius: 50%;
+                                                        vertical-align: middle;
+                                                    "
+                                                ></div>
+                                            </div>
+                                        </td>
+                                        <td
+                                            class="ink"
+                                            style="
+                                                padding-left: 10px;
+                                                font-size: 20px;
+                                                font-weight: 600;
+                                                letter-spacing: -0.3px;
+                                                color: #1d2a28;
+                                            "
+                                        >
+                                            Chaucha
+                                        </td>
+                                    </tr>
+                                </table>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td
+                                class="surface"
+                                style="
+                                    background-color: #ffffff;
+                                    border-radius: 16px;
+                                    padding: 32px;
+                                    box-shadow: 0 1px 2px rgba(29, 42, 40, 0.06);
+                                "
+                            >
+                                <h1
+                                    class="ink"
+                                    style="
+                                        margin: 0;
+                                        font-size: 20px;
+                                        font-weight: 600;
+                                        line-height: 28px;
+                                        color: #1d2a28;
+                                    "
+                                >
+                                    Restablece tu contraseña
+                                </h1>
+                                <p
+                                    class="ink-soft"
+                                    style="
+                                        margin: 6px 0 0;
+                                        font-size: 14px;
+                                        line-height: 22px;
+                                        color: #43524d;
+                                    "
+                                >
+                                    Pediste cambiar la contraseña de
+                                    <strong>{{ .Email }}</strong> en Chaucha. Con este enlace eliges
+                                    una nueva y entras con ella.
+                                </p>
+                                <table
+                                    role="presentation"
+                                    cellpadding="0"
+                                    cellspacing="0"
+                                    border="0"
+                                    style="margin-top: 24px"
+                                >
+                                    <tr>
+                                        <td
+                                            class="button"
+                                            style="background-color: #1f5c4d; border-radius: 12px"
+                                        >
+                                            <a
+                                                class="button"
+                                                href="{{ .ConfirmationURL }}"
+                                                style="
+                                                    display: inline-block;
+                                                    padding: 12px 20px;
+                                                    font-size: 14px;
+                                                    font-weight: 600;
+                                                    color: #ffffff;
+                                                    text-decoration: none;
+                                                    border-radius: 12px;
+                                                "
+                                                >Elegir contraseña nueva</a
+                                            >
+                                        </td>
+                                    </tr>
+                                </table>
+                                <p
+                                    class="muted line"
+                                    style="
+                                        margin: 24px 0 0;
+                                        padding-top: 16px;
+                                        border-top: 1px solid #e1e6e2;
+                                        font-size: 13px;
+                                        line-height: 20px;
+                                        color: #62706b;
+                                    "
+                                >
+                                    Si el botón no funciona, copia este enlace en el navegador:<br />
+                                    <a
+                                        class="link"
+                                        href="{{ .ConfirmationURL }}"
+                                        style="color: #1f5c4d; word-break: break-all"
+                                        >{{ .ConfirmationURL }}</a
+                                    >
+                                </p>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td
+                                class="muted"
+                                align="center"
+                                style="
+                                    padding: 20px 16px 0;
+                                    font-size: 12px;
+                                    line-height: 18px;
+                                    color: #62706b;
+                                "
+                            >
+                                El enlace sirve por una hora y una sola vez.<br />
+                                Si no lo pediste, ignora este correo: tu contraseña sigue igual.
+                            </td>
+                        </tr>
+                    </table>
+                </td>
+            </tr>
+        </table>
+    </body>
+</html>
