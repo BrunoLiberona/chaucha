@@ -299,7 +299,7 @@ describe("forgivenRests", () => {
     const card = { id: "visa", currency: "CLP" as const };
     const payments = [{ id: "pago-sep", statementId: "sep" }];
 
-    it("is what a paid statement left unpaid, which the bank forgave (decision 134)", () => {
+    it("is what a paid statement left unpaid, forgiven when the next statement closes (decision 135)", () => {
         const transactions = [
             aTransaction("zapatos", "2026-09-01T15:00:00.000Z", -40007),
             aTransaction("pago", "2026-10-03T15:00:00.000Z", 40000, { transferId: "pago-sep" }),
@@ -315,7 +315,7 @@ describe("forgivenRests", () => {
                 "America/Santiago",
                 "2026-10-20",
             ),
-        ).toEqual([{ accountId: "visa", endDate: "2026-09-22", amount: 7 }]);
+        ).toEqual([{ accountId: "visa", endDate: "2026-10-22", amount: 7 }]);
     });
 
     it("is nothing for a statement paid in full, paid in part or still open", () => {

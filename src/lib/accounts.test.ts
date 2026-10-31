@@ -362,10 +362,12 @@ describe("what the bank forgave of a paid statement (decision 134)", () => {
     const pago = aMovement("pago", "visa", "2026-10-05T15:00:00.000Z", 80000);
     const holdings: Holdings = {
         ...legacy([], []),
-        forgiven: [{ accountId: "visa", endDate: september.endDate, amount: 7 }],
+        // Forgiven when October closes, the statement after (decision 135).
+        forgiven: [{ accountId: "visa", endDate: "2026-10-22", amount: 7 }],
     };
 
-    it("leaves the card's debt with it, as the bank does once the statement is paid", () => {
+    it("leaves the card's debt with it from the next close, as the bank does", () => {
+        expect(listedBalance(cmr, [zapatos, pago], holdings, "2026-10-21")).toBe(-7);
         expect(listedBalance(cmr, [zapatos, pago], holdings, "2026-10-30")).toBe(0);
         expect(shownOn(cmr, "2026-10-30", [zapatos, pago], [september], holdings, tz)).toBe(
             1000000,
