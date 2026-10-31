@@ -68,6 +68,7 @@ function anAccount(id: string, name: string, overrides: Partial<Account> = {}): 
         installmentRelease: null,
         setAsideAccountId: null,
         countsInSurplus: false,
+        capitalFactor: 0,
         ...overrides,
     };
 }
@@ -447,6 +448,7 @@ describe("paying a card statement", () => {
         installmentRelease: null,
         setAsideAccountId: null,
         countsInSurplus: false,
+        capitalFactor: 0,
     });
     const september = {
         ...stamps,
@@ -551,6 +553,7 @@ describe("setting a week of a statement aside (decision 126)", () => {
         installmentRelease: null,
         setAsideAccountId: "rut",
         countsInSurplus: false,
+        capitalFactor: 0,
     });
     const september = {
         ...stamps,

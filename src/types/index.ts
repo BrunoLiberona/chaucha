@@ -105,6 +105,11 @@ export interface User extends Entity {
  * - `countsInSurplus` applies only to debit accounts: the user marks by hand
  *   those whose balance at the close of the month before counts as surplus
  *   (decision 127). Never null, false unless marked.
+ * - `capitalFactor` applies only to credit cards: how much more than their
+ *   amortization the bank holds of the purchases in installments with
+ *   interest, as a fraction of it (decision 136). Worked out with the
+ *   initial balance when the gap is too small to be a debt; it fades with
+ *   their capital, so it is gone when they end. Never null, 0 otherwise.
  *
  * The current balance is derived from `initialBalance` plus the account's
  * transactions; it is never stored.
@@ -123,6 +128,7 @@ export interface Account extends Entity {
     installmentRelease: InstallmentRelease | null;
     setAsideAccountId: string | null;
     countsInSurplus: boolean;
+    capitalFactor: number;
 }
 
 /**

@@ -54,6 +54,7 @@ const visa: Account = {
     installmentRelease: "GRADUAL",
     setAsideAccountId: null,
     countsInSurplus: false,
+    capitalFactor: 0,
 };
 
 /**

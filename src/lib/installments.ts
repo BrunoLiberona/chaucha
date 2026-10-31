@@ -175,6 +175,22 @@ export function impliedRate(amount: number, values: number[]): number {
 }
 
 /**
+ * Whether a purchase's cuotas carry interest: they add up to more than it,
+ * so what they pay off is an estimate of the bank's (decision 136).
+ */
+export function bearsInterest(
+    purchase: Pick<InstallmentPurchase, "amount">,
+    cuotas: Pick<ScheduledOccurrence, "amount">[],
+): boolean {
+    return (
+        impliedRate(
+            purchase.amount,
+            cuotas.map((cuota) => cuota.amount),
+        ) > 0
+    );
+}
+
+/**
  * The part of the purchase each cuota pays off, without its interest
  * (decision 103), at the rate the cuotas imply. They add up to the purchase,
  * the last one taking what rounding left.

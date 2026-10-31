@@ -87,6 +87,7 @@ const rows: { [T in SyncedTable]: Required<Rows[T]> } = {
         installmentRelease: null,
         setAsideAccountId: "account-3",
         countsInSurplus: false,
+        capitalFactor: 0,
     },
     creditStatements: {
         ...stamps,
@@ -295,6 +296,7 @@ const stampColumns = ["created_at", "deleted_at", "id", "updated_at"];
 const columns: Record<string, string[]> = {
     users: ["base_currency", "email", "name", "timezone", "uid"],
     accounts: [
+        "capital_factor",
         "counts_in_surplus",
         "credit_limit",
         "currency",

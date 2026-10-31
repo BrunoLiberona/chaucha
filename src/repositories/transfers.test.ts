@@ -56,6 +56,7 @@ function debit(name: string, currency = "CLP"): AccountInput {
         installmentRelease: null,
         setAsideAccountId: null,
         countsInSurplus: false,
+        capitalFactor: 0,
     };
 }
 
@@ -413,6 +414,7 @@ describe("set-asides for a card (decision 126)", () => {
             installmentRelease: "GRADUAL",
             setAsideAccountId: ahorro.id,
             countsInSurplus: false,
+            capitalFactor: 0,
         });
     }
 

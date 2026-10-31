@@ -19,6 +19,7 @@ import {
     availableCredit,
     currencyLock,
     initialBalanceFor,
+    openingFor,
     isCreditType,
     listedBalance,
     reservedInstallments,
@@ -241,13 +242,13 @@ function AccountForm({
     async function onSubmit({ shown, asOf, ...values }: AccountValues): Promise<void> {
         setFailure(null);
 
-        // An untouched figure keeps the initial balance as stored: working it
-        // out again would round it to what the field shows.
+        // An untouched figure keeps the opening figures as stored: working
+        // them out again would round them to what the field shows.
         const touched = getFieldState("balance").isDirty || getFieldState("asOf").isDirty;
-        const initialBalance =
+        const opening =
             account && !touched
-                ? account.initialBalance
-                : initialBalanceFor(
+                ? { initialBalance: account.initialBalance, capitalFactor: account.capitalFactor }
+                : openingFor(
                       {
                           id: account?.id ?? "",
                           creditLimit: values.creditLimit,
@@ -262,8 +263,8 @@ function AccountForm({
                   );
 
         try {
-            if (account) await update(account.id, { ...values, initialBalance });
-            else await create({ ...values, initialBalance });
+            if (account) await update(account.id, { ...values, ...opening });
+            else await create({ ...values, ...opening });
             await navigate("/cuentas");
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo guardar");
@@ -594,12 +595,16 @@ function Derivation({
     const day = parseDay(asOf);
     if ("error" in shown || "error" in day || (credit && "error" in limit)) return null;
 
-    const sized = { ...account, creditLimit: credit && "value" in limit ? limit.value : null };
+    const sized = {
+        ...account,
+        creditLimit: credit && "value" in limit ? limit.value : null,
+        capitalFactor: 0,
+    };
     const { upTo, after } = splitAt(account.id, day.value, transactions, statements, timezone);
-    const held = credit ? reservedInstallments(account, holdings, day.value, day.value) : 0;
+    const held = credit ? reservedInstallments(sized, holdings, day.value, day.value) : 0;
     if (upTo.length === 0 && after.length === 0 && held === 0) return null;
 
-    const initialBalance = initialBalanceFor(
+    const gap = initialBalanceFor(
         sized,
         shown.value,
         day.value,
@@ -608,15 +613,26 @@ function Derivation({
         holdings,
         timezone,
     );
+    const opening = openingFor(
+        sized,
+        shown.value,
+        day.value,
+        transactions,
+        statements,
+        holdings,
+        timezone,
+    );
+    const initialBalance = opening.initialBalance;
+    const opened = { ...sized, ...opening };
 
     // What the list will show, with everything registered and every cuota to come.
     const today = timestampToDay(new Date().toISOString(), timezone);
-    const listed = listedBalance({ ...sized, initialBalance }, transactions, holdings, today);
+    const listed = listedBalance(opened, transactions, holdings, today);
     const listedShown =
         availableCredit(
             sized,
             listed,
-            credit ? reservedInstallments(account, holdings, undefined, today) : 0,
+            credit ? reservedInstallments(opened, holdings, undefined, today) : 0,
         ) ?? listed;
 
     const count = (n: number): string => `${String(n)} movimiento${n === 1 ? "" : "s"}`;
@@ -628,6 +644,8 @@ function Derivation({
             </span>
             . Descuenta {count(upTo.length)} hasta el {dayToText(day.value)}
             {held > 0 && ` y ${formatMoney(held, currency)} que toman las compras en cuotas`}.
+            {opening.capitalFactor !== 0 &&
+                ` Las compras con interés toman ${formatMoney(Math.abs(gap), currency)} ${gap < 0 ? "más" : "menos"} de lo estimado, una diferencia que se irá a medida que las pagues.`}
             {after.length > 0 &&
                 ` La lista mostrará ${formatMoney(listedShown, currency)}, con ${count(after.length)} posterior${after.length === 1 ? "" : "es"}.`}
         </p>

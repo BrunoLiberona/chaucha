@@ -72,6 +72,7 @@ function anAccount(overrides: Partial<AccountInput> = {}): AccountInput {
         installmentRelease: "GRADUAL",
         setAsideAccountId: null,
         countsInSurplus: false,
+        capitalFactor: 0,
         ...overrides,
     };
 }
@@ -249,6 +250,30 @@ describe("registering a purchase in installments", () => {
         expect(master?.initialBalance).toBe(-500000 + 200000);
     });
 
+    it("keeps it too for a purchase with interest, held as much more as the card says", async () => {
+        const before = await createAccount(
+            user.id,
+            anAccount({ name: "Master", initialBalance: -500000, capitalFactor: 0.01 }),
+        );
+
+        await createInstallment(
+            user.id,
+            tele({
+                accountId: before.id,
+                purchaseDate: "2026-09-01",
+                priorInstallments: 1,
+                firstMonth: "2026-09",
+                cuotaAmount: 110000,
+                keepAvailable: true,
+            }),
+        );
+
+        // What the estimate holds, plus the 1 % more the bank holds (decision 136).
+        const master = await db.accounts.get(before.id);
+        const left = 300000 - amortization(300000, [110000, 110000, 110000])[0];
+        expect(master?.initialBalance).toBeCloseTo(-500000 + left * 1.01);
+    });
+
     it("takes off the credit a purchase made the day the card was registered, as any later one", async () => {
         await createInstallment(user.id, tele({ purchaseDate: "2026-10-10", keepAvailable: true }));
 
@@ -268,6 +293,7 @@ describe("registering a purchase in installments", () => {
                 installmentRelease: null,
                 setAsideAccountId: null,
                 countsInSurplus: false,
+                capitalFactor: 0,
             }),
         );
         const sinDia = await createAccount(

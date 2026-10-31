@@ -59,6 +59,7 @@ async function shareIsapreWith(contactId: string): Promise<void> {
         installmentRelease: null,
         setAsideAccountId: null,
         countsInSurplus: false,
+        capitalFactor: 0,
     });
     await ensureDefaultTypes(user.id);
     const salud = (await listTypes(user.id)).find((type) => type.name === "Salud");

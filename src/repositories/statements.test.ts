@@ -57,6 +57,7 @@ function card(overrides: Partial<AccountInput> = {}): AccountInput {
         installmentRelease: null,
         setAsideAccountId: null,
         countsInSurplus: false,
+        capitalFactor: 0,
         ...overrides,
     };
 }
@@ -78,6 +79,7 @@ function debit(name: string): AccountInput {
         installmentRelease: null,
         setAsideAccountId: null,
         countsInSurplus: false,
+        capitalFactor: 0,
     };
 }
 
