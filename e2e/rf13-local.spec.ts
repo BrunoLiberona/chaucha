@@ -207,3 +207,56 @@ test("registers a purchase already being billed, keeping the credit the card was
     await expect(list.nth(3)).toContainText("Por confirmar");
     await expect(list.nth(4)).toContainText("Por cobrar");
 });
+
+test("a purchase split with someone shows on their page what each cuota will owe them", async ({
+    page,
+}) => {
+    await startWithCard(page, "1.000.000");
+    await page.goto("/personas");
+    await page.getByLabel("Nombre de la persona").fill("Ana");
+    await page.getByRole("button", { name: "Agregar persona" }).click();
+    await expect(page.getByRole("link", { name: "Ana" })).toBeVisible();
+
+    // A televisor in 3 cuotas from October, half for Ana, its value not known yet.
+    await page.goto("/cuotas/nueva");
+    await page.getByLabel("Nombre").fill("Televisor");
+    await choose(page.getByLabel("Categoría"), "Tecnología");
+    await page.getByLabel(/Monto de la compra/).fill("300.000");
+    await page.getByLabel("Número de cuotas").fill("3");
+    await choose(page.getByLabel("Primera cuota se cobra en"), "22/10/2026");
+    await page.getByRole("button", { name: "Repartir con alguien" }).click();
+    const part = page.getByRole("group", { name: "Parte 1" });
+    await choose(part.getByLabel("Persona"), "Ana");
+    await part.getByLabel("Porcentaje", { exact: true }).fill("50");
+    await page.getByRole("button", { name: "Registrar compra" }).click();
+    await expect(page).toHaveURL(/\/cuotas$/);
+
+    // Her page lists each cuota by the day it is paid, at its estimate
+    // (decision 137), and the circle adds them up.
+    await page.goto("/personas");
+    await expect(page.getByRole("link", { name: /Ana/ })).toContainText("Te deberá $150.000");
+    await page.getByRole("link", { name: /Ana/ }).click();
+    const list = page.getByRole("list", { name: "Instancias compartidas" });
+    await expect(list.getByRole("listitem")).toHaveText([
+        /Televisor, cuota 1 de 3\$50\.000estimado/,
+        /Televisor, cuota 2 de 3\$50\.000estimado/,
+        /Televisor, cuota 3 de 3\$50\.000estimado/,
+    ]);
+
+    // Confirmed at $110.000, the first cuota leaves the projection: what she
+    // owes for it is now a debt.
+    await openOctober(page);
+    await page
+        .locator("section")
+        .filter({ hasText: "Cuotas por confirmar" })
+        .getByRole("link", { name: "Confirmar" })
+        .click();
+    await page.getByLabel("Monto (CLP)").fill("110.000");
+    await page.getByRole("button", { name: "Registrar pago" }).click();
+    await expect(page).toHaveURL(/\/cuotas\/.+$/);
+    await page.goto("/personas");
+    await page.getByRole("link", { name: /Ana/ }).click();
+    await expect(list.getByRole("listitem")).toHaveCount(2);
+    await expect(list).not.toContainText("cuota 1 de 3");
+    await expect(page.getByText(/En total/)).toContainText("$100.000");
+});

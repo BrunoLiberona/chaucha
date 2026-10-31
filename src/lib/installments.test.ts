@@ -9,6 +9,7 @@ import {
     heldBy,
     impliedRate,
     isEstimated,
+    projectedCuotaShares,
     purchaseFigures,
     purchasesMissingValues,
     settledCuotas,
@@ -19,6 +20,7 @@ import type {
     CreditStatement,
     InstallmentPurchase,
     OccurrenceStatus,
+    RecurringSplit,
     ScheduledOccurrence,
     Transaction,
     TransactionItem,
@@ -393,5 +395,49 @@ describe("the values asked before paying a statement (RF13)", () => {
                 cuotas,
             ),
         ).toHaveLength(0);
+    });
+});
+
+describe("what a person will be owed by the cuotas of a purchase split with them", () => {
+    const half: RecurringSplit = {
+        ...stamps,
+        id: "tele-ana",
+        userId: "user-1",
+        recurringTransactionId: null,
+        installmentPurchaseId: "tele",
+        contactId: "ana",
+        mode: "PERCENT",
+        value: 50,
+    };
+    const cuotas = [
+        aCuota("2026-12", 100000),
+        aCuota("2026-10", 110000, "PAID", { edited: true }),
+        aCuota("2026-11", 110000, "PENDING", { edited: true }),
+    ];
+
+    it("lists each cuota still to confirm by due date, named as its confirmation will be", () => {
+        expect(
+            projectedCuotaShares("ana", [aPurchase()], cuotas, [half]).map(
+                ({ occurrence, name, estimated, share }) => [
+                    occurrence.date,
+                    name,
+                    estimated,
+                    share.amount,
+                ],
+            ),
+        ).toEqual([
+            [dueAfter("2026-11-22", 5), "Televisor, cuota 2 de 3", false, 55000],
+            [dueAfter("2026-12-22", 5), "Televisor, cuota 3 de 3", true, 50000],
+        ]);
+    });
+
+    it("leaves out other people and purchases no longer in force", () => {
+        expect(projectedCuotaShares("beto", [aPurchase()], cuotas, [half])).toEqual([]);
+        expect(projectedCuotaShares("ana", [], cuotas, [half])).toEqual([]);
+        expect(
+            projectedCuotaShares("ana", [aPurchase()], cuotas, [
+                { ...half, deletedAt: "2026-10-01T12:00:00.000Z" },
+            ]),
+        ).toEqual([]);
     });
 });

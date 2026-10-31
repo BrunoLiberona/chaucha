@@ -154,6 +154,19 @@ export function occurrenceShares(
 }
 
 /**
+ * What a person will be owed by one pending occurrence or cuota shared with
+ * them, under the name its payment will carry. `estimated` says the amount is
+ * a cuota's estimate (decision 99).
+ */
+export interface ProjectedShare {
+    occurrence: ScheduledOccurrence;
+    name: string;
+    currency: string;
+    estimated: boolean;
+    share: Share;
+}
+
+/**
  * What a person will be owed by the pending occurrences of the recurrences
  * shared with them, occurrence by occurrence and by due date (RF7). Nothing
  * here exists as a debt yet: debts are born only when an occurrence is paid
@@ -164,7 +177,7 @@ export function projectedShares(
     recurring: RecurringTransaction[],
     occurrences: ScheduledOccurrence[],
     splits: RecurringSplit[],
-): { occurrence: ScheduledOccurrence; recurring: RecurringTransaction; share: Share }[] {
+): ProjectedShare[] {
     const recurringById = new Map(recurring.map((candidate) => [candidate.id, candidate]));
     return occurrences
         .filter((occurrence) => occurrence.status === "PENDING" && !occurrence.deletedAt)
@@ -176,7 +189,17 @@ export function projectedShares(
             const share = occurrenceShares(occurrence, ofParent).find(
                 (candidate) => candidate.contactId === contactId,
             );
-            return parent && share ? [{ occurrence, recurring: parent, share }] : [];
+            return parent && share
+                ? [
+                      {
+                          occurrence,
+                          name: parent.name,
+                          currency: parent.currency,
+                          estimated: false,
+                          share,
+                      },
+                  ]
+                : [];
         })
         .sort((a, b) => a.occurrence.date.localeCompare(b.occurrence.date));
 }

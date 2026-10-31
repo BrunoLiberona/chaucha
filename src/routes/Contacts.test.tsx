@@ -6,12 +6,14 @@ import ContactEditor from "./ContactEditor";
 import Contacts from "./Contacts";
 import { useContacts } from "../stores/contacts";
 import { useDebts } from "../stores/debts";
+import { useInstallments } from "../stores/installments";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type {
     Contact,
     Debt,
+    InstallmentPurchase,
     RecurringSplit,
     RecurringTransaction,
     ScheduledOccurrence,
@@ -28,6 +30,7 @@ import type {
 const initialContacts = useContacts.getState();
 const initialRecurring = useRecurring.getState();
 const initialDebts = useDebts.getState();
+const initialInstallments = useInstallments.getState();
 const initialSession = useSession.getState();
 const initialTypes = useTransactionTypes.getState();
 
@@ -116,6 +119,58 @@ const half: RecurringSplit = {
     value: 50,
 };
 
+const tele: InstallmentPurchase = {
+    ...stamps,
+    id: "tele",
+    userId: "user-1",
+    accountId: "visa",
+    typeId: "tecnologia",
+    name: "Televisor",
+    currency: "CLP",
+    amount: 300000,
+    installments: 3,
+    priorInstallments: 0,
+    firstMonth: "2026-10",
+    purchaseDate: "2026-09-10",
+    cuotaAmount: null,
+};
+
+/**
+ * Splits the televisor in half with Ana: its first cuota confirmed, the second
+ * and third still to confirm at their estimate.
+ */
+function splitTele(): void {
+    const cuota = (
+        month: string,
+        date: string,
+        status: ScheduledOccurrence["status"],
+    ): ScheduledOccurrence => ({
+        ...anOccurrence(date, status),
+        id: `tele-${month}`,
+        recurringTransactionId: null,
+        installmentPurchaseId: "tele",
+        scheduledDate: `${month}-01`,
+        amount: 100000,
+        baseAmount: 100000,
+    });
+    useInstallments.setState({
+        purchases: [tele],
+        cuotas: [
+            cuota("2026-10", "2026-11-05", "PAID"),
+            cuota("2026-11", "2026-12-05", "PENDING"),
+            cuota("2026-12", "2027-01-05", "PENDING"),
+        ],
+        splits: [
+            {
+                ...half,
+                id: "tele-ana",
+                recurringTransactionId: null,
+                installmentPurchaseId: "tele",
+            },
+        ],
+    });
+}
+
 let actions: Record<string, Mock>;
 
 beforeEach(() => {
@@ -147,6 +202,14 @@ beforeEach(() => {
     useTransactionTypes.setState({
         status: "ready",
         types: [],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+    useInstallments.setState(initialInstallments, true);
+    useInstallments.setState({
+        status: "ready",
+        purchases: [],
+        cuotas: [],
+        splits: [],
         load: vi.fn().mockResolvedValue(undefined),
     });
     useRecurring.setState(initialRecurring, true);
@@ -188,6 +251,13 @@ describe("the circle", () => {
         expect(screen.getByRole("link", { name: /Ana/ })).toHaveTextContent("Te deberá $80.000");
         expect(screen.getByRole("link", { name: /Beto/ })).not.toHaveTextContent("Te deberá");
         expect(screen.queryByRole("link", { name: /Carla/ })).not.toBeInTheDocument();
+    });
+
+    it("counts the cuotas of a purchase split with them in what each person will be owed", () => {
+        splitTele();
+        renderAt("/personas");
+
+        expect(screen.getByRole("link", { name: /Ana/ })).toHaveTextContent("Te deberá $180.000");
     });
 
     it("adds someone with just a name", async () => {
@@ -343,6 +413,24 @@ describe("a person", () => {
         expect(screen.getByText(/En total/)).toHaveTextContent("$80.000");
     });
 
+    it("adds the cuotas still to confirm of a purchase split with them, marking estimates", () => {
+        splitTele();
+        renderAt("/personas/ana");
+
+        const list = screen.getByRole("list", { name: "Instancias compartidas" });
+        expect(
+            within(list)
+                .getAllByRole("listitem")
+                .map((item) => item.textContent),
+        ).toEqual([
+            "28/10/2026 · Isapre$40.000",
+            "28/11/2026 · Isapre$40.000",
+            "05/12/2026 · Televisor, cuota 2 de 3$50.000estimado",
+            "05/01/2027 · Televisor, cuota 3 de 3$50.000estimado",
+        ]);
+        expect(screen.getByText(/En total/)).toHaveTextContent("$180.000");
+    });
+
     it("is renamed", async () => {
         const events = userEvent.setup();
         renderAt("/personas/ana");
@@ -365,6 +453,17 @@ describe("a person", () => {
         await events.click(screen.getByRole("button", { name: "Eliminar" }));
 
         expect(actions.remove).toHaveBeenCalledWith("ana");
+    });
+
+    it("says on deleting that the purchases in installments split with them stay in force", async () => {
+        splitTele();
+        const events = userEvent.setup();
+        renderAt("/personas/ana");
+
+        await events.click(screen.getByRole("button", { name: "Eliminar persona" }));
+        expect(
+            screen.getByText(/Comparte 1 recurrencia y 1 compra en cuotas contigo/),
+        ).toBeInTheDocument();
     });
 
     it("tells when they do not exist or were deleted", () => {
