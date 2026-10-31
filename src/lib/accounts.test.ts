@@ -4,6 +4,7 @@ import {
     currentBalance,
     initialBalanceFor,
     listedBalance,
+    openingFor,
     reservedInstallments,
     shortfallBefore,
     shownOn,
@@ -34,7 +35,7 @@ const stamps = {
 };
 
 /** The card the purchases are on, which frees its credit bit by bit. */
-const card = { id: "visa", installmentRelease: null };
+const card = { id: "visa", installmentRelease: null, capitalFactor: 0 };
 
 /**
  * What only recurrences marked as purchases in installments hold, as they
@@ -120,6 +121,7 @@ function anAccount(id: string, type: Account["type"], overrides: Partial<Account
         installmentRelease: null,
         setAsideAccountId: null,
         countsInSurplus: false,
+        capitalFactor: 0,
         ...overrides,
     };
 }
@@ -257,7 +259,7 @@ describe("reservedInstallments", () => {
         };
 
         expect(reservedInstallments(card, both)).toBe(900000 + 12 * 50000);
-        expect(reservedInstallments({ id: "visa", installmentRelease: "NONE" }, both)).toBe(
+        expect(reservedInstallments({ ...card, installmentRelease: "NONE" }, both)).toBe(
             12 * 50000,
         );
         expect(reservedInstallments(card, both, "2026-10-20")).toBe(12 * 50000);
@@ -281,6 +283,7 @@ describe("availableCredit", () => {
         installmentRelease: null,
         setAsideAccountId: null,
         countsInSurplus: false,
+        capitalFactor: 0,
     };
 
     it("takes the debt and what installments hold off the limit", () => {
@@ -381,6 +384,114 @@ describe("what the bank forgave of a paid statement (decision 134)", () => {
     });
 });
 
+describe("what the bank holds beyond the estimate of purchases with interest (decision 136)", () => {
+    const tz = "America/Santiago";
+    const visa = anAccount("visa", "CREDIT_CARD", { creditLimit: 1000000 });
+
+    /**
+     * A purchase in three cuotas on the Visa, the first one billed in
+     * November, each worth `cuota`.
+     */
+    function aPurchaseOf(id: string, amount: number, cuota: number): InstallmentPurchase {
+        return {
+            ...stamps,
+            id,
+            userId: "user-1",
+            accountId: "visa",
+            typeId: "tecnologia",
+            name: id,
+            currency: "CLP",
+            amount,
+            installments: 3,
+            priorInstallments: 0,
+            firstMonth: "2026-11",
+            purchaseDate: "2026-10-21",
+            cuotaAmount: cuota,
+        };
+    }
+
+    /**
+     * The purchase's three cuotas, the first `billed` of them billed already.
+     */
+    function cuotasOf(purchase: InstallmentPurchase, billed: number): ScheduledOccurrence[] {
+        return ["2026-11", "2026-12", "2027-01"].map((month, index) => ({
+            ...anOccurrence(`${month}-01`, index < billed ? "SKIPPED" : "PENDING"),
+            id: `${purchase.id}-${month}`,
+            recurringTransactionId: null,
+            installmentPurchaseId: purchase.id,
+            amount: purchase.cuotaAmount ?? 0,
+            baseAmount: purchase.cuotaAmount ?? 0,
+        }));
+    }
+
+    // A notebook of 300.000 in three cuotas of 110.000, with interest, and a
+    // chair of 90.000 in three of 30.000, without.
+    const notebook = aPurchaseOf("notebook", 300000, 110000);
+    const chair = aPurchaseOf("chair", 90000, 30000);
+
+    /**
+     * What both purchases hold with the first `billed` cuotas of each billed.
+     */
+    function holdingsAfter(billed: number, purchases = [notebook, chair]): Holdings {
+        return {
+            ...legacy([], []),
+            purchases,
+            occurrences: purchases.flatMap((purchase) => cuotasOf(purchase, billed)),
+        };
+    }
+
+    it("takes a gap too small to be a debt as capital the bank holds beyond the estimate", () => {
+        // The bank holds 1.200 more of the notebook than its amortization says.
+        const shown = 1000000 - 301200 - 90000;
+
+        const opening = openingFor(visa, shown, "2026-10-25", [], [], holdingsAfter(0), tz);
+
+        expect(opening.initialBalance).toBe(0);
+        expect(opening.capitalFactor).toBeCloseTo(1200 / 300000);
+        expect(shownOn({ ...visa, ...opening }, "2026-10-25", [], [], holdingsAfter(0), tz)).toBe(
+            shown,
+        );
+    });
+
+    it("fades with the capital of the purchases with interest, gone when they end", () => {
+        const card = { ...visa, capitalFactor: 1200 / 300000 };
+        const left = 300000 - amortization(300000, [110000, 110000, 110000])[0];
+
+        expect(reservedInstallments(card, holdingsAfter(1))).toBeCloseTo(
+            left * (1 + 1200 / 300000) + 60000,
+        );
+        expect(reservedInstallments(card, holdingsAfter(3))).toBe(0);
+    });
+
+    it("keeps a gap too large for an estimate as the debt the card had", () => {
+        const opening = openingFor(
+            visa,
+            1000000 - 300000 - 90000 - 50000,
+            "2026-10-25",
+            [],
+            [],
+            holdingsAfter(0),
+            tz,
+        );
+
+        expect(opening).toEqual({ initialBalance: -50000, capitalFactor: 0 });
+    });
+
+    it("keeps any gap as debt when no purchase bears interest", () => {
+        const opening = openingFor(
+            visa,
+            1000000 - 90000 - 7,
+            "2026-10-25",
+            [],
+            [],
+            holdingsAfter(0, [chair]),
+            tz,
+        );
+
+        expect(opening).toEqual({ initialBalance: -7, capitalFactor: 0 });
+    });
+});
+
 describe("shortfallBefore", () => {
     it("carries what the checking and sight accounts closed the month before owing", () => {
         const accounts = [
@@ -474,10 +585,12 @@ describe("surplusBefore", () => {
                 currency: "USD",
                 initialBalance: 1000,
                 countsInSurplus: true,
+                capitalFactor: 0,
             }),
             anAccount("cerrada", "SAVINGS", {
                 initialBalance: 90000,
                 countsInSurplus: true,
+                capitalFactor: 0,
                 deletedAt: "2026-09-10T12:00:00.000Z",
             }),
         ];

@@ -60,6 +60,7 @@ function anAccount(id: string, name: string, deletedAt: string | null = null): A
         installmentRelease: null,
         setAsideAccountId: null,
         countsInSurplus: false,
+        capitalFactor: 0,
     };
 }
 

@@ -1,4 +1,4 @@
-import { cuotasOf, heldBy } from "./installments";
+import { bearsInterest, cuotasOf, heldBy } from "./installments";
 import { calendar } from "./recurrence";
 import { timestampToDay, transactionTotal } from "./transactions";
 import type {
@@ -58,7 +58,8 @@ export function currentBalance(
  * what the user types instead of it (decision 95): the balance a debit account
  * has, or the credit a card still has available. What the bank shows is
  * linear in the initial balance, so it is what it shows minus what the account
- * would show starting from zero.
+ * would show starting from zero, with nothing held beyond the estimate of the
+ * purchases with interest.
  */
 export function initialBalanceFor(
     account: Pick<Account, "id" | "creditLimit" | "installmentRelease">,
@@ -70,7 +71,7 @@ export function initialBalanceFor(
     timezone: string,
 ): number {
     const fromZero = shownOn(
-        { ...account, initialBalance: 0 },
+        { ...account, initialBalance: 0, capitalFactor: 0 },
         day,
         transactions,
         statements,
@@ -81,12 +82,51 @@ export function initialBalanceFor(
 }
 
 /**
+ * How what the bank shows on `day` splits into the account's opening figures
+ * (decision 136). The gap `initialBalanceFor` leaves is the debt the account
+ * had, unless it is too small for one and the card holds purchases with
+ * interest: then it is what the bank holds of them beyond their amortization,
+ * which this app only estimates, and it fades with their capital.
+ */
+export function openingFor(
+    account: Pick<Account, "id" | "creditLimit" | "installmentRelease">,
+    shown: number,
+    day: string,
+    transactions: (Transaction & { items: TransactionItem[] })[],
+    statements: CreditStatement[],
+    holdings: Holdings,
+    timezone: string,
+): Pick<Account, "initialBalance" | "capitalFactor"> {
+    const gap = initialBalanceFor(
+        account,
+        shown,
+        day,
+        transactions,
+        statements,
+        holdings,
+        timezone,
+    );
+
+    // The banks' own amortization was seen off the estimate by about 0,3 %,
+    // and the stamp tax they may finance tops at 0,8 %: past 2 % it is a debt.
+    const tolerance = 0.02;
+    const estimated = interestHeld(account, holdings, day, day);
+    if (gap !== 0 && Math.abs(gap) <= estimated * tolerance) {
+        return { initialBalance: 0, capitalFactor: -gap / estimated };
+    }
+    return { initialBalance: gap, capitalFactor: 0 };
+}
+
+/**
  * What the bank shows for an account on `day` (decision 95): its balance with
  * only the movements dated up to then, and on a credit account the credit
  * still available, held by the purchases in installments started by then.
  */
 export function shownOn(
-    account: Pick<Account, "id" | "initialBalance" | "creditLimit" | "installmentRelease">,
+    account: Pick<
+        Account,
+        "id" | "initialBalance" | "creditLimit" | "installmentRelease" | "capitalFactor"
+    >,
     day: string,
     transactions: (Transaction & { items: TransactionItem[] })[],
     statements: CreditStatement[],
@@ -270,7 +310,8 @@ export interface Holdings {
  * `startedBy`, only the purchases made by that day count, as the bank shows
  * them then (decision 95). With `billedBy`, a cuota confirmed for a statement
  * that closes after that day still holds what it pays off, since the bank has
- * not billed it yet (decision 131).
+ * not billed it yet (decision 131). A purchase with interest holds as much
+ * more as the card's `capitalFactor` says (decision 136).
  *
  * A recurrence holds every cuota still to come (decision 92), read from its
  * calendar past the 12 months of materialized occurrences: a pending
@@ -279,25 +320,14 @@ export interface Holdings {
  * still holds, since the bank keeps charging it.
  */
 export function reservedInstallments(
-    card: Pick<Account, "id" | "installmentRelease">,
+    card: Pick<Account, "id" | "installmentRelease" | "capitalFactor">,
     holdings: Holdings,
     startedBy = "9999-12-31",
     billedBy = "9999-12-31",
 ): number {
     let reserved = 0;
-    for (const purchase of holdings.purchases) {
-        if (purchase.deletedAt || purchase.accountId !== card.id) continue;
-        if (purchase.purchaseDate > startedBy) continue;
-        reserved += heldBy(
-            purchase,
-            cuotasOf(purchase, holdings.occurrences),
-            card.installmentRelease ?? "GRADUAL",
-            holdings.settled,
-            (cuota) =>
-                cuota.status === "SKIPPED" ||
-                (cuota.status === "PAID" &&
-                    (holdings.closing.get(cuota.id) ?? billedBy) <= billedBy),
-        );
+    for (const { held, interest } of purchaseHolds(card, holdings, startedBy, billedBy)) {
+        reserved += interest ? held * (1 + card.capitalFactor) : held;
     }
 
     for (const purchase of holdings.recurring) {
@@ -322,6 +352,55 @@ export function reservedInstallments(
         }
     }
     return reserved;
+}
+
+/**
+ * What the card's purchases of RF13 with interest hold by their estimate
+ * alone, which the card's `capitalFactor` is a fraction of (decision 136).
+ */
+function interestHeld(
+    card: Pick<Account, "id" | "installmentRelease">,
+    holdings: Holdings,
+    startedBy: string,
+    billedBy: string,
+): number {
+    return purchaseHolds(card, holdings, startedBy, billedBy)
+        .filter((hold) => hold.interest)
+        .reduce((sum, hold) => sum + hold.held, 0);
+}
+
+/**
+ * What each live purchase of RF13 on the card started by `startedBy` holds
+ * (`heldBy`), counting as billed the cuotas whose statement closed by
+ * `billedBy`, and whether it bears interest.
+ */
+function purchaseHolds(
+    card: Pick<Account, "id" | "installmentRelease">,
+    holdings: Holdings,
+    startedBy: string,
+    billedBy: string,
+): { held: number; interest: boolean }[] {
+    return holdings.purchases
+        .filter(
+            (purchase) =>
+                !purchase.deletedAt &&
+                purchase.accountId === card.id &&
+                purchase.purchaseDate <= startedBy,
+        )
+        .map((purchase) => {
+            const cuotas = cuotasOf(purchase, holdings.occurrences);
+            const held = heldBy(
+                purchase,
+                cuotas,
+                card.installmentRelease ?? "GRADUAL",
+                holdings.settled,
+                (cuota) =>
+                    cuota.status === "SKIPPED" ||
+                    (cuota.status === "PAID" &&
+                        (holdings.closing.get(cuota.id) ?? billedBy) <= billedBy),
+            );
+            return { held, interest: bearsInterest(purchase, cuotas) };
+        });
 }
 
 /**

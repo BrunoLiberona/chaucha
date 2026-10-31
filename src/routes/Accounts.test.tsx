@@ -46,6 +46,7 @@ function anAccount(overrides: Partial<Account>): Account {
         installmentRelease: null,
         setAsideAccountId: null,
         countsInSurplus: false,
+        capitalFactor: 0,
         ...overrides,
     };
 }
@@ -71,6 +72,7 @@ const visa = anAccount({
     installmentRelease: null,
     setAsideAccountId: null,
     countsInSurplus: false,
+    capitalFactor: 0,
 });
 
 let restore: Mock;

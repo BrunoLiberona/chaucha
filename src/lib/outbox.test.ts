@@ -28,6 +28,7 @@ const debit: AccountInput = {
     installmentRelease: null,
     setAsideAccountId: null,
     countsInSurplus: false,
+    capitalFactor: 0,
 };
 
 describe("the outbox", () => {

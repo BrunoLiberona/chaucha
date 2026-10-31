@@ -44,6 +44,7 @@ const sight: AccountInput = {
     installmentRelease: null,
     setAsideAccountId: null,
     countsInSurplus: false,
+    capitalFactor: 0,
 };
 
 let rpc: Mock;
@@ -279,6 +280,7 @@ describe("pushPending", () => {
             installmentRelease: null,
             setAsideAccountId: null,
             countsInSurplus: false,
+            capitalFactor: 0,
         });
 
         await pushPending();

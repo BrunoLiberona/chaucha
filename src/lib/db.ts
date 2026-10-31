@@ -329,6 +329,20 @@ class AppDatabase extends Dexie {
                     });
             });
 
+        // RF13. What the bank holds beyond the estimate of the purchases in
+        // installments with interest (decision 136). Nothing until the user
+        // types the card's available again.
+        this.version(22)
+            .stores({})
+            .upgrade(async (transaction) => {
+                await transaction
+                    .table<Account>("accounts")
+                    .toCollection()
+                    .modify((account) => {
+                        account.capitalFactor = 0;
+                    });
+            });
+
         this.use(
             outboxMiddleware(
                 () => {

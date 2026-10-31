@@ -316,6 +316,7 @@ describe("the monthly summary", () => {
             installmentRelease: null,
             setAsideAccountId: null,
             countsInSurplus: false,
+            capitalFactor: 0,
         };
         // September's 80.000 left the account that far below zero.
         useAccounts.setState({ accounts: [rut] });
@@ -877,6 +878,7 @@ describe("the month's savings", () => {
                 installmentRelease: null,
                 setAsideAccountId: null,
                 countsInSurplus,
+                capitalFactor: 0,
             };
         }
         // MercadoPago closed September with 150.000; the RUT, unmarked, with

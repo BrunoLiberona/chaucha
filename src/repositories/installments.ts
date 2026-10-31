@@ -2,6 +2,7 @@ import Dexie from "dexie";
 import { db } from "../lib/db";
 import { derivedId, newId, now } from "../lib/id";
 import {
+    bearsInterest,
     cuotaDate,
     cuotaMonth,
     cuotaNumber,
@@ -128,7 +129,16 @@ export async function createInstallment(
             input.keepAvailable &&
             input.purchaseDate < timestampToDay(card.createdAt, user.timezone)
         ) {
-            const held = heldBy(purchase, cuotas, card.installmentRelease ?? "GRADUAL", new Set());
+            // A purchase with interest holds as much more as the card says (decision 136).
+            const estimated = heldBy(
+                purchase,
+                cuotas,
+                card.installmentRelease ?? "GRADUAL",
+                new Set(),
+            );
+            const held = bearsInterest(purchase, cuotas)
+                ? estimated * (1 + card.capitalFactor)
+                : estimated;
             await db.accounts.put({
                 ...card,
                 initialBalance: card.initialBalance + held,

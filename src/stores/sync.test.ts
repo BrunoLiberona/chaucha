@@ -29,6 +29,7 @@ describe("useSync", () => {
             installmentRelease: null,
             setAsideAccountId: null,
             countsInSurplus: false,
+            capitalFactor: 0,
         });
 
         await useSync.getState().update("offline");

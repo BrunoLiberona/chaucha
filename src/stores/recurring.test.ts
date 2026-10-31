@@ -42,6 +42,7 @@ beforeEach(async () => {
         installmentRelease: null,
         setAsideAccountId: null,
         countsInSurplus: false,
+        capitalFactor: 0,
     });
     await ensureDefaultTypes(user.id);
     const arriendo = (await listTypes(user.id)).find((type) => type.name === "Arriendo/Dividendo");

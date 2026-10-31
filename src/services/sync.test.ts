@@ -129,6 +129,7 @@ describe("adoptSession, signing into an account that already has data", () => {
             installmentRelease: null,
             setAsideAccountId: null,
             countsInSurplus: false,
+            capitalFactor: 0,
         });
 
         await adoptSession(session);
@@ -163,6 +164,7 @@ describe("adoptSession, signing into an account that already has data", () => {
             installmentRelease: null,
             setAsideAccountId: null,
             countsInSurplus: false,
+            capitalFactor: 0,
         });
 
         await adoptSession(session);
@@ -269,6 +271,7 @@ describe("adoptSession, signing into an account that already has data", () => {
             installmentRelease: null,
             setAsideAccountId: null,
             countsInSurplus: false,
+            capitalFactor: 0,
         });
         await db.outbox.clear();
         await enqueueReplica("cloud-id");
@@ -346,6 +349,7 @@ describe("adoptSession, signing up from local mode", () => {
             installmentRelease: null,
             setAsideAccountId: null,
             countsInSurplus: false,
+            capitalFactor: 0,
         });
         maybeSingle.mockResolvedValue({
             data: { ...remoteRow, id: local.id, name: "Bruno", base_currency: "CLP" },
@@ -435,6 +439,7 @@ describe("startSync", () => {
         installmentRelease: null,
         setAsideAccountId: null,
         countsInSurplus: false,
+        capitalFactor: 0,
     };
 
     let user: User;

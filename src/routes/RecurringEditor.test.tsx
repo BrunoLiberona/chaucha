@@ -68,6 +68,7 @@ function anAccount(id: string, name: string, overrides: Partial<Account> = {}): 
         installmentRelease: null,
         setAsideAccountId: null,
         countsInSurplus: false,
+        capitalFactor: 0,
         ...overrides,
     };
 }

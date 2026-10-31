@@ -61,6 +61,7 @@ function anAccount(overrides: Partial<Account>): Account {
         installmentRelease: null,
         setAsideAccountId: null,
         countsInSurplus: false,
+        capitalFactor: 0,
         ...overrides,
     };
 }
@@ -85,6 +86,7 @@ const visa = anAccount({
     installmentRelease: null,
     setAsideAccountId: null,
     countsInSurplus: false,
+    capitalFactor: 0,
 });
 
 // A purchase on the Cuenta RUT, which fixes its currency.
@@ -292,6 +294,7 @@ describe("a new account", () => {
             installmentRelease: "GRADUAL",
             setAsideAccountId: "rut",
             countsInSurplus: false,
+            capitalFactor: 0,
         });
         expect(await screen.findByText("Lista de cuentas")).toBeInTheDocument();
     });
