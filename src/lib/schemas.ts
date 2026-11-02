@@ -834,7 +834,14 @@ export const savingSchema = z
         baseCurrency: z.string(),
         askRate: z.boolean(),
         referenceRate: z.string(),
-        amountMode: z.enum(["FIXED", "REMAINING_BUDGET", "REMAINING_INCOME"]),
+        amountMode: z.enum([
+            "FIXED",
+            "UNBUDGETED_INCOME",
+            "REMAINING_BUDGET",
+            "REMAINING_INCOME",
+            "SURPLUS",
+        ]),
+        surplusAccountIds: z.array(z.string()),
         amount: z.string(),
         minAmount: z.string(),
         maxAmount: z.string(),
@@ -866,6 +873,14 @@ export const savingSchema = z
             : null;
         if (!fixed && values.currency !== values.baseCurrency) {
             issue("amountMode", `Solo un monto fijo puede ir en ${values.currency}`);
+        }
+
+        // The surplus is an account's, so it leaves from one marked for it.
+        if (
+            values.amountMode === "SURPLUS" &&
+            !values.surplusAccountIds.includes(values.sourceAccountId)
+        ) {
+            issue("sourceAccountId", "Elige una de tus cuentas de excedentes");
         }
 
         /**

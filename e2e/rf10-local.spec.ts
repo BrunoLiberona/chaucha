@@ -2,11 +2,12 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /**
  * RF10 in local mode, in a real browser: a fixed saving and one that takes
- * what the budget leaves, resolved in order within the month; executing one
- * moves the money as a transfer between the accounts and fixes what it moved,
- * the month's summary shows the savings apart from the budget, and deleting
- * the transfer gives the occurrence back. The clock is fixed on Tuesday 6
- * October 2026, so the month is the same every run.
+ * what the month before left of its budget, resolved in order within the
+ * month; executing one moves the money as a transfer between the accounts and
+ * fixes what it moved, the month's summary shows the savings apart from the
+ * budget, and deleting the transfer gives the occurrence back. The budget is
+ * set up on Tuesday 6 October 2026 and the savings run on Friday 6 November,
+ * so the months are the same every run.
  */
 
 test.beforeEach(async ({ page }) => {
@@ -107,26 +108,28 @@ test("resolves the month's savings in order, executes one as a transfer, and und
     page.on("pageerror", (error) => noise.push(`pageerror: ${error.message}`));
 
     await startWithBudget(page);
+    await page.clock.setFixedTime(new Date("2026-11-06T15:00:00.000Z"));
 
-    // 100.000 fixed on the 25th, then what the budget leaves, capped at 50.000.
-    await save(page, "Fondo", "25/10/2026", { fixed: "100000" });
-    await save(page, "Sobrante", "28/10/2026", { top: "50000" });
+    // 100.000 fixed on the 25th, then what October left of the budget,
+    // 180.000, capped at 50.000.
+    await save(page, "Fondo", "25/11/2026", { fixed: "100000" });
+    await save(page, "Sobrante", "28/11/2026", { top: "50000" });
     const month = page.getByRole("region", { name: "Ahorro de este mes" });
     await expect(month).toContainText("Este mes$150.000");
     await expect(page.getByRole("link", { name: /Sobrante/ })).toContainText(
-        "Próximo 28/10/2026 · $50.000",
+        "Próximo 28/11/2026 · $50.000",
     );
 
     // The summary shows the savings apart, without touching what is available.
     await page.goto("/dashboard");
     const budget = page.getByRole("region", { name: "Presupuesto del mes" });
-    await expect(budget).toContainText(/Disponible\s*\$180\.000/);
+    await expect(budget).toContainText(/Disponible\s*\$300\.000/);
     const savings = page.getByRole("region", { name: "Ahorros del mes" });
     await expect(savings).toContainText(/Ahorro del mes\s*\$150\.000/);
     // No income registered, so nothing is left of it to save from.
     await expect(savings).toContainText(/Del ingreso\s*—/);
 
-    // Executing the computed one moves what the month leaves for it, 50.000.
+    // Executing the computed one moves what October left for it, 50.000.
     // Opened by its address: arriving through the link can reset the form
     // (the bug noted under RF4).
     await page.goto("/ahorros");
@@ -138,7 +141,7 @@ test("resolves the month's savings in order, executes one as a transfer, and und
     await page.getByRole("button", { name: "Ahorrar" }).click();
     await expect(page).toHaveURL(/\/ahorros\/[0-9a-f-]{36}$/);
     await expect(page.getByRole("list", { name: "Instancias del ahorro" })).toContainText(
-        "28/10/2026 · $50.000Pagada (ahorrada)",
+        "28/11/2026 · $50.000Pagada (ahorrada)",
     );
     await page.goto("/cuentas");
     await expect(page.getByRole("link", { name: /Cuenta de ahorro/ })).toContainText("$50.000");
@@ -146,10 +149,10 @@ test("resolves the month's savings in order, executes one as a transfer, and und
     // It counts as saved, and still leaves the budget alone.
     await page.goto("/dashboard");
     await expect(savings).toContainText("$50.000 ahorrado, $100.000 por ahorrar");
-    await expect(budget).toContainText(/Disponible\s*\$180\.000/);
+    await expect(budget).toContainText(/Disponible\s*\$300\.000/);
 
     // Deleting its transfer gives the occurrence back, computed again.
-    await page.goto("/movimientos?mes=2026-10");
+    await page.goto("/movimientos?mes=2026-11");
     await page
         .getByRole("link", { name: /Sobrante/ })
         .first()
@@ -157,14 +160,14 @@ test("resolves the month's savings in order, executes one as a transfer, and und
     await page.getByRole("button", { name: "Eliminar traspaso" }).click();
     await page.getByRole("button", { name: "Eliminar", exact: true }).click();
     // Back to the list as it was, on its month.
-    await expect(page).toHaveURL(/\/movimientos\?mes=2026-10$/);
+    await expect(page).toHaveURL(/\/movimientos\?mes=2026-11$/);
     await page.goto("/ahorros");
     await page.reload();
     await expect(page.getByRole("region", { name: "Ahorro de este mes" })).toContainText(
         "Ahorrado$0",
     );
     await expect(page.getByRole("link", { name: /Sobrante/ })).toContainText(
-        "Próximo 28/10/2026 · $50.000",
+        "Próximo 28/11/2026 · $50.000",
     );
     expect(noise).toEqual([]);
 });

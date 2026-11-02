@@ -257,18 +257,35 @@ export function surplusBefore(
     timezone: string,
     baseCurrency: Currency,
 ): number {
+    const byAccount = surplusByAccount(yearMonth, accounts, transactions, timezone, baseCurrency);
+    return [...byAccount.values()].reduce((sum, amount) => sum + amount, 0);
+}
+
+/**
+ * The surplus of the month before `yearMonth`, account by account, which is
+ * what a saving of the surplus takes from its source (decision 140).
+ */
+export function surplusByAccount(
+    yearMonth: YearMonth,
+    accounts: Account[],
+    transactions: (Transaction & { items: TransactionItem[] })[],
+    timezone: string,
+    baseCurrency: Currency,
+): Map<string, number> {
     const start = `${yearMonth}-01`;
     const before = transactions.filter(
         (transaction) => timestampToDay(transaction.timestamp, timezone) < start,
     );
-    return accounts
-        .filter(
-            (account) =>
-                account.countsInSurplus &&
-                account.currency === baseCurrency &&
-                !(account.deletedAt && timestampToDay(account.deletedAt, timezone) < start),
-        )
-        .reduce((sum, account) => sum + Math.max(0, currentBalance(account, before)), 0);
+    return new Map(
+        accounts
+            .filter(
+                (account) =>
+                    account.countsInSurplus &&
+                    account.currency === baseCurrency &&
+                    !(account.deletedAt && timestampToDay(account.deletedAt, timezone) < start),
+            )
+            .map((account) => [account.id, Math.max(0, currentBalance(account, before))]),
+    );
 }
 
 /**

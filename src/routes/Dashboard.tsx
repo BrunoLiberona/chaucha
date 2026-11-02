@@ -9,7 +9,7 @@ import { awaitsUser, isMirror, weighs } from "../lib/debts";
 import { useRememberSearch } from "../lib/listSearch";
 import { formatMoney } from "../lib/money";
 import { addDays, addMonths } from "../lib/recurrence";
-import { savingsOfMonth } from "../lib/savings";
+import { savingsByMonth } from "../lib/savings";
 import { buttonClass } from "../lib/styles";
 import { syncHeadline } from "../lib/syncStatus";
 import { currentYearMonth, formatYearMonth } from "../lib/transactionTypes";
@@ -155,8 +155,27 @@ export default function Dashboard(): JSX.Element | null {
         user.timezone,
         user.baseCurrency,
     );
-    // Savings resolve on the user's own part whatever the view shows.
-    const saved = savingsOfMonth(own, month, savings, savingOccurrences);
+    // Savings resolve on the user's own part whatever the view shows, some
+    // of them on what the month before left.
+    const saved = savingsByMonth([month], {
+        types,
+        rules,
+        monthBudgets,
+        transactions,
+        scheduled: {
+            recurring,
+            purchases,
+            occurrences: [...occurrences, ...cuotas],
+            splits: [...splits, ...installmentSplits],
+            shared: { series: sharedSeries, occurrences: sharedOccurrences },
+        },
+        debts,
+        accounts,
+        timezone: user.timezone,
+        baseCurrency: user.baseCurrency,
+        savings,
+        occurrences: savingOccurrences,
+    }).get(month) ?? { executed: 0, pending: 0, total: 0, ofMonth: 0, resolved: new Map() };
     const figures =
         view === "own"
             ? own
@@ -509,20 +528,20 @@ export default function Dashboard(): JSX.Element | null {
                                                     label="Del ingreso"
                                                     value={
                                                         figures.incomeLeft > 0
-                                                            ? `${String(Math.round((saved.total / figures.incomeLeft) * 100))} %`
+                                                            ? `${String(Math.round((saved.ofMonth / figures.incomeLeft) * 100))} %`
                                                             : "—"
                                                     }
                                                     hint="Lo que el ahorro toma de lo que queda del ingreso"
-                                                    info="El ahorro sale de lo que te sobra del ingreso, no del presupuesto de gastos. Sobre 100 % estás ahorrando más de lo que te sobra."
+                                                    info="El ahorro sale de lo que te sobra del ingreso, no del presupuesto de gastos. Sobre 100 % estás ahorrando más de lo que te sobra. Lo que sale del mes anterior no cuenta aquí."
                                                 />
                                             </>
                                         )}
                                         <Figure
                                             label="Te queda para ahorrar"
-                                            value={money(figures.incomeLeft - saved.total)}
+                                            value={money(figures.incomeLeft - saved.ofMonth)}
                                             hint="Queda del ingreso − ahorro del mes"
-                                            info="Lo que te sobra del ingreso después de lo que tus ahorros ya apartan este mes. Es lo que todavía podrías ahorrar."
-                                            alert={figures.incomeLeft - saved.total < 0}
+                                            info="Lo que te sobra del ingreso después de lo que tus ahorros ya apartan de él este mes. Es lo que todavía podrías ahorrar. Los ahorros que salen de lo que dejó el mes anterior no lo bajan."
+                                            alert={figures.incomeLeft - saved.ofMonth < 0}
                                         />
                                         {own.surplus > 0 && (
                                             <Figure

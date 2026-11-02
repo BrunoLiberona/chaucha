@@ -22,8 +22,11 @@ import {
     SCHEDULE_STATUS_LABELS,
 } from "../lib/recurrence";
 import {
+    SAVING_MODE_DESCRIPTIONS,
     SAVING_MODE_LABELS,
+    describeFunding,
     occurrenceAmount,
+    overlapsWith,
     savingsByMonth,
     type MonthSavings,
 } from "../lib/savings";
@@ -206,6 +209,7 @@ export default function SavingEditor(): JSX.Element | null {
                         <SavingForm
                             key={saving?.id ?? "new"}
                             saving={saving}
+                            savings={savings}
                             accounts={accounts}
                             items={items}
                             user={user}
@@ -294,7 +298,7 @@ function SavingOccurrences({
             description={
                 saving.amountMode === "FIXED"
                     ? undefined
-                    : "Lo que toca en cada una se calcula con las cifras de su mes, y queda fijo al ahorrarla."
+                    : `${SAVING_MODE_DESCRIPTIONS[saving.amountMode]} Lo que toca en cada una se recalcula hasta que la ahorras, y ahí queda fijo.`
             }
         >
             {shown.length === 0 ? (
@@ -364,6 +368,11 @@ function OccurrenceRow({
                         {occurrence.status === "PAID" && " (ahorrada)"}
                         {occurrence.edited && occurrence.status === "PENDING" && " · editada"}
                     </p>
+                    {saving.amountMode !== "FIXED" && occurrence.status !== "SKIPPED" && (
+                        <p className="text-muted">
+                            {describeFunding(saving.amountMode, occurrence.date.slice(0, 7))}
+                        </p>
+                    )}
                 </div>
                 <div className="flex shrink-0 flex-wrap justify-end gap-1">
                     {occurrence.status === "PENDING" && (
@@ -500,11 +509,13 @@ function EditOccurrence({
  */
 function SavingForm({
     saving,
+    savings,
     accounts,
     items,
     user,
 }: {
     saving: SavingSchedule | undefined;
+    savings: SavingSchedule[];
     accounts: Account[];
     items: TransactionItem[];
     user: User;
@@ -561,6 +572,16 @@ function SavingForm({
     }
 
     const fixed = amountMode === "FIXED";
+
+    // A new saving that would take money another one already takes.
+    const overlapping = saving
+        ? []
+        : savings.filter(
+              (other) =>
+                  !other.deletedAt &&
+                  other.status !== "FINISHED" &&
+                  overlapsWith(other, { amountMode }),
+          );
 
     return (
         <Card title="Datos del ahorro">
@@ -625,12 +646,25 @@ function SavingForm({
                 ) : (
                     <>
                         <p className="text-sm text-ink-soft">
-                            {amountMode === "REMAINING_BUDGET"
-                                ? "Ahorra lo que quede del presupuesto del mes al ahorrar cada instancia."
-                                : "Ahorra lo que quede del ingreso esperado del mes tras lo gastado y lo comprometido."}{" "}
-                            Si hay varios en el mismo mes, cada uno toma lo que dejan los
-                            anteriores.
+                            {SAVING_MODE_DESCRIPTIONS[amountMode]} Si hay varios en el mismo mes que
+                            sacan de la misma plata, cada uno toma lo que dejan los anteriores.
                         </p>
+                        {overlapping.length > 0 && (
+                            <Alert tone="info">
+                                Ya tienes{" "}
+                                {overlapping.map((other, index) => (
+                                    <span key={other.id}>
+                                        {index > 0 &&
+                                            (index === overlapping.length - 1 ? " y " : ", ")}
+                                        <strong>{other.name}</strong> (
+                                        {SAVING_MODE_LABELS[other.amountMode].toLowerCase()})
+                                    </span>
+                                ))}
+                                , que en parte cuenta la misma plata: lo que no gastas del
+                                presupuesto queda en tus cuentas y te sobra del ingreso. Si ahorras
+                                con los dos, podrías ahorrar dos veces lo mismo.
+                            </Alert>
+                        )}
                         <div className="grid gap-4 sm:grid-cols-2">
                             <Field
                                 label={`Mínimo (${user.baseCurrency})`}
@@ -755,6 +789,9 @@ function toFormValues(
     items: TransactionItem[],
     user: User,
 ): SavingFormValues {
+    const surplusAccounts = accounts
+        .filter((account) => account.countsInSurplus && !account.deletedAt)
+        .map((account) => account.id);
     const rate = (value: number): string =>
         new Intl.NumberFormat("es-CL", { maximumFractionDigits: 6, useGrouping: false }).format(
             value,
@@ -765,6 +802,7 @@ function toFormValues(
         const to = active.find((account) => account.type === "SAVINGS") ?? active[1];
         const from = active.find((account) => account.id !== to.id) ?? active[0];
         return {
+            surplusAccountIds: surplusAccounts,
             name: "",
             accountId: to.id,
             sourceAccountId: from.id,
@@ -785,6 +823,7 @@ function toFormValues(
     }
 
     return {
+        surplusAccountIds: surplusAccounts,
         name: saving.name,
         accountId: saving.accountId ?? "",
         sourceAccountId: saving.sourceAccountId ?? "",
