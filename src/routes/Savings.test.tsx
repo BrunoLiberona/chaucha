@@ -279,7 +279,7 @@ describe("the list", () => {
     it("shows what this month sets aside, and each saving with what comes next", () => {
         renderAt("/ahorros");
 
-        // 100.000 fixed, then what the budget leaves, capped at 50.000.
+        // 100.000 fixed, then what September left of the budget, capped at 50.000.
         const month = screen.getByRole("region", { name: "Ahorro de este mes" });
         expect(month).toHaveTextContent("Este mes$150.000");
         expect(month).toHaveTextContent("Por ahorrar$150.000");
@@ -290,7 +290,7 @@ describe("the list", () => {
             "Próximo 25/10/2026 · $100.000",
         );
         expect(screen.getByRole("link", { name: /Sobrante/ })).toHaveTextContent(
-            "Lo que sobre del presupuesto (tope $50.000)",
+            "Lo que no gasté del presupuesto el mes pasado (tope $50.000)",
         );
         expect(screen.getByRole("link", { name: /Sobrante/ })).toHaveTextContent(
             "Próximo 28/10/2026 · $50.000",
@@ -347,6 +347,29 @@ describe("a new saving", () => {
         );
     });
 
+    it("warns when a new saving would count partly the same money as one already there", async () => {
+        const events = userEvent.setup();
+        renderAt("/ahorros/nuevo");
+
+        await events.selectOptions(screen.getByLabelText("Cuánto"), "REMAINING_INCOME");
+        expect(screen.getByText(/podrías ahorrar dos veces lo mismo/)).toBeInTheDocument();
+
+        await events.selectOptions(screen.getByLabelText("Cuánto"), "UNBUDGETED_INCOME");
+        expect(screen.queryByText(/podrías ahorrar dos veces lo mismo/)).not.toBeInTheDocument();
+    });
+
+    it("takes a surplus only from one of the accounts marked for it", async () => {
+        const events = userEvent.setup();
+        renderAt("/ahorros/nuevo");
+
+        await events.type(screen.getByLabelText("Nombre"), "Excedente");
+        await events.selectOptions(screen.getByLabelText("Cuánto"), "SURPLUS");
+        await events.click(screen.getByRole("button", { name: "Registrar ahorro" }));
+
+        expect(screen.getByText("Elige una de tus cuentas de excedentes")).toBeInTheDocument();
+        expect(actions.create).not.toHaveBeenCalled();
+    });
+
     it("asks for a second account first", () => {
         useAccounts.setState({ accounts: [rut] });
         renderAt("/ahorros/nuevo");
@@ -365,6 +388,13 @@ describe("a saving", () => {
             "href",
             "/movimientos/traspasos/nuevo?ahorro=Sobrante-2026-10-28",
         );
+    });
+
+    it("says which month each computed occurrence takes its money from", () => {
+        renderAt("/ahorros/Sobrante");
+
+        const list = screen.getByRole("list", { name: "Instancias del ahorro" });
+        expect(within(list).getByText("Sale de septiembre de 2026")).toBeInTheDocument();
     });
 
     it("skips one occurrence", async () => {
@@ -439,11 +469,12 @@ describe("executing an occurrence", () => {
     it("offers to skip an occurrence the month leaves nothing for", async () => {
         const events = userEvent.setup();
         useTransactionTypes.setState({
-            rules: [{ ...stamps, id: "rule", typeId: "salud", validFrom: "2026-01", amount: 1 }],
+            // September had no budget, so it left nothing of it.
+            rules: [{ ...stamps, id: "rule", typeId: "salud", validFrom: "2026-10", amount: 1 }],
         });
         renderAt("/movimientos/traspasos/nuevo?ahorro=Sobrante-2026-10-28");
 
-        expect(screen.getByText(/Este mes no queda nada que ahorrar/)).toBeInTheDocument();
+        expect(screen.getByText(/No queda nada que ahorrar/)).toBeInTheDocument();
         await events.click(screen.getByRole("button", { name: "Omitir esta instancia" }));
 
         expect(actions.skip).toHaveBeenCalledWith("Sobrante-2026-10-28");

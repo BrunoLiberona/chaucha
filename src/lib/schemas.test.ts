@@ -1017,6 +1017,7 @@ describe("occurrenceSchema", () => {
 
 describe("savingSchema", () => {
     const fixed: SavingFormValues = {
+        surplusAccountIds: ["rut"],
         name: " Fondo ",
         accountId: "ahorro",
         sourceAccountId: "rut",
@@ -1073,6 +1074,15 @@ describe("savingSchema", () => {
             savingSchema.safeParse({ ...computed, minAmount: "50.000", maxAmount: "10.000" }).error
                 ?.issues[0].path,
         ).toEqual(["maxAmount"]);
+    });
+
+    it("takes a surplus only from one of the accounts marked for it", () => {
+        const surplus = { ...fixed, amountMode: "SURPLUS" as const };
+
+        expect(savingSchema.safeParse(surplus).success).toBe(true);
+        expect(
+            savingSchema.safeParse({ ...surplus, surplusAccountIds: [] }).error?.issues[0].path,
+        ).toEqual(["sourceAccountId"]);
     });
 
     it("refuses the same account on both sides", () => {

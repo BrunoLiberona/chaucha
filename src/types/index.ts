@@ -47,7 +47,8 @@ export type ScheduleStatus = "ACTIVE" | "PAUSED" | "FINISHED";
 
 export type OccurrenceStatus = "PENDING" | "PAID" | "SKIPPED";
 
-export type SavingAmountMode = "FIXED" | "REMAINING_BUDGET" | "REMAINING_INCOME";
+export type SavingAmountMode =
+    "FIXED" | "UNBUDGETED_INCOME" | "REMAINING_BUDGET" | "REMAINING_INCOME" | "SURPLUS";
 
 export type SplitMode = "FIXED" | "PERCENT";
 
@@ -366,9 +367,10 @@ export interface InstallmentPurchase extends Entity {
  * the user executes it. The series ends like a recurrence's (RF7).
  *
  * `amountMode` says how much: a fixed `amount` in the destination's
- * `currency`, or what is left of the month's budget or expected income
- * (MODEL.md § Resolución del monto de un ahorro). The computed modes exist
- * only in the base currency, bounded by `minAmount` and `maxAmount`.
+ * `currency`, what the month's expected income leaves over its budget, or
+ * what the month before left of its budget, of its income or in the source
+ * account (MODEL.md § Resolución del monto de un ahorro). The computed modes
+ * exist only in the base currency, bounded by `minAmount` and `maxAmount`.
  * `referenceRate` projects a fixed amount in a foreign currency until the
  * user has entered a rate for it (decision 44).
  *

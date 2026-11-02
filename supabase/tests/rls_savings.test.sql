@@ -13,7 +13,7 @@ set local search_path = public, extensions;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(17);
+select plan(19);
 
 select table_privs_are(
     'public', 'saving_schedules', 'authenticated',
@@ -161,6 +161,38 @@ select throws_ok(
     '23514',
     null,
     'and its minimum does not pass its top'
+);
+
+select lives_ok(
+    $$
+        insert into public.saving_schedules (id, user_id, account_id, source_account_id, name,
+                                             currency, recurrence, start_date, status,
+                                             amount_mode, created_at, updated_at)
+        values
+            ('a4000000-0000-0000-0000-000000000007', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+             'a3000000-0000-0000-0000-000000000002', 'a3000000-0000-0000-0000-000000000001',
+             'No gastar', 'CLP', 'MONTHLY', '2026-11-01', 'ACTIVE', 'UNBUDGETED_INCOME',
+             now(), now()),
+            ('a4000000-0000-0000-0000-000000000008', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+             'a3000000-0000-0000-0000-000000000002', 'a3000000-0000-0000-0000-000000000001',
+             'Excedente', 'CLP', 'MONTHLY', '2026-11-01', 'ACTIVE', 'SURPLUS', now(), now())
+    $$,
+    'a saving can take what the income leaves over the budget, or an account''s surplus'
+);
+
+select throws_ok(
+    $$
+        insert into public.saving_schedules (id, user_id, account_id, source_account_id, name,
+                                             currency, recurrence, start_date, status,
+                                             amount_mode, created_at, updated_at)
+        values ('a4000000-0000-0000-0000-000000000009', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+                'a3000000-0000-0000-0000-000000000002', 'a3000000-0000-0000-0000-000000000001',
+                'Inventado', 'CLP', 'MONTHLY', '2026-11-01', 'ACTIVE', 'WHATEVER_IS_LEFT',
+                now(), now())
+    $$,
+    '23514',
+    null,
+    'and no way the app does not know'
 );
 
 -- Occurrences: of a saving, a computed one at 0 until executed.

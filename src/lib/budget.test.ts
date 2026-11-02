@@ -234,6 +234,12 @@ describe("monthFigures", () => {
         });
     });
 
+    it("holds of the income each category's budget, or what it spent when that is more", () => {
+        // Supermercado within its 200.000, Feria 10.000 over its 50.000, and
+        // Salud's 30.000 without a budget.
+        expect(figures("2026-10").reserved).toBe(290000);
+    });
+
     it("leaves income, transfers and transfer legs out of every budget", () => {
         const month = figures("2026-10");
 

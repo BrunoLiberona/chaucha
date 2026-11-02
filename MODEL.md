@@ -157,6 +157,9 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 135 | Lo que el banco perdona de una facturación pagada sale de la deuda al cerrar la siguiente, no al pagarla | Corrige la decisión 134. Pagada la de octubre de 2026 por 1.247.940 de 1.247.947, el disponible de la CMR subió solo lo pagado; el estado de octubre muestra que la de septiembre, pagada por 1.098.480, quedó con 1.098.484 pagado recién en el cierre siguiente. `forgivenRests` fecha cada resto con el cierre de la facturación siguiente de la tarjeta, y una facturación sin siguiente todavía no lista el suyo |
 | 136 | Lo que el banco toma de más de las compras con interés se va con su capital, no queda como deuda inicial | La amortización de las compras con interés es una estimación (decisión 103): la del banco usa su propia fórmula, que no se puede deducir de los valores de las cuotas (en la CMR, unos 1.126 más de capital, el 0,3 %, que ningún modelo probado explicó al peso). Esa diferencia quedaba como deuda inicial fija, y al terminar las compras el disponible quedaba corrido en lo mismo. Ahora `openingFor` toma la diferencia que deja `initialBalanceFor` como deuda solo si pasa del 2 % de lo que retienen las compras con interés, o si no hay ninguna; si no, la guarda como `Account.capitalFactor`, la fracción de más que el banco retiene de ellas, que `reservedInstallments` aplica a cada una y se apaga con su capital. Una compra anterior al registro que "ya estaba descontada" mueve el saldo inicial con ese factor incluido. Un dispositivo con la versión anterior que vuelve a guardar el disponible deja la diferencia como deuda y el factor como estaba (lo conserva el trigger de `0025_capital_factor.sql`), contándola dos veces hasta que se guarde desde la versión nueva; las versiones viejas duran poco porque la app se actualiza sola |
 | 137 | La ficha de una persona proyecta también las cuotas de las compras repartidas con ella | Como las instancias de las recurrencias (RF7): cada cuota por confirmar de una compra en vigor con reparto hacia la persona suma lo que le tocará, con la misma regla de `occurrenceShares` que usa la confirmación, en el día en que vence (decisión 109) y con el nombre que llevará su transacción. Una cuota sin valor conocido proyecta su estimado (decisión 99), marcado como tal, porque es la mejor cifra que hay y la persona igual le deberá algo ese mes. La deuda sigue naciendo al confirmar (decisión 101): nada de esto se guarda. `projectedCuotaShares` de `src/lib/installments.ts`; la lista de personas suma lo mismo, y eliminar a la persona avisa también de las compras que comparte |
+| 138 | Lo que sobró del presupuesto o del ingreso se ahorra el mes siguiente, y cada ahorro descuenta solo a los que sacan de la misma plata | Revisa las decisiones 53, 93 y 127. Ahorrar en el mes lo que sobra de ese mismo mes no tiene sentido: hasta que cierra no se sabe cuánto se va a gastar, y el 1 del mes sobra casi todo el presupuesto, que es justo la plata que se piensa gastar. Ahora `REMAINING_BUDGET` toma lo disponible del mes anterior al de la instancia y `REMAINING_INCOME` lo que quedó de su ingreso, menos lo que en ese mes ya se ahorró de él, ejecutado (los fijos y los de `UNBUDGETED_INCOME`); lo que se dejó sin ejecutar sigue en las cuentas y por eso cuenta. Una instancia sale del mes anterior al de su fecha, y la interfaz lo dice ("Sale de octubre de 2026"). Como cada modo saca de una plata distinta, un ahorro descuenta solo los anteriores de la suya: los fijos y `UNBUDGETED_INCOME` comparten el ingreso del mes, y cada cuenta de excedentes es una plata aparte. "Te queda para ahorrar" y el porcentaje del ingreso restan solo lo que sale del ingreso del mes. Lo que sobró del presupuesto, del ingreso y en las cuentas de excedentes es en parte la misma plata, así que crear un ahorro de uno de esos modos teniendo otro de otro de ellos lo advierte, sin impedirlo: sirve tener las opciones. Un dispositivo con la versión anterior resuelve los modos nuevos como `REMAINING_INCOME` del mes en curso hasta actualizarse, que es solo una cifra mostrada |
+| 139 | Se puede ahorrar al tiro lo que el presupuesto no va a usar del ingreso | `UNBUDGETED_INCOME`, en la interfaz "Lo que no voy a gastar este mes": el ingreso esperado del mes menos lo reservado y el sobregiro (decisión 94). Lo reservado es, por categoría, su presupuesto o lo gastado y comprometido si es más (`MonthFigures.reserved`), así que gastar dentro del presupuesto no lo mueve y solo baja si una categoría se pasa o se gasta en una sin presupuesto. Se ejecuta cuando llega el sueldo; depende de que el ingreso esté registrado o proyectado por una recurrencia |
+| 140 | Lo que quedó en una cuenta de excedentes se ahorra desde ella, un ahorro por cuenta | `SURPLUS`, en la interfaz "Lo que quedó en la cuenta de origen el mes pasado": el saldo con que la cuenta de origen cerró el mes anterior, con las reglas de `surplusBefore` (decisión 127), que ahora también da el de cada cuenta (`surplusByAccount`). Un ahorro sale de una sola cuenta, así que con varias de excedentes se crea uno por cada una, en vez de un ahorro que se ejecute como varios traspasos. El formulario exige que la cuenta de origen esté marcada; si se desmarca después, el ahorro toma 0 |
 
 ---
 
@@ -704,11 +707,21 @@ SavingSchedule
 
 Ejecutar una instancia es un traspaso (RF5) de la cuenta de origen a la de destino, que el usuario confirma y puede cambiar, con la categoría Ahorro por defecto. El traspaso apunta a la instancia (decisión 51), que queda `PAID` con lo que llegó a destino.
 
-`amountMode` cubre el *"monto fijo o calculado según presupuesto"* de RF10, más un tercer modo: `REMAINING_INCOME` ahorra lo que sobre del **ingreso esperado** del mes en vez de lo que sobre del presupuesto. Es más fiel a la realidad —el techo presupuestario es una decisión tuya, el sueldo es plata que existe— y depende de que las recurrencias de tipo `INCOME` proyecten ocurrencias.
+`amountMode` cubre el *"monto fijo o calculado según presupuesto"* de RF10, con cinco modos que dicen de qué plata sale cada instancia y cuándo conviene ejecutarla:
+
+| Modo | En la interfaz | Toma | De qué mes | Se ejecuta |
+|---|---|---|---|---|
+| `FIXED` | Un monto fijo | `amount` | El de la instancia | Cuando hay plata, como el día de pago |
+| `UNBUDGETED_INCOME` | Lo que no voy a gastar este mes | El ingreso esperado menos lo reservado por el presupuesto (decisión 139) | El de la instancia | Apenas llega el sueldo |
+| `REMAINING_BUDGET` | Lo que no gasté del presupuesto el mes pasado | Lo disponible | El anterior (decisión 138) | A inicios de mes |
+| `REMAINING_INCOME` | Lo que me sobró del ingreso el mes pasado | Lo que quedó del ingreso, menos lo que se ahorró de él | El anterior (decisión 138) | A inicios de mes |
+| `SURPLUS` | Lo que quedó en la cuenta de origen el mes pasado | El saldo de cierre de la cuenta de origen, que es de excedentes | El anterior (decisión 140) | A inicios de mes |
+
+Los que dependen del ingreso necesitan que esté registrado o que las recurrencias de tipo `INCOME` proyecten ocurrencias.
 
 `SavingSchedule` deliberadamente **no** tiene `typeId`: un ahorro no pertenece a ninguna categoría de gasto, y por eso sus cifras viven a nivel mes y no dentro de `comprometido(T, M)` (decisión 12).
 
-Restricción: los modos calculados (`REMAINING_BUDGET`, `REMAINING_INCOME`) exigen `currency = User.baseCurrency`, y con ellos `minAmount` y `maxAmount` van también en moneda base. Se resuelven a partir de cifras del mes que solo existen en moneda base, así que *"ahorra lo que sobre del presupuesto, pero en dólares"* no tiene un monto bien definido: dependería de la tasa del día de ejecución y el ahorro cambiaría de tamaño según cuándo se resuelva. `FIXED` sí funciona en cualquier moneda.
+Restricción: los modos calculados (todos menos `FIXED`) exigen `currency = User.baseCurrency`, y con ellos `minAmount` y `maxAmount` van también en moneda base. Se resuelven a partir de cifras del mes que solo existen en moneda base, así que *"ahorra lo que sobre del presupuesto, pero en dólares"* no tiene un monto bien definido: dependería de la tasa del día de ejecución y el ahorro cambiaría de tamaño según cuándo se resuelva. `FIXED` sí funciona en cualquier moneda.
 
 ### SharedSeries
 
@@ -850,7 +863,7 @@ erDiagram
 | `NotificationKind` | CONNECTION_ACCEPTED, CONNECTION_REJECTED, CONNECTION_BROKEN, DEBT_REJECTED, DEBT_DELETED |
 | `ScheduleStatus` | ACTIVE, PAUSED, FINISHED |
 | `OccurrenceStatus` | PENDING, PAID, SKIPPED |
-| `SavingAmountMode` | FIXED, REMAINING_BUDGET, REMAINING_INCOME |
+| `SavingAmountMode` | FIXED, UNBUDGETED_INCOME, REMAINING_BUDGET, REMAINING_INCOME, SURPLUS |
 | `SplitMode` | FIXED, PERCENT |
 | `AccountType` | CHECKING, SIGHT, SAVINGS, CREDIT_CARD, CREDIT_LINE |
 | `Recurrence` | DAILY, WEEKLY, MONTHLY, YEARLY |
@@ -1064,7 +1077,11 @@ sobregiro(M)        = Σ MAX(0, -saldo(C) al cierre de M - 1)
 quedaIngreso(M)     = ingresoEsperado(M) - gastadoMes(M) - comprometidoMes(M)
                     - sobregiro(M)
 
-quedaParaAhorrar(M) = quedaIngreso(M) - Σ ahorros de M, ejecutados y por ejecutar
+reservadoMes(M)     = Σ MAX(presupuestado(T, M), gastado(T, M) + comprometido(T, M))
+                        sobre los tipos de gasto (decisión 139)
+
+quedaParaAhorrar(M) = quedaIngreso(M) - Σ ahorros de M que salen de su ingreso,
+                        ejecutados y por ejecutar (FIXED y UNBUDGETED_INCOME, decisión 138)
 
 excedentes(M)       = Σ MAX(0, saldo(C) al cierre de M - 1)
                         donde C.countsInSurplus, en la moneda base,
@@ -1083,13 +1100,20 @@ En el Dashboard, lo comprometido de una categoría se separa en sus instancias, 
 
 ```
 FIXED            → amount
-REMAINING_BUDGET → disponibleMes(M)      - ahorros ya resueltos antes en M
-REMAINING_INCOME → quedaIngreso(M)       - ahorros ya resueltos antes en M
+UNBUDGETED_INCOME → ingresoEsperado(M) - reservadoMes(M) - sobregiro(M)
+                    - fijos y UNBUDGETED_INCOME ya resueltos antes en M
+REMAINING_BUDGET  → disponibleMes(M - 1)
+                    - REMAINING_BUDGET ya resueltos antes en M
+REMAINING_INCOME  → quedaIngreso(M - 1)
+                    - fijos y UNBUDGETED_INCOME ejecutados en M - 1
+                    - REMAINING_INCOME ya resueltos antes en M
+SURPLUS           → MAX(0, saldo(origen) al cierre de M - 1), si origen.countsInSurplus
+                    - SURPLUS de la misma cuenta ya resueltos antes en M
 ```
 
 Nunca baja de cero, se acota por `maxAmount`, y `minAmount` se respeta aunque no sobre nada (decisión 53). `FIXED` resuelve en la moneda del ahorro; los dos modos calculados resuelven directamente en moneda base, por la restricción de `SavingSchedule`.
 
-Los ahorros de un mismo mes se resuelven en orden de `scheduledDate`, y cada uno descuenta los anteriores. Sin esa regla, dos ahorros `REMAINING_BUDGET` en el mismo mes calcularían ambos sobre el mismo disponible y cada uno se llevaría el total.
+Los ahorros de un mismo mes se resuelven en orden de `scheduledDate`, y cada uno descuenta los anteriores que sacan de la misma plata (decisión 138). Sin esa regla, dos ahorros `REMAINING_BUDGET` en el mismo mes calcularían ambos sobre el mismo disponible y cada uno se llevaría el total. Lo del mes anterior descuenta solo lo ejecutado, sin resolver los pendientes de ese mes, para no encadenar un mes con el anterior hacia atrás.
 
 ### Notas
 

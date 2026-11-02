@@ -1,4 +1,4 @@
-import { shortfallBefore, surplusBefore } from "./accounts";
+import { shortfallBefore, surplusByAccount } from "./accounts";
 import { weighs } from "./debts";
 import { occurrenceShares } from "./recurrence";
 import { plannedBudget } from "./transactionTypes";
@@ -82,6 +82,13 @@ export interface MonthFigures {
     incomeLeft: number;
     /** What the accounts marked as surplus closed the month before with (decision 127). */
     surplus: number;
+    /** The same, account by account. */
+    surplusOf: Map<string, number>;
+    /**
+     * What the month's budget holds of the income: each category's budget, or
+     * what it spent and has committed when that is more (decision 139).
+     */
+    reserved: number;
     /** Root categories with a budget or movement that month. */
     categories: CategoryFigures[];
 }
@@ -408,15 +415,18 @@ export function monthFigures(
     let adjudicated = 0;
     let collectable = 0;
     let committed = 0;
+    let reserved = 0;
     for (const figures of own.values()) {
         planned += figures.planned ?? 0;
         spent += figures.spent;
         adjudicated += figures.adjudicated;
         collectable += figures.collectable;
         committed += figures.committed;
+        reserved += Math.max(figures.planned ?? 0, figures.spent + figures.committed);
     }
     const expectedIncome = income + pendingIncome;
     const shortfall = shortfallBefore(yearMonth, accounts, transactions, timezone, baseCurrency);
+    const surplusOf = surplusByAccount(yearMonth, accounts, transactions, timezone, baseCurrency);
     return {
         planned,
         spent,
@@ -430,7 +440,9 @@ export function monthFigures(
         expectedIncome,
         shortfall,
         incomeLeft: expectedIncome - spent - committed - shortfall,
-        surplus: surplusBefore(yearMonth, accounts, transactions, timezone, baseCurrency),
+        surplus: [...surplusOf.values()].reduce((sum, amount) => sum + amount, 0),
+        surplusOf,
+        reserved,
         categories,
     };
 }

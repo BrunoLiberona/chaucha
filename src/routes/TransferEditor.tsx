@@ -16,9 +16,13 @@ import {
 } from "../components/form";
 import { dayToText } from "../lib/dates";
 import { backTo, rememberedSearch } from "../lib/listSearch";
-import { monthFigures } from "../lib/budget";
 import { amountToText, formatAmountInput, formatMoney, parseAmount } from "../lib/money";
-import { SAVING_MODE_LABELS, occurrenceAmount, savingsOfMonth } from "../lib/savings";
+import {
+    SAVING_MODE_LABELS,
+    describeFunding,
+    occurrenceAmount,
+    savingsByMonth,
+} from "../lib/savings";
 import { cuotaNumber, cuotasOf, isEstimated, purchasesMissingValues } from "../lib/installments";
 import { isCuotaSetAside, setAsidePlan, type SetAsideWeek } from "../lib/setAsides";
 import { cuotaIds, pendingCuotas, statementFigures } from "../lib/statements";
@@ -200,13 +204,12 @@ export default function TransferEditor(): JSX.Element | null {
     let executable: Executable | undefined;
     if (ready && occurrence && saving) {
         const month = occurrence.date.slice(0, 7);
-        const figures = monthFigures(
-            month,
+        const resolved = savingsByMonth([month], {
             types,
             rules,
             monthBudgets,
             transactions,
-            {
+            scheduled: {
                 recurring,
                 purchases,
                 occurrences: [...occurrences, ...cuotas],
@@ -215,11 +218,16 @@ export default function TransferEditor(): JSX.Element | null {
             },
             debts,
             accounts,
-            user.timezone,
-            user.baseCurrency,
-        );
-        const resolved = savingsOfMonth(figures, month, savings, savingOccurrences);
-        executable = { occurrence, saving, amount: occurrenceAmount(occurrence, saving, resolved) };
+            timezone: user.timezone,
+            baseCurrency: user.baseCurrency,
+            savings,
+            occurrences: savingOccurrences,
+        }).get(month);
+        executable = {
+            occurrence,
+            saving,
+            amount: resolved ? occurrenceAmount(occurrence, saving, resolved) : 0,
+        };
     }
 
     // The statement being paid, while its card is active, and the one a
@@ -608,11 +616,11 @@ function ExecutableNotice({ executable }: { executable: Executable }): JSX.Eleme
                 <strong>{saving.name}</strong>
                 {saving.amountMode === "FIXED"
                     ? "."
-                    : `: ${SAVING_MODE_LABELS[saving.amountMode].toLowerCase()} del mes, ${formatMoney(amount, saving.currency)} ahora.`}
+                    : `: ${SAVING_MODE_LABELS[saving.amountMode].toLowerCase()}, ${formatMoney(amount, saving.currency)} ahora. ${describeFunding(saving.amountMode, occurrence.date.slice(0, 7))}.`}
             </span>
             {amount === 0 && (
                 <span className="mt-2 block">
-                    Este mes no queda nada que ahorrar.{" "}
+                    No queda nada que ahorrar.{" "}
                     <button
                         type="button"
                         className="font-medium underline underline-offset-2"
