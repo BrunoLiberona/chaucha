@@ -39,7 +39,7 @@ import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, Contact, Debt, DebtPaymentNotice, TransactionType, User } from "../types";
-import { BackLink, Badge, PageHeader, Segmented, TrashIcon } from "../components/ui";
+import { BackLink, Badge, PageHeader, PencilIcon, Segmented, TrashIcon } from "../components/ui";
 import { buttonClass } from "../lib/styles";
 
 /**
@@ -361,7 +361,7 @@ function DebtStatus({
                                         )}{" "}
                                         · {payment.name}
                                     </span>
-                                    <span className="shrink-0 tabular-nums">
+                                    <span className="flex shrink-0 items-center gap-2 tabular-nums">
                                         {money(
                                             Math.abs(
                                                 payment.items.reduce(
@@ -370,6 +370,7 @@ function DebtStatus({
                                                 ),
                                             ),
                                         )}
+                                        <PencilIcon />
                                     </span>
                                 </Link>
                             </li>
