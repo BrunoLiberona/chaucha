@@ -43,7 +43,16 @@ export const OWNED_COLUMNS: Partial<
     debts: [
         { columns: ["createdByUserId", "sharedId"], stamp: null },
         {
-            columns: ["name", "amount", "currency", "dueDate", "direction", "deletedAt", "status"],
+            columns: [
+                "name",
+                "amount",
+                "currency",
+                "date",
+                "dueDate",
+                "direction",
+                "deletedAt",
+                "status",
+            ],
             stamp: "termsAt",
         },
         { columns: ["approvalStatus"], stamp: "decisionAt" },

@@ -229,6 +229,7 @@ describe("pullChanges", () => {
                 currency: "CLP",
                 amount: 3000,
                 exchangeRate: 1,
+                date: "2026-10-01",
                 dueDate: null,
             });
             const mirror = {
@@ -284,6 +285,7 @@ describe("pullChanges", () => {
                 currency: "CLP",
                 amount: 3000,
                 exchangeRate: 1,
+                date: "2026-10-01",
                 dueDate: null,
             });
             const mirror = {
@@ -323,6 +325,7 @@ describe("pullChanges", () => {
                 currency: "CLP",
                 amount: 30000,
                 exchangeRate: 1,
+                date: "2026-10-01",
                 dueDate: null,
             });
             await db.outbox.clear();
@@ -553,6 +556,7 @@ describe("pullChanges", () => {
                 currency: "CLP",
                 amount: 10000,
                 exchangeRate: 1,
+                date: "2026-10-01",
                 dueDate: null,
             });
             await createTransaction(user.id, purchase(-3000), { paidDebtId: debt.id });
@@ -945,6 +949,7 @@ describe("pullChanges", () => {
                 currency: "CLP",
                 amount: 20000,
                 exchangeRate: 1,
+                date: "2026-10-01",
                 dueDate: null,
             });
             purgedInCloud("contacts", ana.id, "2026-10-14T18:00:00+00:00");

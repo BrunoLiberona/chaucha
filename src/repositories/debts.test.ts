@@ -106,6 +106,7 @@ function dentist(overrides: Partial<DebtInput> = {}): DebtInput {
         currency: "CLP",
         amount: 20000,
         exchangeRate: 1,
+        date: "2026-10-01",
         dueDate: "2026-10-20",
         ...overrides,
     };
@@ -177,6 +178,7 @@ describe("createDebt", () => {
             paidBaseAmount: 0,
             status: "OPEN",
             approvalStatus: "AUTO",
+            date: "2026-10-01",
             dueDate: "2026-10-20",
             paidAt: null,
             originId: null,
@@ -402,6 +404,23 @@ describe("paying a debt", () => {
 });
 
 describe("updateDebt", () => {
+    it("moves a debt of the user's own to the day given, but keeps an adjudicated one on its transaction's", async () => {
+        const debt = await createDebt(user.id, dentist());
+        await updateDebt(debt.id, dentist({ date: "2026-09-15" }));
+        expect((await stored(debt.id)).date).toBe("2026-09-15");
+
+        const transaction = await createTransaction(user.id, {
+            ...payment(0),
+            items: [line(salud.id, -30000, [{ contactId: ana.id, amount: 10000 }])],
+        });
+        const [adjudicated] = await debtsOfItem(transaction.items[0].id);
+        await updateDebt(adjudicated.id, {
+            ...dentist({ direction: "RECEIVABLE", amount: 10000, date: "2026-09-15" }),
+        });
+
+        expect((await stored(adjudicated.id)).date).toBe("2026-10-12");
+    });
+
     it("leaves the payments as they are, and a debt below them overpaid", async () => {
         const debt = await createDebt(user.id, dentist());
         const paid = await createTransaction(user.id, payment(-15000), { paidDebtId: debt.id });
@@ -452,6 +471,7 @@ describe("createInverseDebt", () => {
             amount: 8000,
             paidAmount: 0,
             status: "OPEN",
+            date: "2026-10-10",
             dueDate: null,
             originDebtId: debt.id,
         });
@@ -507,6 +527,79 @@ describe("cancelling and deleting", () => {
 });
 
 describe("adjudicating items", () => {
+    it("dates each debt on its transaction's day where the user lives, and moves it with the transaction", async () => {
+        // 23:00 of 30 September in Santiago, already October in UTC.
+        const transaction = await createTransaction(user.id, {
+            ...payment(0),
+            timestamp: "2026-10-01T02:00:00.000Z",
+            items: [line(supermercado.id, -30000, [{ contactId: ana.id, amount: 10000 }])],
+        });
+        const [debt] = await debtsOfItem(transaction.items[0].id);
+        expect(debt.date).toBe("2026-09-30");
+
+        // An edit that leaves the parts alone still carries them to the new day.
+        await updateTransaction(transaction.id, {
+            ...payment(0),
+            timestamp: "2026-10-15T15:00:00.000Z",
+            items: [{ ...line(supermercado.id, -30000), id: transaction.items[0].id }],
+        });
+
+        expect((await stored(debt.id)).date).toBe("2026-10-15");
+    });
+
+    it("takes the due date each part says, keeping its own when an edit says nothing", async () => {
+        const beto = await createContact(user.id, { name: "Beto" });
+        const transaction = await createTransaction(user.id, {
+            ...payment(0),
+            items: [
+                line(supermercado.id, -30000, [
+                    { contactId: ana.id, amount: 10000, dueDate: "2026-11-30" },
+                    { contactId: beto.id, amount: 10000, dueDate: null },
+                ]),
+            ],
+        });
+        const itemId = transaction.items[0].id;
+        const debts = await debtsOfItem(itemId);
+        const ofAna = debts.find((debt) => debt.contactId === ana.id);
+        const ofBeto = debts.find((debt) => debt.contactId === beto.id);
+        expect(ofAna?.dueDate).toBe("2026-11-30");
+        expect(ofBeto?.dueDate).toBeNull();
+
+        await updateTransaction(transaction.id, {
+            ...payment(0),
+            items: [
+                {
+                    ...line(supermercado.id, -30000, [
+                        { id: ofAna?.id, contactId: ana.id, amount: 10000 },
+                        {
+                            id: ofBeto?.id,
+                            contactId: beto.id,
+                            amount: 10000,
+                            dueDate: "2026-12-05",
+                        },
+                    ]),
+                    id: itemId,
+                },
+            ],
+        });
+
+        expect((await stored(ofAna?.id ?? "")).dueDate).toBe("2026-11-30");
+        expect((await stored(ofBeto?.id ?? "")).dueDate).toBe("2026-12-05");
+    });
+
+    it("refuses a part's due date that is not a day", async () => {
+        await expect(
+            createTransaction(user.id, {
+                ...payment(0),
+                items: [
+                    line(supermercado.id, -30000, [
+                        { contactId: ana.id, amount: 10000, dueDate: "30/11/2026" },
+                    ]),
+                ],
+            }),
+        ).rejects.toThrow("La fecha límite no es válida");
+    });
+
     it("turns each person's part of an item into a debt owed to the user, born from it", async () => {
         const transaction = await createTransaction(user.id, {
             ...payment(0),

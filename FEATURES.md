@@ -179,6 +179,7 @@ Tres notas sobre el orden:
     - [x] Al registrar una transacción simple, la aplicación crea automáticamente un único ítem con el monto y tipo ingresados, sin exponer el desglose al usuario.
     - [x] Todos los ítems de una transacción deben compartir la misma moneda.
     - [x] Asociar transacciones/ítems a otros usuarios para adjudicar deudas.
+    - [x] Cada parte adjudicada puede llevar una fecha límite, opcional, que es la de su deuda (decisión 143).
     - [x] Editar transacción, pudiendo modificar todas las propiedades, el desglose y las asociaciones a otros usuarios.
     - [x] Eliminar una transacción, eliminando en cascada el desglose y deudas asociadas.
     - [x] Toda transacción registra su origen: manual, pago de deuda (RF9), instancia de transacción recurrente (RF7), aporte a un ahorro (RF10), o pata de un traspaso (RF5).
@@ -195,6 +196,8 @@ Tres notas sobre el orden:
     - [x] **Bug: el formulario se reinicia al llegar por un enlace** (encontrado el 2026-10-07 con RF9, corregido el 2026-10-09 antes de RF11): cada editor llama al montarse a `load()` de los stores que usa, y `load()` ponía el estado en `loading` y vaciaba la lista aunque ya estuviera cargada, así que el formulario se desmontaba un instante y volvía con sus valores iniciales. Ahora cada store recuerda para qué usuario cargó: solo vacía y pasa a `loading` si es otro (para que la lista del anterior no se vea tras cambiar de sesión), y para el mismo relee en su lugar. Lo cubren una prueba por store, una de `TransactionEditor.test.tsx` que escribe mientras los stores se recargan bajo el formulario (sin el arreglo, el campo desaparece), y `e2e/rf9-local.spec.ts`, que ahora entra a las páginas de pago por el enlace.
     - [x] **Subida como unidad** (2026-10-14, con RF12): cada transacción sube con todos sus ítems, también los borrados, en una sola transacción de Postgres y sin `base_amount`. Lo cubren `push.test.ts`, `rows.test.ts` y `sync_push.test.sql`.
     - [x] **Bajada como unidad** (2026-10-15, con RF12): una transacción que este dispositivo también cambió se queda con la versión más nueva completa, y si gana la de la nube reemplaza el desglose local, ítems sin subir incluidos. Lo cubre `pull.test.ts`, y en navegador la compra editada sin conexión llegó con su monto nuevo al segundo dispositivo.
+    - [x] **Fecha límite de cada parte adjudicada** (2026-11-03, decisión 143): cada parte del editor de transacciones tiene su "Fecha límite", vacía por omisión, que llega a su deuda al crearla y al editarla; al pagar una instancia con reparto viene precargada con la fecha de la instancia. Lo cubren `debts.test.ts`, `schemas.test.ts` y `TransactionEditor.test.tsx`, que fallaban antes del cambio.
+    - [ ] **Fecha límite de una parte, en navegador:** falta adjudicar en la pasada manual una parte con fecha límite a una persona conectada y ver que la otra persona la tiene comprometida en ese mes.
 
 ## RF5: Registrar Traspasos entre Cuentas
 
@@ -229,6 +232,7 @@ Tres notas sobre el orden:
 - Criterios de Aceptación:
 
     - [x] Mostrar lista de transacciones de un mes en específico (seleccionable), pudiendo filtrar por período de fechas, nombre, tipo de transacción, cuenta, montos.
+    - [x] El período se elige primero como un mes, y aparte, como opción, como un rango personalizado de días que parte del mes que se deja (decisión 142).
     - [x] Mostrar presupuesto vs. gasto de un mes en específico, separando por presupuesto en general como también por tipo de transacción. El presupuesto en general es la suma de todos los presupuestos de dicho mes.
     - [x] Para cada tipo, distinguir tres cifras: presupuestado, gastado (transacciones ya registradas) y comprometido (deudas en contra pendientes e instancias recurrentes pendientes del mes).
     - [x] Tanto lo gastado como lo comprometido reflejan únicamente la parte propia de un gasto compartido: lo adjudicado a otra persona se descuenta, y la cifra no cambia al pagarse la instancia ni al cobrarse la deuda.
@@ -270,6 +274,8 @@ Tres notas sobre el orden:
     - [ ] **Excedentes, prueba manual:** falta marcar MercadoPago y ver en noviembre lo que cerró en octubre, junto a lo que queda para ahorrar.
     - [ ] **Deudas sin responder en navegador**: falta repasar con dos personas en producción el caso del sinfónico (una cuota repartida que la otra persona no ha aceptado) y el toggle en un teléfono.
     - [ ] **Sobregiro en navegador**: falta un e2e que deje una cuenta vista bajo cero en un mes y lo vea descontado en el siguiente.
+    - [x] **Período: un mes o un rango personalizado** (2026-11-03, decisión 142): el período sale del panel de filtros a un control propio arriba de la lista (`PeriodFilter`, `src/components/periodFilter.tsx`), que parte en "Un mes" con el selector de meses y ofrece "Rango personalizado", que se abre con el primer y el último día del mes que se deja; volver a "Un mes" vuelve a ese mes. El detalle de una facturación conserva su rango dentro del panel, porque su período es la facturación. Lo cubren `Transactions.test.tsx` y `e2e/rf6-local.spec.ts`; en Recurrentes y Deudas se usa el mismo control (ver RF7 y RF9).
+    - [ ] **Período en un teléfono:** falta ver en la pasada en el teléfono que el control de tres opciones se lee bien; en Playwright a 390 px de ancho "Rango personalizado" ocupa dos líneas.
     - [x] **Atajos de tarjeta de crédito** (2026-10-20, con RF2): cada facturación lista sus movimientos y lleva a la lista de movimientos filtrada por ella (`?facturacion=`), que reemplaza el mes y el rango de días (desde la decisión 125 el rango la acota); y compara lo que entró a otra cuenta en los mismos días con lo facturado (decisión 91). Lo cubren `movementFilters.test.ts`, `Transactions.test.tsx`, `StatementDetail.test.tsx` y el primer caso de `e2e/rf2-statements-local.spec.ts`.
 
 ## RF7: Gestionar Transacciones Recurrentes
@@ -305,6 +311,7 @@ Tres notas sobre el orden:
     - [x] **Prueba manual** (2026-10-06): en modo local, sin observaciones.
     - [x] **Reparto** (2026-10-07, con RF8): una recurrencia de gasto se reparte con personas del círculo por monto fijo o porcentaje, una vez por persona y sin pasar de 100 en porcentajes; el editor muestra la parte propia, el comprometido descuenta lo de los demás, la lista de instancias muestra la parte de cada uno, y cada persona ve lo que le tocará instancia por instancia. Lo cubren `recurring.test.ts`, `recurrence.test.ts`, `budget.test.ts`, `RecurringEditor.test.tsx`, `Occurrences.test.tsx`, `Contacts.test.tsx`, `rls_contacts.test.sql` y `e2e/rf8-local.spec.ts`.
     - [x] **Deudas del reparto** (2026-10-07, con RF9): pagar una instancia con reparto crea una deuda a favor por persona, con fecha límite en la instancia y calculada sobre lo que se pagó de verdad; el editor la muestra precargada y se puede ajustar para ese pago. Editar el reparto después no toca las deudas ya generadas. Lo cubren `debts.test.ts` y `TransactionEditor.test.tsx`.
+    - [x] **Vencimientos por mes** (2026-11-03, decisión 142): la lista de instancias tiene arriba el control de período, "Vencimiento", que parte en "Todas" con la vista agrupada de siempre y ofrece un mes o un rango personalizado; con cualquiera de los dos no se pliega nada. El mes viaja en la URL (`?mes=`). Lo cubren `occurrenceFilters.test.ts` y `Occurrences.test.tsx`, que fallaban antes del cambio.
     - [x] **Sincronización:** recurrencias e instancias suben y bajan desde RF12, y el choque del `UNIQUE (recurringTransactionId, scheduledDate)` se descarta sin error en `push_changes` (2026-10-14). `PAID` se deriva del pago y le gana a `SKIPPED` y a `PENDING`, en la nube y en cada dispositivo; sin pago vuelve a pendiente (2026-10-16, `sync_conflicts.test.sql`, `pull.test.ts`).
 
 ## RF8: Gestionar Personas
@@ -375,7 +382,10 @@ Tres notas sobre el orden:
     - [x] Las transacciones que pagan una deuda a favor no se contabilizan en ningún presupuesto, por estar ya descontadas en el mes del gasto original. Sí afectan el saldo de la cuenta.
     - [x] Rechazar o anular una deuda a favor devuelve a la categoría, en su mes de origen, lo que no se cobró (decisión 50), advirtiendo al usuario que se van a mover cifras de un mes pasado.
     - [x] Una deuda a favor puede originarse automáticamente al pagar una instancia de una recurrencia con reparto (RF7).
-    - [x] Filtrar la lista de deudas por un rango de fechas, mostrando el total de lo que falta de las deudas mostradas: lo que te deben, lo que debes y el neto. La fecha de una deuda adjudicada es la de la transacción de su ítem; la de cualquier otra, el día en que se registró.
+    - [x] Filtrar la lista de deudas por un mes o un rango de fechas, mostrando el total de lo que falta de las deudas mostradas: lo que te deben, lo que debes y el neto. La fecha de una deuda adjudicada es la de la transacción de su ítem; la de cualquier otra, la que dice la deuda, que parte en el día en que se registra.
+    - [x] Toda deuda tiene una fecha, el día en que nació, que el espejo de una deuda compartida recibe de quien la creó, aunque no vea su transacción (decisión 141).
+    - [x] El filtro por fecha dice qué fecha filtra: la de la deuda o su fecha límite (decisión 142).
+    - [x] La fecha límite se puede indicar en todo lugar donde nace una deuda: al registrarla, al editarla y al adjudicarla desde un movimiento (decisión 143).
 
 - Verificación:
 
@@ -394,6 +404,10 @@ Tres notas sobre el orden:
     - [ ] **Adjudicar desde el pago, en navegador:** falta pagar una deuda adjudicando una parte en la pasada manual y ver que la parte propia es la que queda en el presupuesto.
     - [x] **Filtro por fecha y total de lo mostrado** (2026-10-24): `debtDays` fecha cada deuda por la transacción de su ítem o por su registro, en la zona del usuario; el rango Desde/Hasta incluye sus dos extremos, viaja en la URL (`?desde=`, `?hasta=`) y cualquiera de los dos puede quedar abierto; el total suma lo que falta de las deudas mostradas en moneda base, sin contar las anuladas. Lo cubren `debts.test.ts` y `Debts.test.tsx`, que fallaban antes del cambio.
     - [ ] **Filtro por fecha, en navegador:** falta filtrar en la pasada manual una deuda adjudicada registrada después de su compra y ver que entra por el día de la compra, con el total de lo mostrado.
+    - [x] **Fecha guardada y filtro por mes** (2026-11-03, decisiones 141 y 142): `Debt.date` reemplaza a `debtDays`. El repositorio la toma de la transacción al adjudicar y la mueve con ella aunque la edición no toque las partes; en una deuda propia es la que se escribe, y en una adjudicada el formulario la muestra sin dejarla cambiar. La lista filtra por un mes, un rango o todas las fechas, según la fecha de la deuda o su fecha límite, y lee el `?vence=` de los enlaces viejos del resumen. La réplica pasa a la versión 23, que fecha las deudas que ya había, olvida la marca de las condiciones de los espejos y vuelve a bajar las deudas. Lo cubren `debts.test.ts` (biblioteca y repositorio), `db.test.ts`, `schemas.test.ts`, `rows.test.ts` y `Debts.test.tsx`, que fallaban antes del cambio; la suite completa pasa 1399 de 1399.
+    - [x] **Fecha del espejo en Postgres** (2026-11-03): con `0027_debt_dates.sql` aplicada al stack local, `sync_debt_dates.test.sql` pasa 9 de 9 y las 22 suites 481 de 481. Comprueba que una deuda subida sin fecha por un dispositivo con la versión anterior la toma de su transacción, o de su registro, o conserva la que tenía sin cambiar sus condiciones; que el espejo nace con la fecha de quien la creó y la sigue, y que la contraparte no la mueve. Los 16 casos de `e2e/cloud` siguen pasando.
+    - [x] **Fecha del espejo contra el proyecto real** (2026-11-03): `0027_debt_dates.sql` aplicada en producción con `supabase db push --remote`; `supabase test db --remote` pasa `sync_debt_dates` 9 de 9, y las 22 suites 481 de 481. El usuario revisó en local, contra el proyecto real, cómo se ven el período, el "Según" y las fechas de cada deuda.
+    - [ ] **Fecha del espejo con dos personas:** falta que alguien adjudique a una persona conectada un gasto de un mes anterior y que esa persona encuentre la deuda en el mes del gasto.
 
 ## RF10: Gestionar Ahorros
 

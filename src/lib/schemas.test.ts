@@ -667,16 +667,22 @@ describe("transactionSchema", () => {
                     ...simple.items[0],
                     amount: "10.000",
                     shares: [
-                        { id: "debt-1", contactId: "ana", mode: "PERCENT", value: "33,33" },
-                        { id: "", contactId: "beto", mode: "FIXED", value: "2.500" },
+                        {
+                            id: "debt-1",
+                            contactId: "ana",
+                            mode: "PERCENT",
+                            value: "33,33",
+                            dueDate: "30/11/2026",
+                        },
+                        { id: "", contactId: "beto", mode: "FIXED", value: "2.500", dueDate: "" },
                     ],
                 },
             ],
         });
 
         expect(parsed.items[0].shares).toEqual([
-            { id: "debt-1", contactId: "ana", amount: 3333 },
-            { id: undefined, contactId: "beto", amount: 2500 },
+            { id: "debt-1", contactId: "ana", amount: 3333, dueDate: "2026-11-30" },
+            { id: undefined, contactId: "beto", amount: 2500, dueDate: null },
         ]);
     });
 
@@ -688,8 +694,8 @@ describe("transactionSchema", () => {
                     ...simple.items[0],
                     amount: "10.000",
                     shares: [
-                        { id: "", contactId: "ana", mode: "PERCENT", value: "60" },
-                        { id: "", contactId: "beto", mode: "FIXED", value: "5.000" },
+                        { id: "", contactId: "ana", mode: "PERCENT", value: "60", dueDate: "" },
+                        { id: "", contactId: "beto", mode: "FIXED", value: "5.000", dueDate: "" },
                     ],
                 },
             ],
@@ -709,14 +715,26 @@ describe("transactionSchema", () => {
             items: [
                 {
                     ...simple.items[0],
-                    shares: [{ id: "", contactId: "", mode: "PERCENT" as const, value: "120" }],
+                    shares: [
+                        {
+                            id: "",
+                            contactId: "",
+                            mode: "PERCENT" as const,
+                            value: "120",
+                            dueDate: "31/09/2026",
+                        },
+                    ],
                 },
             ],
         };
 
         expect(
             transactionSchema.safeParse(broken).error?.issues.map((issue) => issue.path.join(".")),
-        ).toEqual(["items.0.shares.0.contactId", "items.0.shares.0.value"]);
+        ).toEqual([
+            "items.0.shares.0.contactId",
+            "items.0.shares.0.value",
+            "items.0.shares.0.dueDate",
+        ]);
         expect(transactionSchema.parse({ ...broken, direction: "IN" }).items[0].shares).toEqual([]);
     });
 });
@@ -731,10 +749,11 @@ describe("debtSchema", () => {
         baseCurrency: "CLP",
         exchangeRate: "",
         amount: "20.000",
+        date: "01/10/2026",
         dueDate: "20/10/2026",
     };
 
-    it("reads the amount positive, the due date as a day and the base currency at 1", () => {
+    it("reads the amount positive, the date and due date as days and the base currency at 1", () => {
         expect(debtSchema.parse(debt)).toEqual({
             direction: "PAYABLE",
             name: "Dentista",
@@ -743,8 +762,15 @@ describe("debtSchema", () => {
             currency: "CLP",
             amount: 20000,
             exchangeRate: 1,
+            date: "2026-10-01",
             dueDate: "2026-10-20",
         });
+    });
+
+    it("needs the day the debt arose, on its field", () => {
+        expect(
+            debtSchema.safeParse({ ...debt, date: "" }).error?.issues.map((issue) => issue.path),
+        ).toEqual([["date"]]);
     });
 
     it("leaves the due date out when there is none, so it weighs on no month", () => {

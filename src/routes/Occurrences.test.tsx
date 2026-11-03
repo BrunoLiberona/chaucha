@@ -435,4 +435,23 @@ describe("the occurrences", () => {
         await events.selectOptions(screen.getByLabelText("Estado"), "");
         expect(rows()).toHaveLength(2);
     });
+
+    it("show one month of due dates at a time once chosen, and every month folded again on asking", async () => {
+        const events = userEvent.setup();
+        renderAt("/recurrentes?estado=todas");
+        expect(screen.getByRole("radio", { name: "Todas" })).toBeChecked();
+
+        await events.click(screen.getByRole("radio", { name: "Un mes" }));
+        await events.click(screen.getByRole("button", { name: "Mes siguiente" }));
+
+        // A month is the user's own grouping, so nothing is folded.
+        expect(screen.getByText("noviembre de 2026")).toBeInTheDocument();
+        expect(rows().map((row) => row.textContent)).toEqual([
+            expect.stringContaining("05/11/2026"),
+        ]);
+        expect(screen.queryByText(/^Meses anteriores/)).not.toBeInTheDocument();
+
+        await events.click(screen.getByRole("radio", { name: "Todas" }));
+        expect(group(/^Próximos meses/)).toHaveTextContent("Próximos meses (2)");
+    });
 });

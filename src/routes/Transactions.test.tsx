@@ -493,16 +493,33 @@ describe("month and filters", () => {
         expect(screen.getByRole("option", { name: "🧾 Kiosco (eliminada)" })).toBeInTheDocument();
     });
 
-    it("replaces the month with a range of days", async () => {
+    it("replaces the month with a custom range of days, which starts as the month left", async () => {
         const events = userEvent.setup();
-        renderList();
+        renderList("/movimientos?mes=2026-09");
+        expect(screen.getByRole("radio", { name: "Un mes" })).toBeChecked();
 
-        await events.click(screen.getByText("Filtros"));
+        await events.click(screen.getByRole("radio", { name: "Rango personalizado" }));
+        expect(screen.getByLabelText(/^Desde/)).toHaveValue("01/09/2026");
+        expect(screen.getByLabelText(/^Hasta/)).toHaveValue("30/09/2026");
+        expect(screen.queryByRole("button", { name: "Mes anterior" })).not.toBeInTheDocument();
+
+        await events.clear(screen.getByLabelText(/^Desde/));
         await events.type(screen.getByLabelText(/^Desde/), "28092026");
+        await events.clear(screen.getByLabelText(/^Hasta/));
         await events.type(screen.getByLabelText(/^Hasta/), "28092026");
 
         expect(shownNames()).toEqual(["Gas", "Café", "Ferretería"]);
-        expect(screen.queryByRole("button", { name: "Mes anterior" })).not.toBeInTheDocument();
+    });
+
+    it("goes back to one month at a time from a range, on the month it was on", async () => {
+        const events = userEvent.setup();
+        renderList("/movimientos?mes=2026-09&desde=2026-09-28&hasta=2026-09-28");
+        expect(screen.getByRole("radio", { name: "Rango personalizado" })).toBeChecked();
+
+        await events.click(screen.getByRole("radio", { name: "Un mes" }));
+
+        expect(screen.getByText("septiembre de 2026")).toBeInTheDocument();
+        expect(screen.queryByLabelText(/^Desde/)).not.toBeInTheDocument();
     });
 
     it("narrows by name as it is typed, and by amount without sign", async () => {

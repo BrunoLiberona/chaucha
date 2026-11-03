@@ -1,4 +1,5 @@
 import { normalize } from "./movementFilters";
+import { inPeriod, type Period } from "./period";
 import { timestampToDay } from "./transactions";
 import type {
     Contact,
@@ -6,8 +7,6 @@ import type {
     DebtDirection,
     DebtPermission,
     DebtStatus,
-    Transaction,
-    TransactionItem,
     TransactionType,
     YearMonth,
 } from "../types";
@@ -119,27 +118,27 @@ export const NO_CONTACT = "sin-persona";
 
 /**
  * What the list of debts shows (RF9). A null direction shows both, and a null
- * state every state. `due` is the month of the due date, and `origin` the
- * month of the item a debt was adjudicated from, which is where it weighs on
- * the budget. `from` and `to` bound the day of each debt (`debtDays`), as
- * `YYYY-MM-DD` where the user lives; either end can be left open.
+ * state every state. The period narrows the debts by the date `dateField`
+ * says (decision 142): the day each one arose (`Debt.date`), or its due date,
+ * which leaves out those without one. `origin` is the month of the item a
+ * debt was adjudicated from, which is where it weighs on the budget, and
+ * keeps only those.
  */
-export interface DebtFilters {
+export interface DebtFilters extends Period {
     direction: DebtDirection | null;
     state: "OPEN" | "SETTLED" | null;
     contactId: string | null;
     typeId: string | null;
-    due: YearMonth | null;
+    dateField: "DATE" | "DUE";
     origin: YearMonth | null;
-    from: string | null;
-    to: string | null;
     name: string;
 }
 
 /**
  * The filters a URL carries, so a link can open the list already filtered.
  * Anything malformed is ignored rather than failing, and the state defaults
- * to the debts still owed, which is what the list is for.
+ * to the debts still owed, which is what the list is for. `vence`, which the
+ * monthly summary used to link with, still reads as the due date's month.
  */
 export function readDebtFilters(params: URLSearchParams): DebtFilters {
     /**
@@ -154,16 +153,18 @@ export function readDebtFilters(params: URLSearchParams): DebtFilters {
     const day = /^\d{4}-\d{2}-\d{2}$/;
     const direction = params.get("tipo");
     const state = params.get("estado");
+    const due = matching("vence", month);
     return {
         direction:
             direction === "a-favor" ? "RECEIVABLE" : direction === "en-contra" ? "PAYABLE" : null,
         state: state === "todas" ? null : state === "saldadas" ? "SETTLED" : "OPEN",
         contactId: matching("persona", /^.+$/),
         typeId: matching("categoria", /^.+$/),
-        due: matching("vence", month),
-        origin: matching("origen", month),
+        dateField: due !== null || params.get("fecha") === "limite" ? "DUE" : "DATE",
+        month: matching("mes", month) ?? due,
         from: matching("desde", day),
         to: matching("hasta", day),
+        origin: matching("origen", month),
         name: params.get("nombre") ?? "",
     };
 }
@@ -181,51 +182,37 @@ export function writeDebtFilters(filters: DebtFilters): URLSearchParams {
     }
     if (filters.contactId) params.set("persona", filters.contactId);
     if (filters.typeId) params.set("categoria", filters.typeId);
-    if (filters.due) params.set("vence", filters.due);
-    if (filters.origin) params.set("origen", filters.origin);
+    if (filters.dateField === "DUE") params.set("fecha", "limite");
+    if (filters.month) params.set("mes", filters.month);
     if (filters.from) params.set("desde", filters.from);
     if (filters.to) params.set("hasta", filters.to);
+    if (filters.origin) params.set("origen", filters.origin);
     if (filters.name.trim() !== "") params.set("nombre", filters.name);
     return params;
 }
 
 /**
- * The day of each debt where the user lives: for an adjudicated one, that of
- * the transaction its item belongs to, whose month is where it weighs on the
- * budget (MODEL.md § Reglas de cálculo); for any other, the day it was
- * registered.
+ * The day a debt arose (decision 141). A row pulled before the cloud had the
+ * column may lack it, and falls on the day it was registered.
  */
-export function debtDays(
-    debts: Debt[],
-    transactions: (Transaction & { items: TransactionItem[] })[],
+export function debtDay(
+    debt: Pick<Debt, "createdAt"> & { date?: string },
     timezone: string,
-): Map<string, string> {
-    const dayOfItem = new Map<string, string>();
-    for (const transaction of transactions) {
-        const day = timestampToDay(transaction.timestamp, timezone);
-        for (const item of transaction.items) dayOfItem.set(item.id, day);
-    }
-
-    return new Map(
-        debts.map((debt) => [
-            debt.id,
-            (debt.originId === null ? undefined : dayOfItem.get(debt.originId)) ??
-                timestampToDay(debt.createdAt, timezone),
-        ]),
-    );
+): string {
+    return debt.date ?? timestampToDay(debt.createdAt, timezone);
 }
 
 /**
  * The live debts that pass every filter: by due date, those without one
  * last. A category includes its subcategories, a person a purged one through
  * `NO_CONTACT`, and a name matches ignoring case and accents. Settled means
- * paid or cancelled. `days` holds the day of each debt, from `debtDays`.
+ * paid or cancelled.
  */
 export function filterDebts(
     debts: Debt[],
     filters: DebtFilters,
     types: TransactionType[],
-    days: Map<string, string>,
+    timezone: string,
 ): Debt[] {
     const typeIds = filters.typeId
         ? new Set([
@@ -235,6 +222,7 @@ export function filterDebts(
         : null;
     const contactId = filters.contactId === NO_CONTACT ? null : filters.contactId;
     const name = normalize(filters.name.trim());
+    const dated = filters.month !== null || filters.from !== null || filters.to !== null;
 
     return debts
         .filter((debt) => {
@@ -245,18 +233,18 @@ export function filterDebts(
             if (filters.state === "SETTLED" && open) return false;
             if (filters.contactId !== null && debt.contactId !== contactId) return false;
             if (typeIds && !typeIds.has(debt.typeId)) return false;
-            if (filters.due !== null && !(debt.dueDate ?? "").startsWith(filters.due)) {
-                return false;
-            }
-            const day = days.get(debt.id) ?? "";
+
+            // The period, on the date chosen; one without a due date has no
+            // day to fall in.
+            const day = debtDay(debt, timezone);
+            const filtered = filters.dateField === "DUE" ? debt.dueDate : day;
+            if (dated && (filtered === null || !inPeriod(filtered, filters))) return false;
             if (
                 filters.origin !== null &&
                 (debt.originId === null || !day.startsWith(filters.origin))
             ) {
                 return false;
             }
-            if (filters.from !== null && day < filters.from) return false;
-            if (filters.to !== null && day > filters.to) return false;
             return name === "" || normalize(debt.name).includes(name);
         })
         .sort(

@@ -109,7 +109,9 @@ test("commits what is owed, pays it in parts, and keeps what was adjudicated out
     await expect(page.getByLabel("Monto (CLP)")).toHaveValue("20.000");
     await page.getByLabel("Monto (CLP)").fill("5000");
     await page.getByRole("button", { name: "Registrar pago" }).click();
-    await expect(page.getByText("Pagada en parte · vence el 20/10/2026")).toBeVisible();
+    await expect(
+        page.getByText(/^Pagada en parte · del \d\d\/\d\d\/\d{4} · vence el 20\/10\/2026$/),
+    ).toBeVisible();
     await expect(page.getByText("Queda", { exact: true }).locator("xpath=..")).toContainText(
         "$15.000",
     );
@@ -142,7 +144,7 @@ test("commits what is owed, pays it in parts, and keeps what was adjudicated out
     // the editor shows: wait for its heading before typing.
     await expect(page.getByRole("heading", { name: /^(Pagar|Cobrar) deuda$/ })).toBeVisible();
     await page.getByRole("button", { name: "Registrar cobro" }).click();
-    await expect(page.getByText(/^Pagada · saldada el/)).toBeVisible();
+    await expect(page.getByText(/^Pagada · del \d\d\/\d\d\/\d{4} · saldada el/)).toBeVisible();
     await page.goto("/dashboard");
     await expect(summary(page)).toContainText(/Gastado\s*\$25\.000/);
     await page.goto("/cuentas");

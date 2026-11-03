@@ -967,6 +967,7 @@ function aDebt(id: string, overrides: Partial<Debt> = {}): Debt {
         paidBaseAmount: 0,
         status: "OPEN",
         approvalStatus: "AUTO",
+        date: "2026-10-01",
         dueDate: null,
         paidAt: null,
         originId: null,
@@ -991,6 +992,7 @@ describe("adjudicating part of a line", () => {
         const part = screen.getByRole("group", { name: "Parte 1" });
         await events.selectOptions(within(part).getByLabelText("Persona"), "ana");
         await events.type(within(part).getByLabelText("Monto (CLP)"), "10000");
+        await events.type(within(part).getByLabelText(/^Fecha límite/), "30112026");
 
         expect(screen.getByText(/^Tu parte/)).toHaveTextContent("Tu parte $20.000");
         await events.click(screen.getByRole("button", { name: "Registrar transacción" }));
@@ -999,7 +1001,38 @@ describe("adjudicating part of a line", () => {
                 items: [
                     expect.objectContaining({
                         amount: -30000,
-                        shares: [{ id: undefined, contactId: "ana", amount: 10000 }],
+                        shares: [
+                            {
+                                id: undefined,
+                                contactId: "ana",
+                                amount: 10000,
+                                dueDate: "2026-11-30",
+                            },
+                        ],
+                    }),
+                ],
+            }),
+        );
+    });
+
+    it("leaves a part without a due date when none is typed", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        await events.type(screen.getByLabelText("Nombre"), "Líder");
+        await events.selectOptions(screen.getByLabelText("Categoría"), "super");
+        await events.type(screen.getAllByLabelText("Monto (CLP)")[0], "30000");
+        await events.click(screen.getByRole("button", { name: "Adjudicar a alguien" }));
+        const part = screen.getByRole("group", { name: "Parte 1" });
+        await events.selectOptions(within(part).getByLabelText("Persona"), "ana");
+        await events.type(within(part).getByLabelText("Monto (CLP)"), "10000");
+        await events.click(screen.getByRole("button", { name: "Registrar transacción" }));
+
+        expect(actions.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                items: [
+                    expect.objectContaining({
+                        shares: [{ id: undefined, contactId: "ana", amount: 10000, dueDate: null }],
                     }),
                 ],
             }),
@@ -1009,7 +1042,12 @@ describe("adjudicating part of a line", () => {
     it("starts from the debts already born from each line", () => {
         useDebts.setState({
             debts: [
-                aDebt("lider-ana", { direction: "RECEIVABLE", originId: "lider-0", amount: 10000 }),
+                aDebt("lider-ana", {
+                    direction: "RECEIVABLE",
+                    originId: "lider-0",
+                    amount: 10000,
+                    dueDate: "2026-10-20",
+                }),
             ],
         });
         renderAt("/movimientos/lider");
@@ -1017,6 +1055,7 @@ describe("adjudicating part of a line", () => {
         const part = screen.getByRole("group", { name: "Parte 1" });
         expect(within(part).getByLabelText("Persona")).toHaveValue("ana");
         expect(within(part).getByLabelText("Monto (CLP)")).toHaveValue("10.000");
+        expect(within(part).getByLabelText(/^Fecha límite/)).toHaveValue("20/10/2026");
     });
 
     it("offers no part of money coming in", async () => {
@@ -1066,6 +1105,8 @@ describe("paying a shared occurrence", () => {
         const part = screen.getByRole("group", { name: "Parte 1" });
         expect(within(part).getByLabelText("Persona")).toHaveValue("ana");
         expect(within(part).getByLabelText("Porcentaje")).toHaveValue("50");
+        // Due when the occurrence is, moved to the 3rd, as the person's part of it.
+        expect(within(part).getByLabelText(/^Fecha límite/)).toHaveValue("03/10/2026");
 
         const amount = screen.getByLabelText("Monto (CLP)");
         await events.clear(amount);
@@ -1077,7 +1118,14 @@ describe("paying a shared occurrence", () => {
             expect.objectContaining({
                 items: [
                     expect.objectContaining({
-                        shares: [{ id: undefined, contactId: "ana", amount: 200000 }],
+                        shares: [
+                            {
+                                id: undefined,
+                                contactId: "ana",
+                                amount: 200000,
+                                dueDate: "2026-10-03",
+                            },
+                        ],
                     }),
                 ],
             }),
@@ -1132,7 +1180,7 @@ describe("paying a debt", () => {
                 items: [
                     expect.objectContaining({
                         amount: -15000,
-                        shares: [{ id: undefined, contactId: "ana", amount: 5000 }],
+                        shares: [{ id: undefined, contactId: "ana", amount: 5000, dueDate: null }],
                     }),
                 ],
             }),

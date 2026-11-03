@@ -803,7 +803,7 @@ function CategoryRow({
                     )}
                     {committedDebts > 0 && (
                         <Link
-                            to={`/deudas?tipo=en-contra&vence=${month}&categoria=${type.id}`}
+                            to={`/deudas?tipo=en-contra&fecha=limite&mes=${month}&categoria=${type.id}`}
                             className={detail}
                         >
                             {money(committedDebts)} en deudas por pagar

@@ -102,6 +102,7 @@ function shown(query: string): string[] {
 describe("readOccurrenceFilters", () => {
     it("shows what is pending when the URL says nothing", () => {
         expect(readOccurrenceFilters(new URLSearchParams())).toEqual({
+            month: null,
             from: null,
             to: null,
             status: "PENDING",
@@ -114,6 +115,7 @@ describe("readOccurrenceFilters", () => {
 
     it("reads back the same filters it wrote, and ignores malformed days", () => {
         const filters: OccurrenceFilters = {
+            month: "2026-09",
             from: "2026-10-01",
             to: "2026-10-31",
             status: null,
@@ -125,6 +127,7 @@ describe("readOccurrenceFilters", () => {
 
         expect(readOccurrenceFilters(writeOccurrenceFilters(filters))).toEqual(filters);
         expect(readOccurrenceFilters(new URLSearchParams("desde=ayer")).from).toBeNull();
+        expect(readOccurrenceFilters(new URLSearchParams("mes=2026-13")).month).toBeNull();
         expect(writeOccurrenceFilters({ ...filters, status: "PENDING" }).has("estado")).toBe(false);
     });
 
@@ -146,6 +149,20 @@ describe("filterOccurrences", () => {
         expect(shown("estado=pagada")).toEqual(["arriendo-2026-10-05"]);
         expect(shown("estado=omitida")).toEqual(["arriendo-2026-12-05"]);
         expect(shown("estado=todas")).toHaveLength(4);
+    });
+
+    it("filters by the month an occurrence is due", () => {
+        expect(shown("estado=todas&mes=2026-11")).toEqual([
+            "isapre-2026-11-01",
+            "arriendo-2026-11-05",
+        ]);
+    });
+
+    it("filters by a range of due dates, which replaces the month", () => {
+        expect(shown("estado=todas&mes=2026-10&desde=2026-11-01&hasta=2026-11-30")).toEqual([
+            "isapre-2026-11-01",
+            "arriendo-2026-11-05",
+        ]);
     });
 
     it("filters by a range of due dates", () => {

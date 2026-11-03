@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import DebtEditor from "./DebtEditor";
 import Debts from "./Debts";
+import { dayToText } from "../lib/dates";
+import { timestampToDay } from "../lib/transactions";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useContacts } from "../stores/contacts";
@@ -82,6 +84,7 @@ function aDebt(id: string, overrides: Partial<Debt> = {}): Debt {
         paidBaseAmount: 0,
         status: "OPEN",
         approvalStatus: "AUTO",
+        date: "2026-10-01",
         dueDate: "2026-10-20",
         paidAt: null,
         originId: null,
@@ -250,7 +253,7 @@ describe("the list", () => {
         expect(totals).toHaveTextContent("Debes$35.000");
         expect(listed()).toEqual(["Dentista", "Préstamo", "Noviembre"]);
         expect(screen.getByRole("link", { name: /Dentista/ })).toHaveTextContent(
-            "Debes · Ana · vence 20/10/2026",
+            "Debes · Ana · del 01/10/2026 · vence 20/10/2026",
         );
         expect(screen.getByRole("link", { name: /Dentista/ })).toHaveTextContent(
             "$15.000Pagada en parte · de $20.000",
@@ -260,37 +263,78 @@ describe("the list", () => {
         );
     });
 
-    it("opens narrowed down as the month's summary links to it, until asked for every month", async () => {
+    it("opens on the month of the due dates the month's summary links to, until asked for every date", async () => {
         const events = userEvent.setup();
+        renderAt("/deudas?tipo=en-contra&fecha=limite&mes=2026-10&categoria=salud");
+
+        expect(listed()).toEqual(["Dentista"]);
+        expect(screen.getByRole("radio", { name: "Un mes" })).toBeChecked();
+        expect(screen.getByText("octubre de 2026")).toBeInTheDocument();
+        expect(screen.getByLabelText(/^Según/)).toHaveValue("DUE");
+
+        await events.click(screen.getByRole("radio", { name: "Todas" }));
+        expect(listed()).toEqual(["Dentista", "Noviembre"]);
+        expect(screen.queryByLabelText(/^Según/)).not.toBeInTheDocument();
+    });
+
+    it("still opens a remembered link with the due month the summary used to send", () => {
         renderAt("/deudas?tipo=en-contra&vence=2026-10&categoria=salud");
 
         expect(listed()).toEqual(["Dentista"]);
-        expect(screen.getByText(/Vencen en octubre de 2026/)).toBeInTheDocument();
-
-        await events.click(screen.getByRole("button", { name: "Ver todos los meses" }));
-        expect(listed()).toEqual(["Dentista", "Noviembre"]);
+        expect(screen.getByLabelText(/^Según/)).toHaveValue("DUE");
     });
 
-    it("narrows by the day of each debt and totals what is left of the ones shown", async () => {
+    it("steps through the months by the day each debt arose, a mirror on the day its creator spent", async () => {
         const events = userEvent.setup();
         useDebts.setState({
             debts: [
-                aDebt("Septiembre", { createdAt: "2026-09-10T15:00:00.000Z" }),
+                aDebt("Septiembre", { date: "2026-09-10" }),
+                // Registered by Beto in October for a September lunch: the
+                // mirror carries the day of Beto's transaction.
+                aDebt("Del almuerzo de Beto", {
+                    date: "2026-09-28",
+                    createdByUserId: "user-2",
+                    sharedId: "su-deuda",
+                    createdAt: "2026-10-03T15:00:00.000Z",
+                }),
+                aDebt("Octubre", { date: "2026-10-03" }),
+            ],
+        });
+        renderAt("/deudas?mes=2026-10");
+
+        expect(listed()).toEqual(["Octubre"]);
+        expect(screen.getByLabelText(/^Según/)).toHaveValue("DATE");
+
+        await events.click(screen.getByRole("button", { name: "Mes anterior" }));
+        expect(screen.getByText("septiembre de 2026")).toBeInTheDocument();
+        expect(listed()).toEqual(["Septiembre", "Del almuerzo de Beto"]);
+    });
+
+    it("narrows by a custom range that starts as the month left, and totals what is left of the ones shown", async () => {
+        const events = userEvent.setup();
+        useDebts.setState({
+            debts: [
+                aDebt("Septiembre", { date: "2026-09-10" }),
                 aDebt("Del almuerzo", {
                     direction: "RECEIVABLE",
                     amount: 8000,
                     originId: "Almuerzo-0",
+                    date: "2026-09-28",
                 }),
-                aDebt("Octubre", { createdAt: "2026-10-03T15:00:00.000Z" }),
+                aDebt("Octubre", { date: "2026-10-03" }),
             ],
         });
-        useTransactions.setState({ transactions: [aTransaction("Almuerzo", -16000)] });
-        renderAt("/deudas");
+        renderAt("/deudas?mes=2026-09");
 
-        await events.type(screen.getByLabelText("Desde"), "01092026");
+        await events.click(screen.getByRole("radio", { name: "Rango personalizado" }));
+        expect(screen.getByLabelText("Desde")).toHaveValue("01/09/2026");
+        expect(screen.getByLabelText("Hasta")).toHaveValue("30/09/2026");
+        expect(listed()).toEqual(["Septiembre", "Del almuerzo"]);
+
+        await events.clear(screen.getByLabelText("Hasta"));
+        expect(listed()).toEqual(["Septiembre", "Del almuerzo", "Octubre"]);
         await events.type(screen.getByLabelText("Hasta"), "30092026");
 
-        // The lunch was registered in October, but its transaction is from September.
         expect(listed()).toEqual(["Septiembre", "Del almuerzo"]);
         const total = screen.getByRole("region", { name: "Total de lo mostrado" });
         expect(total).toHaveTextContent("Te deben$8.000");
@@ -317,17 +361,17 @@ describe("the list", () => {
 describe("going back to the list", () => {
     it("finds it filtered as it was, after opening a debt and after deleting it", async () => {
         const events = userEvent.setup();
-        renderAt("/deudas?tipo=en-contra&vence=2026-10&categoria=salud");
+        renderAt("/deudas?tipo=en-contra&fecha=limite&mes=2026-10&categoria=salud");
 
         await events.click(screen.getByRole("link", { name: /Dentista/ }));
         await events.click(screen.getByRole("link", { name: "Volver" }));
         expect(listed()).toEqual(["Dentista"]);
-        expect(screen.getByText(/Vencen en octubre de 2026/)).toBeInTheDocument();
+        expect(screen.getByText("octubre de 2026")).toBeInTheDocument();
 
         await events.click(screen.getByRole("link", { name: /Dentista/ }));
         await events.click(screen.getByRole("button", { name: "Eliminar deuda" }));
         await events.click(screen.getByRole("button", { name: "Eliminar" }));
-        expect(await screen.findByText(/Vencen en octubre de 2026/)).toBeInTheDocument();
+        expect(await screen.findByText("octubre de 2026")).toBeInTheDocument();
         expect(listed()).toEqual(["Dentista"]);
     });
 });
@@ -343,6 +387,12 @@ describe("a new debt", () => {
         await events.selectOptions(screen.getByLabelText("Categoría"), "salud");
         await events.type(screen.getByLabelText("Monto (CLP)"), "30000");
         await events.type(screen.getByLabelText(/Fecha límite/), "15112026");
+        // It arose today unless the user says otherwise.
+        expect(screen.getByLabelText(/^Fecha\s*El día/)).toHaveValue(
+            dayToText(timestampToDay(new Date().toISOString(), user.timezone)),
+        );
+        await events.clear(screen.getByLabelText(/^Fecha\s*El día/));
+        await events.type(screen.getByLabelText(/^Fecha\s*El día/), "28102026");
         await events.click(screen.getByRole("button", { name: "Registrar deuda" }));
 
         expect(actions.create).toHaveBeenCalledWith({
@@ -353,6 +403,7 @@ describe("a new debt", () => {
             currency: "CLP",
             amount: 30000,
             exchangeRate: 1,
+            date: "2026-10-28",
             dueDate: "2026-11-15",
         });
         expect(await screen.findByRole("heading", { name: "Deudas" })).toBeInTheDocument();
@@ -485,6 +536,7 @@ describe("a debt adjudicated from a transaction", () => {
                     amount: 15000,
                     paidAmount: 5000,
                     status: "PARTIALLY_PAID",
+                    date: "2026-09-12",
                 }),
             ],
         });
@@ -504,6 +556,15 @@ describe("a debt adjudicated from a transaction", () => {
         expect(screen.queryByText("Debo yo")).not.toBeInTheDocument();
         expect(screen.getByLabelText(/Moneda/)).toHaveAttribute("readonly");
         expect(screen.getByRole("link", { name: "Registrar cobro" })).toBeInTheDocument();
+    });
+
+    it("is dated by its transaction, which the form shows without letting it change", () => {
+        renderAt("/deudas/Farmacia de Ana");
+
+        const date = screen.getByLabelText(/^Fecha\s*La de la transacción/);
+        expect(date).toHaveValue("12/09/2026");
+        expect(date).toHaveAttribute("readonly");
+        expect(screen.getByText(/· del 12\/09\/2026/)).toBeInTheDocument();
     });
 
     it("warns that cancelling gives back to a past month what was not collected", async () => {

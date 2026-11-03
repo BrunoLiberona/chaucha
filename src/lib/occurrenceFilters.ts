@@ -1,4 +1,5 @@
 import { NO_ACCOUNT, normalize } from "./movementFilters";
+import { inPeriod, type Period } from "./period";
 import type {
     OccurrenceStatus,
     RecurringTransaction,
@@ -7,13 +8,11 @@ import type {
 } from "../types";
 
 /**
- * What the list of occurrences shows (RF7). Days are `YYYY-MM-DD` and compare
- * against the due date; a null status shows every status. Category, account
+ * What the list of occurrences shows (RF7). The period compares against the
+ * due date (decision 142); a null status shows every status. Category, account
  * and name are the recurrence's.
  */
-export interface OccurrenceFilters {
-    from: string | null;
-    to: string | null;
+export interface OccurrenceFilters extends Period {
     status: OccurrenceStatus | null;
     typeId: string | null;
     accountId: string | null;
@@ -53,6 +52,7 @@ export function readOccurrenceFilters(params: URLSearchParams): OccurrenceFilter
                   (candidate) => STATUS_PARAMS[candidate] === asked,
               ) ?? "PENDING");
     return {
+        month: matching("mes", /^\d{4}-(0[1-9]|1[0-2])$/),
         from: matching("desde", day),
         to: matching("hasta", day),
         status,
@@ -71,6 +71,7 @@ export function writeOccurrenceFilters(filters: OccurrenceFilters): URLSearchPar
     if (filters.status !== "PENDING") {
         params.set("estado", filters.status === null ? "todas" : STATUS_PARAMS[filters.status]);
     }
+    if (filters.month) params.set("mes", filters.month);
     if (filters.from) params.set("desde", filters.from);
     if (filters.to) params.set("hasta", filters.to);
     if (filters.typeId) params.set("categoria", filters.typeId);
@@ -85,6 +86,7 @@ export function writeOccurrenceFilters(filters: OccurrenceFilters): URLSearchPar
  */
 export function hasOccurrenceFilters(filters: OccurrenceFilters): boolean {
     return (
+        filters.month !== null ||
         filters.from !== null ||
         filters.to !== null ||
         filters.typeId !== null ||
@@ -120,8 +122,7 @@ export function filterOccurrences(
             const parent = recurringById.get(occurrence.recurringTransactionId ?? "");
             if (!parent || occurrence.deletedAt) return false;
             if (filters.status !== null && occurrence.status !== filters.status) return false;
-            if (filters.from !== null && occurrence.date < filters.from) return false;
-            if (filters.to !== null && occurrence.date > filters.to) return false;
+            if (!inPeriod(occurrence.date, filters)) return false;
             if (typeIds && !typeIds.has(parent.typeId)) return false;
             if (filters.accountId !== null && parent.accountId !== accountId) return false;
             if (filters.recurringId !== null && parent.id !== filters.recurringId) return false;

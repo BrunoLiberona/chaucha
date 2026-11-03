@@ -4,7 +4,8 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link } from "react-router-dom";
 import { Alert, AmountInput, Button, DateInput, Field, Input, Select } from "../components/form";
-import { dayToText, parseDay } from "../lib/dates";
+import { PeriodFilter } from "../components/periodFilter";
+import { dayToText } from "../lib/dates";
 import { useFilterSearch, useRememberSearch } from "../lib/listSearch";
 import { NO_ACCOUNT } from "../lib/movementFilters";
 import { amountToText, formatMoney } from "../lib/money";
@@ -40,7 +41,7 @@ import { Badge, PageHeader } from "../components/ui";
  * RF7: the occurrences of the user's recurrences, pending by default, the
  * overdue ones marked, and what the section opens on. This month stays in
  * view with whatever is overdue from before; earlier and later months are
- * folded away, unless a range of days already says which ones to see. Each
+ * folded away, unless a month or a range of days says which ones to see. Each
  * pending one can be paid, skipped, or moved to another day or amount; a
  * skipped one can come back. The filters live in the URL, so the monthly
  * summary can link to what a category has committed.
@@ -86,7 +87,7 @@ export default function Occurrences(): JSX.Element | null {
 
     // An overdue pending one still asks for something, so it is not folded away.
     const month = today.slice(0, 7);
-    const grouped = filters.from === null && filters.to === null;
+    const grouped = filters.month === null && filters.from === null && filters.to === null;
     const past = grouped
         ? shown.filter((o) => o.date.slice(0, 7) < month && o.status !== "PENDING")
         : [];
@@ -176,6 +177,14 @@ export default function Occurrences(): JSX.Element | null {
                     </Select>
                 </Field>
 
+                <PeriodFilter
+                    label="Vencimiento"
+                    period={filters}
+                    fallbackMonth={month}
+                    allowAll
+                    onChange={change}
+                />
+
                 {ready && (
                     <FilterPanel
                         filters={filters}
@@ -232,9 +241,8 @@ export default function Occurrences(): JSX.Element | null {
 }
 
 /**
- * The filters beyond the status, folded away until the user opens them, or
- * open when the URL already brings some. The days keep the text as typed and
- * apply it once it reads as a day.
+ * The filters beyond the status and the period, folded away until the user
+ * opens them, or open when the URL already brings some.
  */
 function FilterPanel({
     filters,
@@ -249,12 +257,8 @@ function FilterPanel({
     accounts: Account[];
     onChange: (changes: Partial<OccurrenceFilters>) => void;
 }): JSX.Element {
-    const [open, setOpen] = useState(hasOccurrenceFilters(filters));
-    const [texts, setTexts] = useState({
-        name: filters.name,
-        from: filters.from === null ? "" : dayToText(filters.from),
-        to: filters.to === null ? "" : dayToText(filters.to),
-    });
+    const narrowed = hasOccurrenceFilters({ ...filters, month: null, from: null, to: null });
+    const [open, setOpen] = useState(narrowed);
     const used = types
         .filter((type) =>
             recurring.some(
@@ -271,29 +275,10 @@ function FilterPanel({
     }
 
     /**
-     * Keeps a field's text and applies it when it reads as a value: empty
-     * means no filter, and a half-typed day leaves the filter as it was.
-     */
-    function type(field: keyof typeof texts, text: string): void {
-        setTexts({ ...texts, [field]: text });
-        if (field === "name") {
-            onChange({ name: text });
-        } else if (text.trim() === "") {
-            onChange({ [field]: null });
-        } else {
-            const parsed = parseDay(text);
-            if ("value" in parsed) onChange({ [field]: parsed.value });
-        }
-    }
-
-    /**
-     * Empties every field and filter, keeping the status.
+     * Empties every filter of the panel, keeping the status and the period.
      */
     function clear(): void {
-        setTexts({ name: "", from: "", to: "" });
         onChange({
-            from: null,
-            to: null,
             typeId: null,
             accountId: null,
             recurringId: null,
@@ -316,10 +301,10 @@ function FilterPanel({
                 <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="Nombre">
                         <Input
-                            value={texts.name}
+                            value={filters.name}
                             maxLength={80}
                             onChange={(event) => {
-                                type("name", event.target.value);
+                                onChange({ name: event.target.value });
                             }}
                         />
                     </Field>
@@ -384,28 +369,7 @@ function FilterPanel({
                     </Field>
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
-                    {(
-                        [
-                            ["from", "Desde"],
-                            ["to", "Hasta"],
-                        ] as const
-                    ).map(([field, label]) => (
-                        <Field key={field} label={label}>
-                            <DateInput
-                                value={texts[field]}
-                                onChange={(event) => {
-                                    type(field, event.target.value);
-                                }}
-                                onPick={(text) => {
-                                    type(field, text);
-                                }}
-                            />
-                        </Field>
-                    ))}
-                </div>
-
-                {hasOccurrenceFilters(filters) && (
+                {narrowed && (
                     <Button type="button" variant="ghost" onClick={clear}>
                         Limpiar filtros
                     </Button>

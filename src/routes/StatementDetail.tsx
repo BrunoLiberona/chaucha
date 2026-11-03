@@ -307,7 +307,13 @@ export default function StatementDetail(): JSX.Element | null {
                 <StatementDates key={statement.id} statement={statement} />
 
                 {figures.movements.length > 0 && (
-                    <FilterPanel filters={filters} types={types} user={user} onChange={change} />
+                    <FilterPanel
+                        filters={filters}
+                        types={types}
+                        user={user}
+                        range
+                        onChange={change}
+                    />
                 )}
 
                 <Card title="Movimientos">

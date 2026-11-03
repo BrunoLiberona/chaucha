@@ -5,10 +5,12 @@ import type { Transaction, TransactionItem } from "../types";
 import {
     checkPayment,
     dropItemDebts,
+    redateItemDebts,
     refreshPaid,
     writeItemShares,
     type ShareInput,
 } from "./debts";
+import { timestampToDay } from "../lib/transactions";
 import { checkStatement } from "./statements";
 
 /**
@@ -129,7 +131,7 @@ export async function createTransaction(
 
         await db.transactions.add(transaction);
         await db.transactionItems.bulkAdd(items);
-        await writeShares(input, items, [], origin.shareDueDate ?? null, timestamp);
+        await writeShares(transaction, input, items, [], origin.shareDueDate ?? null, timestamp);
         if (paidDebtId !== null) await refreshPaid(paidDebtId, timestamp);
         return { ...transaction, items };
     });
@@ -172,16 +174,19 @@ async function checkDebts(
 
 /**
  * Writes the parts of each item adjudicated to other people, for the lines
- * whose input says them (RF4). Each debt is named after its item. Runs inside
+ * whose input says them (RF4). Each debt is named after its item and dated
+ * on the transaction's day where the user lives (decision 141). Runs inside
  * the caller's transaction.
  */
 async function writeShares(
+    transaction: Transaction,
     input: TransactionInput,
     items: TransactionItem[],
     previousItems: TransactionItem[],
     dueDate: string | null,
     timestamp: string,
 ): Promise<void> {
+    const day = await dayOf(transaction);
     for (const [index, line] of input.items.entries()) {
         if (line.shares === undefined) continue;
         const item = items[index];
@@ -191,10 +196,19 @@ async function writeShares(
             previous?.typeId ?? null,
             line.shares,
             item.name,
+            day,
             dueDate,
             timestamp,
         );
     }
+}
+
+/**
+ * The day a transaction falls on where its user lives.
+ */
+async function dayOf(transaction: Transaction): Promise<string> {
+    const user = await db.users.get(transaction.userId);
+    return timestampToDay(transaction.timestamp, user?.timezone ?? "UTC");
 }
 
 /**
@@ -405,12 +419,20 @@ export async function updateTransaction(
         await db.transactionItems.bulkPut([...items, ...dropped]);
 
         // The debts of its items, those of dropped items going with them, and
-        // the debt it pays, which owes what the new amount leaves.
-        await writeShares(input, items, currentItems, null, timestamp);
+        // the debt it pays, which owes what the new amount leaves. Its debts
+        // follow it to a new day.
+        await writeShares(updated, input, items, currentItems, null, timestamp);
         await dropItemDebts(
             dropped.map((item) => item.id),
             timestamp,
         );
+        if (updated.timestamp !== current.timestamp) {
+            await redateItemDebts(
+                items.map((item) => item.id),
+                await dayOf(updated),
+                timestamp,
+            );
+        }
         if (current.paidDebtId !== null) await refreshPaid(current.paidDebtId, timestamp);
         return { ...updated, items };
     });

@@ -716,6 +716,7 @@ describe("monthFigures with debts", () => {
             paidBaseAmount: 0,
             status: "OPEN",
             approvalStatus: "AUTO",
+            date: "2026-10-01",
             dueDate: "2026-10-20",
             paidAt: null,
             originId: null,

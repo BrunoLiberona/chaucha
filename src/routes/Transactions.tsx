@@ -2,8 +2,8 @@ import type { JSX } from "react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "../components/form";
-import { MonthPicker } from "../components/monthPicker";
 import { FilterPanel } from "../components/movementFilters";
+import { PeriodFilter } from "../components/periodFilter";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { dayToText } from "../lib/dates";
@@ -166,11 +166,13 @@ export default function Transactions(): JSX.Element | null {
                     </div>
                 )}
 
-                {filters.statementId === null && filters.from === null && filters.to === null && (
-                    <MonthPicker
-                        month={filters.month}
-                        onChange={(month) => {
-                            change({ month });
+                {filters.statementId === null && (
+                    <PeriodFilter
+                        label="Período"
+                        period={filters}
+                        fallbackMonth={filters.month}
+                        onChange={(changes) => {
+                            change({ ...changes, month: changes.month ?? filters.month });
                         }}
                     />
                 )}
