@@ -387,7 +387,9 @@ function DebtStatus({
  * Each payment already counts in what was paid; recording it in an account
  * of the user's moves that account's balance too, without counting it twice.
  * One the other side deleted after it was recorded leaves the user's movement
- * without a payment behind, which the user may delete.
+ * without a payment behind, which the user may delete. One the user already
+ * registered on their own is set aside instead (decision 145), and can still
+ * be recorded later.
  */
 function PaymentNotices({
     debt,
@@ -405,6 +407,7 @@ function PaymentNotices({
     user: User;
 }): JSX.Element {
     const recordNotice = useDebts((s) => s.recordNotice);
+    const dismissNotice = useDebts((s) => s.dismissNotice);
     const loadTransactions = useTransactions((s) => s.load);
     const usable = accounts.filter(
         (account) => !account.deletedAt && account.currency === debt.currency,
@@ -489,12 +492,30 @@ function PaymentNotices({
                                         Anotado en tu cuenta
                                     </Link>
                                 )}
-                                {!notice.deletedAt && !recordedIn && usable.length > 0 && (
-                                    <Button variant="secondary" onClick={() => void record(notice)}>
-                                        {usable.length === 1
-                                            ? `Anotar en ${usable[0].name}`
-                                            : "Anotar en la cuenta"}
-                                    </Button>
+                                {!notice.deletedAt && !recordedIn && notice.dismissedAt && (
+                                    <p className="text-muted">Lo dejaste sin anotar.</p>
+                                )}
+                                {!notice.deletedAt && !recordedIn && (
+                                    <div className="flex flex-wrap gap-2">
+                                        {usable.length > 0 && (
+                                            <Button
+                                                variant="secondary"
+                                                onClick={() => void record(notice)}
+                                            >
+                                                {usable.length === 1
+                                                    ? `Anotar en ${usable[0].name}`
+                                                    : "Anotar en la cuenta"}
+                                            </Button>
+                                        )}
+                                        {!notice.dismissedAt && (
+                                            <Button
+                                                variant="ghost"
+                                                onClick={() => void dismissNotice(notice.id)}
+                                            >
+                                                No anotar
+                                            </Button>
+                                        )}
+                                    </div>
                                 )}
                                 {!notice.deletedAt && !recordedIn && usable.length === 0 && (
                                     <p className="text-muted">

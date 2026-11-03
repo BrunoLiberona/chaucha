@@ -735,6 +735,59 @@ describe("a shared debt", () => {
         expect(recordNotice).toHaveBeenCalledWith("notice-1", "rut");
     });
 
+    it("sets aside a payment of the other side the user registered on their own, which can still be recorded", async () => {
+        const events = userEvent.setup();
+        const dismissNotice = vi.fn().mockResolvedValue(undefined);
+        const notice = {
+            ...stamps,
+            id: "notice-1",
+            userId: "user-1",
+            debtId: "Asado",
+            sourceId: "payment-of-ana",
+            amount: 10000,
+            paidAt: "2026-10-12T15:00:00.000Z",
+            transactionId: null,
+        };
+        useDebts.setState({
+            debts: [aDebt("Asado", { direction: "RECEIVABLE", sharedId: "Asado" })],
+            notices: [notice],
+            dismissNotice,
+        });
+        renderAt("/deudas/Asado");
+
+        await events.click(screen.getByRole("button", { name: "No anotar" }));
+        expect(dismissNotice).toHaveBeenCalledWith("notice-1");
+
+        useDebts.setState({ notices: [{ ...notice, dismissedAt: "2026-10-13T12:00:00.000Z" }] });
+        expect(await screen.findByText("Lo dejaste sin anotar.")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Anotar en Cuenta RUT" })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "No anotar" })).not.toBeInTheDocument();
+    });
+
+    it("leads from the list to a payment of the other side still to record, even once it settled the debt", () => {
+        useDebts.setState({
+            debts: [aDebt("Asado", { sharedId: "Asado", status: "PAID", paidAmount: 20000 })],
+            notices: [
+                {
+                    ...stamps,
+                    id: "notice-1",
+                    userId: "user-1",
+                    debtId: "Asado",
+                    sourceId: "payment-of-ana",
+                    amount: 20000,
+                    paidAt: "2026-10-12T15:00:00.000Z",
+                    transactionId: null,
+                },
+            ],
+        });
+        renderAt("/deudas");
+
+        expect(listed()).toEqual([]);
+        expect(
+            screen.getByRole("link", { name: /Con tus personas: 1 pago por anotar/ }),
+        ).toHaveAttribute("href", "/avisos");
+    });
+
     it("says in the list which debts wait for an answer", () => {
         useDebts.setState({
             debts: [

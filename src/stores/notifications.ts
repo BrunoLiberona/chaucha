@@ -17,6 +17,8 @@ interface NotificationsState {
     load: () => Promise<void>;
     /** Marks one as read. */
     dismiss: (id: string) => Promise<void>;
+    /** Marks every one as read. */
+    dismissAll: () => Promise<void>;
 }
 
 export const useNotifications = create<NotificationsState>((set, get) => {
@@ -43,6 +45,13 @@ export const useNotifications = create<NotificationsState>((set, get) => {
             await repository.dismissNotification(id);
             const userId = get().userId;
             if (userId) await refresh(userId);
+        },
+
+        async dismissAll() {
+            const userId = get().userId;
+            if (!userId) return;
+            await repository.dismissAllNotifications(userId);
+            await refresh(userId);
         },
     };
 });

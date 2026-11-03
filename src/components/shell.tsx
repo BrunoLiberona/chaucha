@@ -1,8 +1,12 @@
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import { inboxCount, inboxFor } from "../lib/inbox";
 import { backTo } from "../lib/listSearch";
 import { buttonClass } from "../lib/styles";
+import { useDebts } from "../stores/debts";
+import { useNotifications } from "../stores/notifications";
+import { useSession } from "../stores/session";
 
 /** Where each part of the app is, grouped as the sidebar shows it. */
 const SECTIONS: { group: string | null; items: { to: string; label: string }[] }[] = [
@@ -29,6 +33,7 @@ const SECTIONS: { group: string | null; items: { to: string; label: string }[] }
         items: [
             { to: "/deudas", label: "Deudas" },
             { to: "/personas", label: "Personas" },
+            { to: "/avisos", label: "Avisos" },
         ],
     },
     {
@@ -52,22 +57,39 @@ export function Shell(): JSX.Element {
     const onSection = SECTIONS.some((section) =>
         section.items.some((item) => item.to === pathname),
     );
+    const userId = useSession((s) => s.user?.id);
+    const debts = useDebts((s) => s.debts);
+    const notices = useDebts((s) => s.notices);
+    const series = useDebts((s) => s.series);
+    const loadDebts = useDebts((s) => s.load);
+    const notifications = useNotifications((s) => s.notifications);
+    const loadNotifications = useNotifications((s) => s.load);
+
+    // What waits from the user's people shows from anywhere (decision 145).
+    // Each pull reloads these stores once they are loaded.
+    useEffect(() => {
+        if (!userId) return;
+        void loadDebts();
+        void loadNotifications();
+    }, [userId, loadDebts, loadNotifications]);
+    const waiting = inboxCount(inboxFor(debts, notices, series, notifications));
 
     return (
         <div className="lg:pl-60">
-            <Sidebar />
+            <Sidebar waiting={waiting} />
             <main className={onSection ? "pb-24 lg:pb-0" : ""}>
                 <Outlet />
             </main>
-            {onSection && <BottomBar />}
+            {onSection && <BottomBar waiting={waiting} />}
         </div>
     );
 }
 
 /**
- * The navigation of a wide screen, always in view.
+ * The navigation of a wide screen, always in view, with how much waits in
+ * the inbox.
  */
-function Sidebar(): JSX.Element {
+function Sidebar({ waiting }: { waiting: number }): JSX.Element {
     return (
         <aside className="fixed inset-y-0 left-0 hidden w-60 flex-col gap-6 overflow-y-auto border-r border-line bg-surface px-4 py-6 lg:flex">
             <Link
@@ -92,7 +114,11 @@ function Sidebar(): JSX.Element {
                         <ul className="space-y-0.5">
                             {section.items.map((item) => (
                                 <li key={item.to}>
-                                    <SectionLink to={item.to} label={item.label} />
+                                    <SectionLink
+                                        to={item.to}
+                                        label={item.label}
+                                        count={item.to === "/avisos" ? waiting : 0}
+                                    />
                                 </li>
                             ))}
                         </ul>
@@ -105,21 +131,54 @@ function Sidebar(): JSX.Element {
 
 /**
  * A section of the sidebar or of "Más", marked while the user is in it or in
- * anything that hangs from it. Inicio comes back to the month it was left on.
+ * anything that hangs from it, with how much waits in it, if anything.
+ * Inicio comes back to the month it was left on.
  */
-function SectionLink({ to, label }: { to: string; label: string }): JSX.Element {
+function SectionLink({
+    to,
+    label,
+    count,
+}: {
+    to: string;
+    label: string;
+    count: number;
+}): JSX.Element {
     return (
         <NavLink
             to={to === "/dashboard" ? backTo(to) : to}
+            aria-label={count > 0 ? `${label} ${pending(count)}` : undefined}
             className={({ isActive }) =>
-                `flex items-center rounded-lg px-3 py-2 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-primary ${
+                `flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-primary ${
                     isActive ? "bg-sunken text-ink" : "text-ink-soft hover:bg-subtle hover:text-ink"
                 }`
             }
         >
             {label}
+            {count > 0 && <Pending count={count} />}
         </NavLink>
     );
+}
+
+/**
+ * How many things wait, as a small mark: the element it marks says it in
+ * words.
+ */
+function Pending({ count }: { count: number }): JSX.Element {
+    return (
+        <span
+            aria-hidden="true"
+            className="rounded-full bg-primary px-1.5 text-xs font-semibold text-on-primary tabular-nums"
+        >
+            {String(count)}
+        </span>
+    );
+}
+
+/**
+ * How many things wait, in words.
+ */
+function pending(count: number): string {
+    return `${String(count)} ${count === 1 ? "pendiente" : "pendientes"}`;
 }
 
 /**
@@ -127,7 +186,7 @@ function SectionLink({ to, label }: { to: string; label: string }): JSX.Element 
  * the sections that do not fit, and closes on choosing one, on Escape, or on
  * tapping outside.
  */
-function BottomBar(): JSX.Element {
+function BottomBar({ waiting }: { waiting: number }): JSX.Element {
     // Open on the screen it was opened from. Leaving that screen forgets it,
     // so coming back finds it closed.
     const { pathname } = useLocation();
@@ -191,7 +250,11 @@ function BottomBar(): JSX.Element {
                                 <ul className="space-y-0.5">
                                     {section.items.map((item) => (
                                         <li key={item.to}>
-                                            <SectionLink to={item.to} label={item.label} />
+                                            <SectionLink
+                                                to={item.to}
+                                                label={item.label}
+                                                count={item.to === "/avisos" ? waiting : 0}
+                                            />
                                         </li>
                                     ))}
                                 </ul>
@@ -229,6 +292,7 @@ function BottomBar(): JSX.Element {
                             type="button"
                             aria-expanded={open}
                             aria-controls="more-sections"
+                            aria-label={waiting > 0 ? `Más ${pending(waiting)}` : undefined}
                             className={`flex w-full flex-col items-center py-3 text-xs font-medium transition ${
                                 open || inOthers ? "text-ink" : "text-muted hover:text-ink"
                             }`}
@@ -240,7 +304,10 @@ function BottomBar(): JSX.Element {
                                 aria-hidden="true"
                                 className={`mb-1 h-1 w-5 rounded-full ${open || inOthers ? "bg-primary" : "bg-transparent"}`}
                             />
-                            Más
+                            <span className="flex items-center gap-1">
+                                Más
+                                {waiting > 0 && <Pending count={waiting} />}
+                            </span>
                         </button>
                     </li>
                 </ul>

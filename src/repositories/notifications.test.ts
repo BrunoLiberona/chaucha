@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { dismissNotification, listNotifications } from "./notifications";
+import { dismissAllNotifications, dismissNotification, listNotifications } from "./notifications";
 import { createUser } from "./users";
 import { db, writeFromCloud } from "../lib/db";
 import type { Notification, User } from "../types";
@@ -54,5 +54,19 @@ describe("dismissNotification", () => {
         expect((await db.notifications.get(notice.id))?.deletedAt).toEqual(expect.any(String));
         expect(await db.outbox.get(`notifications:${notice.id}`)).toBeDefined();
         expect(await listNotifications(user.id)).toEqual([]);
+    });
+});
+
+describe("dismissAllNotifications", () => {
+    it("tombstones every unread notice of the user at once, and nobody else's", async () => {
+        await pulled({ id: "one" });
+        await pulled({ id: "two", kind: "DEBT_SETTLED", debtId: "debt-1", subject: "Asado" });
+        const other = await pulled({ id: "someone-else", userId: "other-user" });
+
+        await dismissAllNotifications(user.id);
+
+        expect(await listNotifications(user.id)).toEqual([]);
+        expect(await db.outbox.get("notifications:two")).toBeDefined();
+        expect(await db.notifications.get(other.id)).toEqual(other);
     });
 });

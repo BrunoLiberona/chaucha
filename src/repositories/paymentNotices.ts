@@ -89,3 +89,16 @@ export async function recordPaymentNotice(id: string, accountId: string): Promis
         return transaction;
     });
 }
+
+/**
+ * Sets a notice aside without recording it in an account (decision 145): it
+ * stops waiting in the inbox and still counts in what was paid. Also how the
+ * user says they saw that the other side deleted one they recorded.
+ */
+export async function dismissPaymentNotice(id: string): Promise<void> {
+    const current = await db.debtPaymentNotices.get(id);
+    if (!current || current.dismissedAt) return;
+
+    const timestamp = now();
+    await db.debtPaymentNotices.put({ ...current, dismissedAt: timestamp, updatedAt: timestamp });
+}

@@ -20,11 +20,13 @@ import {
     writeDebtFilters,
     type DebtFilters,
 } from "../lib/debts";
+import { inboxFor, inboxSummary } from "../lib/inbox";
 import { useFilterSearch, useRememberSearch } from "../lib/listSearch";
 import { formatMoney } from "../lib/money";
 import { formatYearMonth, typeLabel } from "../lib/transactionTypes";
 import { useContacts } from "../stores/contacts";
 import { useDebts } from "../stores/debts";
+import { useNotifications } from "../stores/notifications";
 import { useSession } from "../stores/session";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import { timestampToDay } from "../lib/transactions";
@@ -41,7 +43,10 @@ export default function Debts(): JSX.Element | null {
     const user = useSession((s) => s.user);
     const status = useDebts((s) => s.status);
     const debts = useDebts((s) => s.debts);
+    const notices = useDebts((s) => s.notices);
+    const series = useDebts((s) => s.series);
     const load = useDebts((s) => s.load);
+    const notifications = useNotifications((s) => s.notifications);
     const contactsStatus = useContacts((s) => s.status);
     const contacts = useContacts((s) => s.contacts);
     const loadContacts = useContacts((s) => s.load);
@@ -72,6 +77,10 @@ export default function Debts(): JSX.Element | null {
     const ready = [status, contactsStatus, typesStatus].every((s) => s === "ready");
     const shown = filterDebts(debts, filters, types, user.timezone);
 
+    // What waits from the user's people, such as a payment of the other side
+    // to record, which the list would hide once it settles a debt.
+    const waiting = inboxSummary(inboxFor(debts, notices, series, notifications));
+
     // What is left of the debts shown each way, in the base currency.
     const shownReceivable = outstanding(shown, "RECEIVABLE");
     const shownPayable = outstanding(shown, "PAYABLE");
@@ -95,6 +104,16 @@ export default function Debts(): JSX.Element | null {
                         </Link>
                     }
                 />
+
+                {ready && waiting && (
+                    <Link
+                        to="/avisos"
+                        className="flex items-center justify-between gap-3 rounded-xl border border-pending-line bg-pending-soft px-4 py-3 text-sm font-medium text-pending transition hover:brightness-95"
+                    >
+                        Con tus personas: {waiting}
+                        <span aria-hidden="true">›</span>
+                    </Link>
+                )}
 
                 {!ready ? (
                     <p className="text-sm text-muted">Cargando…</p>

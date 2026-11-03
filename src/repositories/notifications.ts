@@ -28,3 +28,18 @@ export async function dismissNotification(id: string): Promise<void> {
     const timestamp = now();
     await db.notifications.put({ ...current, deletedAt: timestamp, updatedAt: timestamp });
 }
+
+/**
+ * Marks every notice of the user as read at once.
+ */
+export async function dismissAllNotifications(userId: string): Promise<void> {
+    const timestamp = now();
+    const unread = await listNotifications(userId);
+    await db.notifications.bulkPut(
+        unread.map((notification) => ({
+            ...notification,
+            deletedAt: timestamp,
+            updatedAt: timestamp,
+        })),
+    );
+}

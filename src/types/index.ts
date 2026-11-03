@@ -33,8 +33,21 @@ export type ConnectionStatus = "NONE" | "PENDING" | "ACCEPTED" | "REJECTED";
 
 export type DebtPermission = "NONE" | "MANUAL_REVIEW" | "AUTOMATIC";
 
-/** What happened on the other side of a connection (RF12b, decision 113). */
-export type NotificationKind = "CONNECTION_ACCEPTED" | "CONNECTION_REJECTED" | "CONNECTION_BROKEN";
+/**
+ * What happened on the other side of a connection (RF12b, decision 113), or
+ * of a debt shared over one (decision 145).
+ */
+export type NotificationKind =
+    | "CONNECTION_ACCEPTED"
+    | "CONNECTION_REJECTED"
+    | "CONNECTION_BROKEN"
+    | "DEBT_RECEIVED"
+    | "DEBT_ACCEPTED"
+    | "DEBT_REJECTED"
+    | "DEBT_CHANGED"
+    | "DEBT_CANCELLED"
+    | "DEBT_SETTLED"
+    | "DEBT_DELETED";
 
 /** RECEIVABLE = owed to the user, PAYABLE = owed by the user. */
 export type DebtDirection = "RECEIVABLE" | "PAYABLE";
@@ -451,14 +464,18 @@ export interface Contact extends Entity {
 /**
  * RF12b. Something that happened on the other side of a connection, written by
  * the server and pulled like any row (decision 113). `name` is what the user
- * calls the other person, kept for when that person is purged. Reading it
- * tombstones it, which reaches every device.
+ * calls the other person, kept for when that person is purged. One about a
+ * debt points to the user's own row of it, and `subject` is the debt's name,
+ * kept for when it is gone. Reading it tombstones it, which reaches every
+ * device.
  */
 export interface Notification extends Entity {
     userId: string;
     kind: NotificationKind;
     contactId: string | null;
     name: string;
+    debtId?: string | null;
+    subject?: string | null;
 }
 
 /**
@@ -538,6 +555,8 @@ export interface Debt extends Entity {
  * was paid, and `transactionId` is the user's own transaction that records
  * it in an account, if any, which never counts by itself. `sourceId` is the
  * other side's payment, an id only; `deletedAt`, that they deleted it.
+ * `dismissedAt` says the user set it aside without recording it, or saw that
+ * the other side deleted the one they recorded (decision 145).
  */
 export interface DebtPaymentNotice extends Entity {
     userId: string;
@@ -546,6 +565,7 @@ export interface DebtPaymentNotice extends Entity {
     amount: number;
     paidAt: string;
     transactionId: string | null;
+    dismissedAt?: string | null;
 }
 
 /**

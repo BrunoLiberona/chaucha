@@ -1,7 +1,11 @@
 import { create } from "zustand";
 import * as repository from "../repositories/debts";
 import type { DebtInput } from "../repositories/debts";
-import { listPaymentNotices, recordPaymentNotice } from "../repositories/paymentNotices";
+import {
+    dismissPaymentNotice,
+    listPaymentNotices,
+    recordPaymentNotice,
+} from "../repositories/paymentNotices";
 import * as shared from "../repositories/sharedSeries";
 import { createTransaction } from "../repositories/transactions";
 import type { TransactionInput, TransactionWithItems } from "../repositories/transactions";
@@ -43,6 +47,8 @@ interface DebtsState {
     share: (id: string) => Promise<void>;
     /** Records a payment the other side registered in one of the user's accounts. */
     recordNotice: (id: string, accountId: string) => Promise<void>;
+    /** Sets a payment the other side registered aside without recording it. */
+    dismissNotice: (id: string) => Promise<void>;
     /** Accepts or rejects what another user splits with this one. */
     answerSeries: (
         id: string,
@@ -150,6 +156,11 @@ export const useDebts = create<DebtsState>((set, get) => {
 
         async recordNotice(id, accountId) {
             await recordPaymentNotice(id, accountId);
+            await refresh();
+        },
+
+        async dismissNotice(id) {
+            await dismissPaymentNotice(id);
             await refresh();
         },
 
