@@ -367,6 +367,7 @@ describe("a person's debts", () => {
             paidBaseAmount: 0,
             status: "OPEN",
             approvalStatus: "AUTO",
+            date: "2026-10-01",
             dueDate: null,
             paidAt: null,
             originId: null,

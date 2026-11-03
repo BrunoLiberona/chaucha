@@ -20,6 +20,7 @@ import {
     DEBT_STATUS_LABELS,
     DEBT_STATUS_TONES,
     contactName,
+    debtDay,
     isMirror,
     remaining,
     surplus,
@@ -262,6 +263,7 @@ function DebtStatus({
                     <Badge tone={DEBT_STATUS_TONES[debt.status]}>
                         {DEBT_STATUS_LABELS[debt.status]}
                     </Badge>
+                    {` · del ${dayToText(debtDay(debt, user.timezone))}`}
                     {debt.dueDate && ` · vence el ${dayToText(debt.dueDate)}`}
                     {debt.paidAt &&
                         ` · saldada el ${dayToText(timestampToDay(debt.paidAt, user.timezone))}`}
@@ -961,22 +963,44 @@ function DebtForm({
                         </Field>
                     )}
 
-                    <Field
-                        label="Fecha límite"
-                        error={errors.dueDate?.message}
-                        hint={
-                            direction === "PAYABLE"
-                                ? "Lo que queda por pagar cuenta como comprometido en el mes de esta fecha. Sin fecha no afecta ningún mes."
-                                : "Opcional."
-                        }
-                    >
-                        <DateInput
-                            {...register("dueDate")}
-                            onPick={(text) => {
-                                setValue("dueDate", text, { shouldValidate: true });
-                            }}
-                        />
-                    </Field>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        <Field
+                            label="Fecha"
+                            error={errors.date?.message}
+                            hint={
+                                debt?.originId != null
+                                    ? "La de la transacción de la que se adjudicó; cambia con ella."
+                                    : "El día en que nació la deuda."
+                            }
+                        >
+                            {debt?.originId != null ? (
+                                <Input value={initial.date} readOnly />
+                            ) : (
+                                <DateInput
+                                    {...register("date")}
+                                    onPick={(text) => {
+                                        setValue("date", text, { shouldValidate: true });
+                                    }}
+                                />
+                            )}
+                        </Field>
+                        <Field
+                            label="Fecha límite"
+                            error={errors.dueDate?.message}
+                            hint={
+                                direction === "PAYABLE"
+                                    ? "Lo que queda por pagar cuenta como comprometido en el mes de esta fecha. Sin fecha no afecta ningún mes."
+                                    : "Opcional."
+                            }
+                        >
+                            <DateInput
+                                {...register("dueDate")}
+                                onPick={(text) => {
+                                    setValue("dueDate", text, { shouldValidate: true });
+                                }}
+                            />
+                        </Field>
+                    </div>
                 </fieldset>
 
                 {cancelled && <Alert tone="info">La deuda está anulada.</Alert>}
@@ -1019,6 +1043,7 @@ function toFormValues(
             baseCurrency: user.baseCurrency,
             exchangeRate: "",
             amount: "",
+            date: dayToText(timestampToDay(new Date().toISOString(), user.timezone)),
             dueDate: "",
         };
     }
@@ -1032,6 +1057,7 @@ function toFormValues(
         baseCurrency: user.baseCurrency,
         exchangeRate: debt.currency === user.baseCurrency ? "" : formatRate(debt.exchangeRate),
         amount: amountToText(debt.amount, debt.currency),
+        date: dayToText(debtDay(debt, user.timezone)),
         dueDate: debt.dueDate ? dayToText(debt.dueDate) : "",
     };
 }

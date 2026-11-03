@@ -12,27 +12,34 @@ import type { Account, TransactionType, TypeKind, User } from "../types";
  * open when the URL already brings some. The fields keep the text as typed and
  * apply it once it reads as a value, so a half-typed amount or day does not
  * empty the list. Without `accounts` there is no account to choose, as in a
- * card statement, whose movements are all on the card (RF2).
+ * card statement, whose movements are all on the card (RF2). With `range`
+ * the panel also narrows by a range of days, as in a statement, which is its
+ * own period (decision 125); elsewhere the period is chosen apart
+ * (`PeriodFilter`, decision 142).
  */
 export function FilterPanel({
     filters,
     types,
     accounts,
     user,
+    range = false,
     onChange,
 }: {
     filters: MovementFilters;
     types: TransactionType[];
     accounts?: Account[];
     user: User;
+    range?: boolean;
     onChange: (changes: Partial<MovementFilters>) => void;
 }): JSX.Element {
     const kinds = Object.keys(TYPE_KIND_LABELS) as TypeKind[];
     const sorted = [...types].sort((a, b) =>
         typeLabel(a, types).localeCompare(typeLabel(b, types), "es"),
     );
-    // Open or folded is the user's call; the URL's filters only set how it starts.
-    const [open, setOpen] = useState(hasFilters(filters));
+    // Open or folded is the user's call; the URL's filters only set how it
+    // starts. A range chosen apart is not this panel's.
+    const narrowed = hasFilters(range ? filters : { ...filters, from: null, to: null });
+    const [open, setOpen] = useState(narrowed);
     const [texts, setTexts] = useState({
         name: filters.name,
         from: filters.from === null ? "" : dayToText(filters.from),
@@ -61,13 +68,12 @@ export function FilterPanel({
     }
 
     /**
-     * Empties every field and filter, keeping the month.
+     * Empties every field and filter of the panel, keeping the period.
      */
     function clear(): void {
         setTexts({ name: "", from: "", to: "", min: "", max: "" });
         onChange({
-            from: null,
-            to: null,
+            ...(range ? { from: null, to: null } : {}),
             statementId: null,
             name: "",
             typeId: null,
@@ -144,28 +150,29 @@ export function FilterPanel({
                     )}
                 </div>
 
-                {/* A range of days replaces the month while either end is set, and
-                    narrows a statement (decision 125). */}
-                <div className="grid gap-4 sm:grid-cols-2">
-                    {(
-                        [
-                            ["from", "Desde"],
-                            ["to", "Hasta"],
-                        ] as const
-                    ).map(([field, label]) => (
-                        <Field key={field} label={label}>
-                            <DateInput
-                                value={texts[field]}
-                                onChange={(event) => {
-                                    type(field, event.target.value);
-                                }}
-                                onPick={(text) => {
-                                    type(field, text);
-                                }}
-                            />
-                        </Field>
-                    ))}
-                </div>
+                {/* A range of days narrows a statement (decision 125). */}
+                {range && (
+                    <div className="grid gap-4 sm:grid-cols-2">
+                        {(
+                            [
+                                ["from", "Desde"],
+                                ["to", "Hasta"],
+                            ] as const
+                        ).map(([field, label]) => (
+                            <Field key={field} label={label}>
+                                <DateInput
+                                    value={texts[field]}
+                                    onChange={(event) => {
+                                        type(field, event.target.value);
+                                    }}
+                                    onPick={(text) => {
+                                        type(field, text);
+                                    }}
+                                />
+                            </Field>
+                        ))}
+                    </div>
+                )}
 
                 <div className="grid gap-4 sm:grid-cols-2">
                     {(
@@ -186,7 +193,7 @@ export function FilterPanel({
                     ))}
                 </div>
 
-                {hasFilters(filters) && (
+                {narrowed && (
                     <Button type="button" variant="ghost" onClick={clear}>
                         Limpiar filtros
                     </Button>

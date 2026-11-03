@@ -67,6 +67,7 @@ beforeEach(async () => {
         currency: "CLP",
         amount: 30000,
         exchangeRate: 1,
+        date: "2026-10-01",
         dueDate: null,
     });
     debt = { ...debt, sharedId: debt.id, approvalStatus: "ACCEPTED" };

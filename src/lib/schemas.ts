@@ -314,6 +314,7 @@ export const transactionSchema = z
                             contactId: z.string(),
                             mode: z.enum(["FIXED", "PERCENT"]),
                             value: z.string(),
+                            dueDate: z.string(),
                         }),
                     ),
                 }),
@@ -406,10 +407,19 @@ export const transactionSchema = z
                     else
                         shareAmount =
                             Math.round((Math.abs(amount) * value.value * scale) / 100) / scale;
+
+                    // The debt's due date, when the user gives one.
+                    let dueDate: string | null = null;
+                    if (share.dueDate.trim() !== "") {
+                        const parsed = parseDay(share.dueDate);
+                        if ("error" in parsed) shareIssue("dueDate", parsed.error);
+                        else dueDate = parsed.value;
+                    }
                     return {
                         id: share.id === "" ? undefined : share.id,
                         contactId: share.contactId,
                         amount: shareAmount,
+                        dueDate,
                     };
                 },
             );
@@ -947,9 +957,9 @@ export type SavingValues = z.output<typeof savingSchema>;
 /**
  * RF9. The amount is typed positive and `direction` says who owes whom. The
  * rate is asked only for a currency other than the base one, and frozen when
- * the debt is created. The due date is optional: a debt without one weighs on
- * no month. A person is "" only on a debt whose person was purged, and comes
- * out as null.
+ * the debt is created. The date is the day it arose (decision 141), and the
+ * due date is optional: a debt without one weighs on no month. A person is
+ * "" only on a debt whose person was purged, and comes out as null.
  */
 export const debtSchema = z
     .object({
@@ -965,6 +975,7 @@ export const debtSchema = z
         baseCurrency: z.string(),
         exchangeRate: z.string(),
         amount: z.string(),
+        date: z.string(),
         dueDate: z.string(),
     })
     .transform((values, ctx) => {
@@ -988,7 +999,9 @@ export const debtSchema = z
             else exchangeRate = parsed.value;
         }
 
-        // The due date, when there is one.
+        // The day it arose, and the due date when there is one.
+        const parsedDate = parseDay(values.date);
+        if ("error" in parsedDate) issue("date", parsedDate.error);
         let dueDate: string | null = null;
         if (values.dueDate.trim() !== "") {
             const parsed = parseDay(values.dueDate);
@@ -1004,6 +1017,7 @@ export const debtSchema = z
             currency: values.currency,
             amount,
             exchangeRate,
+            date: "value" in parsedDate ? parsedDate.value : "",
             dueDate,
         };
     });

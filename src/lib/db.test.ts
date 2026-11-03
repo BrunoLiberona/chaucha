@@ -49,12 +49,12 @@ function anAccount(overrides: Partial<Account> = {}): Account {
 }
 
 describe("schema", () => {
-    it("declares version 22 with the indexes the queries need", () => {
+    it("declares version 23 with the indexes the queries need", () => {
         // A failure here means someone edited an existing `.version()` instead
         // of adding a new one. Doing that leaves devices that already ran the
         // old version with a schema nobody upgrades. Every new table or index
         // goes in as an additional version, with its own migration test below.
-        expect(db.verno).toBe(22);
+        expect(db.verno).toBe(23);
         expect(db.sharedSeries.schema.indexes.map((index) => index.name).sort()).toEqual([
             "typeId",
             "updatedAt",
@@ -843,6 +843,60 @@ describe("upgrade from version 21", () => {
         await db.open();
 
         expect((await db.accounts.get("visa"))?.capitalFactor).toBe(0);
+    });
+});
+
+describe("upgrade from version 22", () => {
+    it("dates each debt by its transaction or its registration, and lets a mirror take its creator's date from the cloud", async () => {
+        db.close();
+        await Dexie.delete("payments-app");
+        const old = new Dexie("payments-app");
+        old.version(22).stores({
+            users: "id, uid, updatedAt",
+            transactions:
+                "id, userId, accountId, transferId, scheduledOccurrenceId, paidDebtId, updatedAt",
+            transactionItems: "id, userId, transactionId, typeId, updatedAt",
+            debts: "id, userId, contactId, typeId, originId, originDebtId, updatedAt",
+            syncState: "key",
+        });
+        await old.table("users").add({ id: "user-1", timezone: "America/Santiago" });
+        // 23:00 of 30 September in Santiago, already October in UTC.
+        await old.table("transactions").add({
+            id: "farmacia",
+            userId: "user-1",
+            timestamp: "2026-10-01T02:00:00.000Z",
+        });
+        await old.table("transactionItems").add({
+            id: "farmacia-0",
+            userId: "user-1",
+            transactionId: "farmacia",
+        });
+        const debt = {
+            userId: "user-1",
+            createdByUserId: "user-1",
+            originId: null,
+            createdAt: "2026-10-05T01:00:00.000Z",
+            termsAt: "2026-10-05T01:00:00.000Z",
+        };
+        await old.table("debts").bulkAdd([
+            { ...debt, id: "adjudicada", originId: "farmacia-0" },
+            { ...debt, id: "manual" },
+            { ...debt, id: "espejo", createdByUserId: "user-2" },
+        ]);
+        await old.table("syncState").bulkAdd([
+            { key: "pulled:debts", value: "2026-10-06T00:00:00.000Z" },
+            { key: "pulled:accounts", value: "2026-10-06T00:00:00.000Z" },
+        ]);
+        old.close();
+
+        await db.open();
+
+        expect((await db.debts.get("adjudicada"))?.date).toBe("2026-09-30");
+        expect((await db.debts.get("manual"))?.date).toBe("2026-10-04");
+        expect((await db.debts.get("manual"))?.termsAt).toBe("2026-10-05T01:00:00.000Z");
+        expect((await db.debts.get("espejo"))?.termsAt).toBeNull();
+        expect(await db.syncState.get("pulled:debts")).toBeUndefined();
+        expect(await db.syncState.get("pulled:accounts")).toBeDefined();
     });
 });
 

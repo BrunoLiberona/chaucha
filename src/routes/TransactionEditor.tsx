@@ -760,6 +760,7 @@ function TransactionForm({
                                     <SharesFieldset
                                         index={index}
                                         control={control}
+                                        setValue={setValue}
                                         errors={errors}
                                         contacts={contacts}
                                         currency={currency}
@@ -836,6 +837,7 @@ function TransactionForm({
                             <SharesFieldset
                                 index={0}
                                 control={control}
+                                setValue={setValue}
                                 errors={errors}
                                 contacts={contacts}
                                 currency={currency}
@@ -946,18 +948,21 @@ function TypeSelect({
 /**
  * Who else a line is partly for (RF4), as a fixed amount or a percentage of
  * it, and what that leaves as the user's own part. Each part becomes a debt
- * owed to the user, which only the user's part counts in the budget. People
- * are the active ones, plus any deleted one the line already shared with.
+ * owed to the user, which only the user's part counts in the budget, due on
+ * the day the user says, if any. People are the active ones, plus any deleted
+ * one the line already shared with.
  */
 function SharesFieldset({
     index,
     control,
+    setValue,
     errors,
     contacts,
     currency,
 }: {
     index: number;
     control: Control<TransactionFormValues, unknown, TransactionValues>;
+    setValue: UseFormSetValue<TransactionFormValues>;
     errors: FieldErrors<TransactionFormValues>;
     contacts: Contact[];
     currency: string;
@@ -992,7 +997,7 @@ function SharesFieldset({
      */
     function shareField(
         position: number,
-        field: "contactId" | "mode" | "value",
+        field: "contactId" | "mode" | "value" | "dueDate",
     ): `items.${number}.shares.${number}.${typeof field}` {
         return `${name}.${String(position)}.${field}` as `items.${number}.shares.${number}.${typeof field}`;
     }
@@ -1048,7 +1053,23 @@ function SharesFieldset({
                             />
                         )}
                     </Field>
-                    <div className="sm:col-span-3">
+                    <div className="sm:col-span-2">
+                        <Field
+                            label="Fecha límite"
+                            hint="Opcional. Para quien la debe, es la fecha límite para pagarla."
+                            error={errors.items?.[index]?.shares?.[position]?.dueDate?.message}
+                        >
+                            <DateInput
+                                {...control.register(shareField(position, "dueDate"))}
+                                onPick={(text) => {
+                                    setValue(shareField(position, "dueDate"), text, {
+                                        shouldValidate: true,
+                                    });
+                                }}
+                            />
+                        </Field>
+                    </div>
+                    <div className="flex items-end sm:col-span-1">
                         <Button
                             type="button"
                             variant="ghost"
@@ -1070,7 +1091,13 @@ function SharesFieldset({
                         type="button"
                         variant="secondary"
                         onClick={() => {
-                            append({ id: "", contactId: "", mode: "FIXED", value: "" });
+                            append({
+                                id: "",
+                                contactId: "",
+                                mode: "FIXED",
+                                value: "",
+                                dueDate: "",
+                            });
                         }}
                     >
                         Adjudicar a alguien
@@ -1220,12 +1247,14 @@ function toFormValues(
                                             contactId: share.contactId,
                                             mode: "PERCENT" as const,
                                             value: String(split.value).replace(".", ","),
+                                            dueDate: dayToText(occurrence.date),
                                         }
                                       : {
                                             id: "",
                                             contactId: share.contactId,
                                             mode: "FIXED" as const,
                                             value: amountToText(share.amount, currency),
+                                            dueDate: dayToText(occurrence.date),
                                         };
                               })
                             : [],
@@ -1287,6 +1316,7 @@ function toFormValues(
                     contactId: candidate.contactId ?? "",
                     mode: "FIXED" as const,
                     value: amountToText(candidate.amount, candidate.currency),
+                    dueDate: candidate.dueDate ? dayToText(candidate.dueDate) : "",
                 })),
         })),
     };

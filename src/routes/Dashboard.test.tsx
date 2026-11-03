@@ -520,6 +520,7 @@ describe("the month with debts", () => {
             paidBaseAmount: 0,
             status: "OPEN",
             approvalStatus: "AUTO",
+            date: "2026-10-01",
             dueDate: "2026-10-20",
             paidAt: null,
             originId: null,
@@ -535,7 +536,7 @@ describe("the month with debts", () => {
         expect(figure("Comprometido")).toBe("$25.000");
         expect(screen.getByRole("link", { name: "$25.000 en deudas por pagar" })).toHaveAttribute(
             "href",
-            "/deudas?tipo=en-contra&vence=2026-10&categoria=salud",
+            "/deudas?tipo=en-contra&fecha=limite&mes=2026-10&categoria=salud",
         );
     });
 

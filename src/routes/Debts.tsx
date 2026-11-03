@@ -1,15 +1,16 @@
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { DateInput, Field, Input, Select } from "../components/form";
-import { dayToText, parseDay } from "../lib/dates";
+import { Field, Input, Select } from "../components/form";
+import { PeriodFilter } from "../components/periodFilter";
+import { dayToText } from "../lib/dates";
 import {
     DEBT_DIRECTION_LABELS,
     DEBT_STATUS_LABELS,
     DEBT_STATUS_TONES,
     NO_CONTACT,
     contactName,
-    debtDays,
+    debtDay,
     filterDebts,
     isMirror,
     outstanding,
@@ -25,8 +26,8 @@ import { formatYearMonth, typeLabel } from "../lib/transactionTypes";
 import { useContacts } from "../stores/contacts";
 import { useDebts } from "../stores/debts";
 import { useSession } from "../stores/session";
-import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
+import { timestampToDay } from "../lib/transactions";
 import type { Contact, Debt } from "../types";
 import { buttonClass } from "../lib/styles";
 import { Badge, PageHeader } from "../components/ui";
@@ -47,36 +48,29 @@ export default function Debts(): JSX.Element | null {
     const typesStatus = useTransactionTypes((s) => s.status);
     const types = useTransactionTypes((s) => s.types);
     const loadTypes = useTransactionTypes((s) => s.load);
-    const transactionsStatus = useTransactions((s) => s.status);
-    const transactions = useTransactions((s) => s.transactions);
-    const loadTransactions = useTransactions((s) => s.load);
     const [searchParams, replaceSearch] = useFilterSearch();
     useRememberSearch("/deudas", searchParams);
     const filters = readDebtFilters(searchParams);
-    // The filters start folded unless one is already in use.
-    const [filtersOpen, setFiltersOpen] = useState(searchParams.size > 0);
+    // The filters start folded unless one beyond the period is already in use.
+    const [filtersOpen, setFiltersOpen] = useState(
+        filters.direction !== null ||
+            filters.state !== "OPEN" ||
+            filters.contactId !== null ||
+            filters.typeId !== null ||
+            filters.origin !== null ||
+            filters.name.trim() !== "",
+    );
 
-    // The range's days as typed, applied once they read as a day, so a
-    // half-typed one does not empty the list.
-    const [dayTexts, setDayTexts] = useState({
-        from: filters.from === null ? "" : dayToText(filters.from),
-        to: filters.to === null ? "" : dayToText(filters.to),
-    });
-
-    // The transactions say which month an adjudicated debt weighs on.
     useEffect(() => {
         void load();
         void loadContacts();
         void loadTypes();
-        void loadTransactions();
-    }, [load, loadContacts, loadTypes, loadTransactions]);
+    }, [load, loadContacts, loadTypes]);
 
     if (!user) return null;
 
-    const ready = [status, contactsStatus, typesStatus, transactionsStatus].every(
-        (s) => s === "ready",
-    );
-    const shown = filterDebts(debts, filters, types, debtDays(debts, transactions, user.timezone));
+    const ready = [status, contactsStatus, typesStatus].every((s) => s === "ready");
+    const shown = filterDebts(debts, filters, types, user.timezone);
 
     // What is left of the debts shown each way, in the base currency.
     const shownReceivable = outstanding(shown, "RECEIVABLE");
@@ -87,20 +81,6 @@ export default function Debts(): JSX.Element | null {
      */
     function change(changes: Partial<DebtFilters>): void {
         replaceSearch((current) => writeDebtFilters({ ...readDebtFilters(current), ...changes }));
-    }
-
-    /**
-     * Keeps an end of the range as typed and applies it when it reads as a
-     * day: empty means no bound, and anything unreadable leaves it as it was.
-     */
-    function typeDay(field: "from" | "to", text: string): void {
-        setDayTexts({ ...dayTexts, [field]: text });
-        if (text.trim() === "") {
-            change({ [field]: null });
-            return;
-        }
-        const parsed = parseDay(text);
-        if ("value" in parsed) change({ [field]: parsed.value });
     }
 
     return (
@@ -139,6 +119,39 @@ export default function Debts(): JSX.Element | null {
                                 </p>
                             </div>
                         </section>
+
+                        <PeriodFilter
+                            label="Período"
+                            period={filters}
+                            fallbackMonth={timestampToDay(
+                                new Date().toISOString(),
+                                user.timezone,
+                            ).slice(0, 7)}
+                            allowAll
+                            onChange={change}
+                        >
+                            <Field
+                                label="Según"
+                                hint={
+                                    filters.dateField === "DUE"
+                                        ? "La fecha límite de cada deuda. Las que no tienen quedan fuera."
+                                        : "El día en que nació cada deuda: el de su movimiento si se adjudicó desde uno, también cuando lo registró la otra persona."
+                                }
+                            >
+                                <Select
+                                    value={filters.dateField}
+                                    onChange={(event) => {
+                                        change({
+                                            dateField:
+                                                event.target.value === "DUE" ? "DUE" : "DATE",
+                                        });
+                                    }}
+                                >
+                                    <option value="DATE">Fecha de creación</option>
+                                    <option value="DUE">Fecha límite de pago</option>
+                                </Select>
+                            </Field>
+                        </PeriodFilter>
 
                         <details
                             open={filtersOpen}
@@ -225,24 +238,6 @@ export default function Debts(): JSX.Element | null {
                                             ))}
                                     </Select>
                                 </Field>
-                                {(
-                                    [
-                                        ["from", "Desde"],
-                                        ["to", "Hasta"],
-                                    ] as const
-                                ).map(([field, label]) => (
-                                    <Field key={field} label={label}>
-                                        <DateInput
-                                            value={dayTexts[field]}
-                                            onChange={(event) => {
-                                                typeDay(field, event.target.value);
-                                            }}
-                                            onPick={(text) => {
-                                                typeDay(field, text);
-                                            }}
-                                        />
-                                    </Field>
-                                ))}
                                 <div className="sm:col-span-2">
                                     <Field label="Nombre">
                                         <Input
@@ -253,17 +248,14 @@ export default function Debts(): JSX.Element | null {
                                         />
                                     </Field>
                                 </div>
-                                {(filters.due ?? filters.origin) && (
+                                {filters.origin && (
                                     <p className="text-sm text-ink-soft sm:col-span-2">
-                                        {filters.due &&
-                                            `Vencen en ${formatYearMonth(filters.due)}. `}
-                                        {filters.origin &&
-                                            `Adjudicadas en ${formatYearMonth(filters.origin)}. `}
+                                        {`Adjudicadas desde movimientos de ${formatYearMonth(filters.origin)}. `}
                                         <button
                                             type="button"
                                             className="font-medium underline underline-offset-2"
                                             onClick={() => {
-                                                change({ due: null, origin: null });
+                                                change({ origin: null });
                                             }}
                                         >
                                             Ver todos los meses
@@ -303,7 +295,12 @@ export default function Debts(): JSX.Element | null {
                             ) : (
                                 <ul aria-label="Deudas" className="divide-y divide-line">
                                     {shown.map((debt) => (
-                                        <DebtRow key={debt.id} debt={debt} contacts={contacts} />
+                                        <DebtRow
+                                            key={debt.id}
+                                            debt={debt}
+                                            contacts={contacts}
+                                            timezone={user.timezone}
+                                        />
                                     ))}
                                 </ul>
                             )}
@@ -316,9 +313,18 @@ export default function Debts(): JSX.Element | null {
 }
 
 /**
- * One debt: who, what, when it is due, and what is left of it.
+ * One debt: who, what, the day it arose and when it is due, and what is left
+ * of it.
  */
-function DebtRow({ debt, contacts }: { debt: Debt; contacts: Contact[] }): JSX.Element {
+function DebtRow({
+    debt,
+    contacts,
+    timezone,
+}: {
+    debt: Debt;
+    contacts: Contact[];
+    timezone: string;
+}): JSX.Element {
     const extra = surplus(debt);
 
     return (
@@ -331,7 +337,8 @@ function DebtRow({ debt, contacts }: { debt: Debt; contacts: Contact[] }): JSX.E
                     <p className="truncate font-medium text-ink">{debt.name}</p>
                     <p className="text-sm text-ink-soft">
                         {DEBT_DIRECTION_LABELS[debt.direction]} ·{" "}
-                        {contactName(debt.contactId, contacts)} ·{" "}
+                        {contactName(debt.contactId, contacts)} · del{" "}
+                        {dayToText(debtDay(debt, timezone))} ·{" "}
                         {debt.dueDate ? `vence ${dayToText(debt.dueDate)}` : "sin fecha límite"}
                     </p>
                     {debt.approvalStatus === "PENDING" && (

@@ -111,11 +111,11 @@ test("records dollars on a peso account by what reached it, suggests that rate, 
     await expect(page.getByLabel("Monto (USD)")).toHaveValue("50");
     await page.getByLabel(/Cargado a la cuenta \(CLP\)/).fill("48000");
     await page.getByRole("button", { name: "Registrar pago" }).click();
-    await expect(page.getByText(/^Pagada · saldada el/)).toBeVisible();
+    await expect(page.getByText(/^Pagada · del \d\d\/\d\d\/\d{4} · saldada el/)).toBeVisible();
 
     // The account lost what was charged both times, also after reloading.
     await page.reload();
-    await expect(page.getByText(/^Pagada · saldada el/)).toBeVisible();
+    await expect(page.getByText(/^Pagada · del \d\d\/\d\d\/\d{4} · saldada el/)).toBeVisible();
     await expect(await rutRow(page)).toContainText("67.000");
 
     expect(noise).toEqual([]);

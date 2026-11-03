@@ -5,6 +5,7 @@ import {
     type OutboxEntry,
     type SyncStateEntry,
 } from "./outbox";
+import { timestampToDay } from "./transactions";
 import type {
     Account,
     Budget,
@@ -341,6 +342,44 @@ class AppDatabase extends Dexie {
                     .modify((account) => {
                         account.capitalFactor = 0;
                     });
+            });
+
+        // RF9. The day each debt arose, stored so a mirror carries it from
+        // the other side (decision 141): that of its transaction for an
+        // adjudicated one, and the day it was registered for the rest. A
+        // mirror cannot see its creator's transaction, so it forgets when its
+        // terms were stamped and takes them, date included, from the cloud;
+        // the debts are pulled again from the start for that.
+        this.version(23)
+            .stores({})
+            .upgrade(async (transaction) => {
+                const users = await transaction.table<User>("users").toArray();
+                const transactions = new Map(
+                    (await transaction.table<Transaction>("transactions").toArray()).map((row) => [
+                        row.id,
+                        row.timestamp,
+                    ]),
+                );
+                const timestampOfItem = new Map(
+                    (await transaction.table<TransactionItem>("transactionItems").toArray()).map(
+                        (item) => [item.id, transactions.get(item.transactionId)],
+                    ),
+                );
+                await transaction
+                    .table<Debt>("debts")
+                    .toCollection()
+                    .modify((debt) => {
+                        const timezone =
+                            users.find((user) => user.id === debt.userId)?.timezone ??
+                            Intl.DateTimeFormat().resolvedOptions().timeZone;
+                        const timestamp =
+                            (debt.originId === null
+                                ? undefined
+                                : timestampOfItem.get(debt.originId)) ?? debt.createdAt;
+                        debt.date = timestampToDay(timestamp, timezone);
+                        if (debt.userId !== debt.createdByUserId) debt.termsAt = null;
+                    });
+                await transaction.table<SyncStateEntry>("syncState").delete("pulled:debts");
             });
 
         this.use(

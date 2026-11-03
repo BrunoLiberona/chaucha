@@ -489,17 +489,20 @@ export interface RecurringSplit extends Entity {
  * `CANCELLED`, which the user sets. Both are a cache the repository rewrites
  * whenever a payment changes. `paidBaseAmount` is `paidAmount * exchangeRate`.
  *
- * `contactId` is null only after the person was purged. `dueDate` is a day,
- * `YYYY-MM-DD`, or null for a debt that weighs on no month. `originId` is the
- * item it was adjudicated from (RF4, RF7), and `originDebtId` the overpaid
- * debt it reverses.
+ * `contactId` is null only after the person was purged. `date` is the day the
+ * debt arose, `YYYY-MM-DD` where its creator lives: the day of its
+ * transaction for an adjudicated one, which the repository keeps in step, and
+ * the one the user says for any other (decision 141). `dueDate` is a day too,
+ * or null for a debt that weighs on no month. `originId` is the item it was
+ * adjudicated from (RF4, RF7), and `originDebtId` the overpaid debt it
+ * reverses.
  *
  * A debt with a linked person is shared (RF12b): each side has its own row,
  * and the other side's is its mirror (decision 5). `sharedId` is the id of
  * the creator's row on both, null on a debt shared with nobody, and
  * `createdByUserId` who created it. The server writes both (decision 114).
- * The creator owns the terms (name, amount, currency, due date, direction,
- * cancelling and deleting), stamped by `termsAt`; the other side owns the
+ * The creator owns the terms (name, amount, currency, date, due date,
+ * direction, cancelling and deleting), stamped by `termsAt`; the other side owns the
  * answer, `approvalStatus`, stamped by `decisionAt`; each side owns the rest
  * of its own row, such as its category and rate (decision 115). A debt shared
  * with nobody is `AUTO`.
@@ -520,6 +523,7 @@ export interface Debt extends Entity {
     paidBaseAmount: number;
     status: DebtStatus;
     approvalStatus: ApprovalStatus;
+    date: string;
     dueDate: string | null;
     paidAt: string | null;
     originId: string | null;

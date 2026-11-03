@@ -1,6 +1,7 @@
 import { isMirror } from "../lib/debts";
 import { db } from "../lib/db";
 import { newId, now } from "../lib/id";
+import { timestampToDay } from "../lib/transactions";
 import type { Debt, DebtStatus, Transaction, TransactionItem } from "../types";
 
 /**
@@ -16,18 +17,21 @@ export type DebtInput = Pick<
     | "currency"
     | "amount"
     | "exchangeRate"
+    | "date"
     | "dueDate"
 >;
 
 /**
  * One person's part of an item, as the transaction editor decides it (RF4):
  * a positive amount in the item's currency. `id` is the debt it already is,
- * when editing.
+ * when editing. `dueDate` is the debt's, null for none; left out, a new debt
+ * takes the one its flow gives and an existing one keeps its own.
  */
 export interface ShareInput {
     id?: string;
     contactId: string;
     amount: number;
+    dueDate?: string | null;
 }
 
 /**
@@ -101,6 +105,7 @@ async function checkInput(userId: string, input: DebtInput, previous: Debt | nul
     if (!Number.isFinite(input.exchangeRate) || input.exchangeRate <= 0) {
         throw new Error("El tipo de cambio tiene que ser mayor que cero");
     }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw new Error("La fecha no es válida");
     if (input.dueDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(input.dueDate)) {
         throw new Error("La fecha límite no es válida");
     }
@@ -201,9 +206,11 @@ export async function updateDebt(id: string, input: DebtInput): Promise<Debt> {
             throw new Error("La deuda ya tiene pagos: no puede cambiar de moneda");
         }
 
+        // An adjudicated one is dated by its transaction, which moves it.
         const updated: Debt = {
             ...current,
             ...input,
+            date: current.originId === null ? input.date : current.date,
             name: input.name.trim(),
             baseAmount: input.amount * input.exchangeRate,
             updatedAt: now(),
@@ -231,6 +238,7 @@ function withTerms(current: Debt, next: Debt): Debt {
         debt.name,
         debt.amount,
         debt.currency,
+        debt.date,
         debt.dueDate,
         debt.direction,
         debt.deletedAt,
@@ -442,7 +450,7 @@ export async function deleteDebt(id: string): Promise<void> {
  * creates a debt by itself, and an overpaid debt never adds budget.
  */
 export async function createInverseDebt(id: string): Promise<Debt> {
-    return db.transaction("rw", db.debts, async () => {
+    return db.transaction("rw", [db.debts, db.users], async () => {
         const current = await requireDebt(id);
         const surplus = current.paidAmount - current.amount;
         if (surplus <= EPSILON) throw new Error("La deuda no está pagada en exceso");
@@ -451,8 +459,9 @@ export async function createInverseDebt(id: string): Promise<Debt> {
         }
 
         const timestamp = now();
+        const user = await db.users.get(current.userId);
         // Whoever generates it creates it, also on a mirror (MODEL.md § Debt),
-        // and the cloud shares it again like any new debt.
+        // and the cloud shares it again like any new debt. It arises today.
         const inverse: Debt = {
             ...current,
             id: newId(),
@@ -468,6 +477,7 @@ export async function createInverseDebt(id: string): Promise<Debt> {
             paidBaseAmount: 0,
             status: "OPEN",
             approvalStatus: "AUTO",
+            date: timestampToDay(timestamp, user?.timezone ?? "UTC"),
             dueDate: null,
             paidAt: null,
             originId: null,
@@ -529,8 +539,10 @@ export async function checkPayment(
  * ones given, each a debt owed to the user born from the item. A person who
  * stays keeps the same debt, with its payments; one who leaves has theirs
  * deleted, payments kept. A new debt takes the item's category, currency and
- * rate, and `dueDate`; an existing one follows the item's category only if
- * it still had the item's previous one, since the user may have changed it.
+ * rate, and the share's due date or else `dueDate`; an existing one follows
+ * the item's category only if it still had the item's previous one, since the
+ * user may have changed it, and takes the share's due date when it says one.
+ * Every one is dated `day`, that of the item's transaction (decision 141).
  *
  * Only an expense that leaves the account is shared, and its parts cannot
  * add up to more than it. Runs inside the caller's transaction, which must
@@ -541,6 +553,7 @@ export async function writeItemShares(
     previousTypeId: string | null,
     shares: ShareInput[],
     name: string,
+    day: string,
     dueDate: string | null,
     timestamp: string,
 ): Promise<void> {
@@ -571,6 +584,13 @@ export async function writeItemShares(
             throw new Error("La deuda no pertenece a este ítem");
         }
         await checkContact(item.userId, share.contactId, current?.contactId ?? null);
+        if (
+            share.dueDate !== undefined &&
+            share.dueDate !== null &&
+            !/^\d{4}-\d{2}-\d{2}$/.test(share.dueDate)
+        ) {
+            throw new Error("La fecha límite no es válida");
+        }
 
         if (current) {
             if (current.currency !== item.currency && current.paidAmount > 0) {
@@ -584,6 +604,8 @@ export async function writeItemShares(
                 exchangeRate: item.exchangeRate,
                 amount: share.amount,
                 baseAmount: share.amount * item.exchangeRate,
+                date: day,
+                dueDate: share.dueDate === undefined ? current.dueDate : share.dueDate,
                 updatedAt: timestamp,
             });
         } else {
@@ -604,7 +626,8 @@ export async function writeItemShares(
                 paidBaseAmount: 0,
                 status: "OPEN",
                 approvalStatus: "AUTO",
-                dueDate,
+                date: day,
+                dueDate: share.dueDate === undefined ? dueDate : share.dueDate,
                 paidAt: null,
                 originId: item.id,
                 originDebtId: null,
@@ -639,6 +662,25 @@ export async function dropItemDebts(itemIds: string[], timestamp: string): Promi
         debts
             .filter((debt) => !debt.deletedAt)
             .map((debt) => ({ ...debt, deletedAt: timestamp, updatedAt: timestamp })),
+    );
+}
+
+/**
+ * Dates the live debts adjudicated from these items on their transaction's
+ * new day (decision 141), those whose parts the edit did not rewrite
+ * included. Runs inside the caller's transaction.
+ */
+export async function redateItemDebts(
+    itemIds: string[],
+    day: string,
+    timestamp: string,
+): Promise<void> {
+    if (itemIds.length === 0) return;
+    const debts = await db.debts.where("originId").anyOf(itemIds).toArray();
+    await db.debts.bulkPut(
+        debts
+            .filter((debt) => !debt.deletedAt && debt.date !== day)
+            .map((debt) => withTerms(debt, { ...debt, date: day, updatedAt: timestamp })),
     );
 }
 
