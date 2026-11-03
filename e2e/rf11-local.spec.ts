@@ -33,6 +33,7 @@ async function startWithAna(page: Page): Promise<void> {
     await expect(page).toHaveURL(/\/cuentas$/);
 
     await page.goto("/personas");
+    await page.getByRole("button", { name: "Nueva persona" }).click();
     await page.getByLabel("Nombre de la persona").fill("Ana");
     await page.getByRole("button", { name: "Agregar persona" }).click();
     await expect(page.getByRole("link", { name: "Ana" })).toBeVisible();

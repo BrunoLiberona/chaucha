@@ -10,7 +10,7 @@ import { useSession } from "../stores/session";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { TransactionType, TypeKind } from "../types";
 import { buttonClass } from "../lib/styles";
-import { PageHeader } from "../components/ui";
+import { PageHeader, PlusIcon } from "../components/ui";
 
 /**
  * RF3: the user's transaction types as a tree grouped by kind, with this
@@ -37,7 +37,15 @@ export default function TransactionTypes(): JSX.Element {
     return (
         <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4 lg:max-w-3xl">
-                <PageHeader title="Categorías" />
+                <PageHeader
+                    title="Categorías"
+                    actions={
+                        <Link to="/categorias/nueva" className={buttonClass()}>
+                            <PlusIcon />
+                            Nueva categoría
+                        </Link>
+                    }
+                />
 
                 {status !== "ready" ? (
                     <p className="text-sm text-muted">Cargando…</p>
@@ -50,10 +58,6 @@ export default function TransactionTypes(): JSX.Element {
                                 types={active.filter((type) => type.kind === kind)}
                             />
                         ))}
-
-                        <Link to="/categorias/nueva" className={buttonClass()}>
-                            Nueva categoría
-                        </Link>
 
                         {deleted.length > 0 && <DeletedTypes deleted={deleted} />}
                     </>

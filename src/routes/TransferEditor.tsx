@@ -49,7 +49,7 @@ import type {
     TransactionType,
     User,
 } from "../types";
-import { BackLink, PageHeader } from "../components/ui";
+import { BackLink, PageHeader, TrashIcon } from "../components/ui";
 
 /** The two legs of a stored transfer, as the form reads them. */
 interface Legs {
@@ -1106,6 +1106,7 @@ function DeleteTransfer({ legs }: { legs: Legs }): JSX.Element {
                     </p>
                     <div className="flex gap-2">
                         <Button variant="danger" onClick={() => void confirm()}>
+                            <TrashIcon />
                             Eliminar
                         </Button>
                         <Button
@@ -1125,6 +1126,7 @@ function DeleteTransfer({ legs }: { legs: Legs }): JSX.Element {
                         setConfirming(true);
                     }}
                 >
+                    <TrashIcon />
                     Eliminar traspaso
                 </Button>
             )}

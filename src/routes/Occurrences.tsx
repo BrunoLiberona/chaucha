@@ -35,7 +35,7 @@ import type {
     User,
 } from "../types";
 import { buttonClass } from "../lib/styles";
-import { Badge, PageHeader } from "../components/ui";
+import { Badge, MoreLink, PageHeader, PencilIcon, PlusIcon } from "../components/ui";
 
 /**
  * RF7: the occurrences of the user's recurrences, pending by default, the
@@ -150,16 +150,17 @@ export default function Occurrences(): JSX.Element | null {
     return (
         <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4 lg:max-w-3xl">
-                <PageHeader title="Recurrentes" />
+                <PageHeader
+                    title="Recurrentes"
+                    actions={
+                        <Link to="/recurrentes/nueva" className={buttonClass()}>
+                            <PlusIcon />
+                            Nueva recurrencia
+                        </Link>
+                    }
+                />
 
-                <div className="flex flex-wrap gap-2">
-                    <Link to="/recurrentes/nueva" className={buttonClass()}>
-                        Nueva recurrencia
-                    </Link>
-                    <Link to="/recurrentes/todas" className={buttonClass("secondary")}>
-                        Ver recurrencias
-                    </Link>
-                </div>
+                <MoreLink to="/recurrentes/todas">Ver recurrencias</MoreLink>
 
                 <Field label="Estado">
                     <Select
@@ -492,6 +493,7 @@ function OccurrenceRow({
                             setEditing(true);
                         }}
                     >
+                        <PencilIcon />
                         Editar
                     </Button>
                 </div>
@@ -512,9 +514,7 @@ function OccurrenceRow({
                 </Button>
             )}
             {occurrence.status === "PAID" && paymentId && (
-                <Link to={`/movimientos/${paymentId}`} className={buttonClass("ghost", "sm")}>
-                    Ver transacción
-                </Link>
+                <MoreLink to={`/movimientos/${paymentId}`}>Ver transacción</MoreLink>
             )}
             {failure && <Alert>{failure}</Alert>}
         </li>

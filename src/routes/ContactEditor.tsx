@@ -22,7 +22,7 @@ import {
     type SharedSeries,
     type User,
 } from "../types";
-import { BackLink, PageHeader } from "../components/ui";
+import { BackLink, PageHeader, TrashIcon } from "../components/ui";
 
 /**
  * RF8: one person of the circle (`/personas/:id`). Their name, their
@@ -762,6 +762,7 @@ function DeleteContact({
                     </p>
                     <div className="flex gap-2">
                         <Button variant="danger" onClick={() => void confirm()}>
+                            <TrashIcon />
                             Eliminar
                         </Button>
                         <Button
@@ -781,6 +782,7 @@ function DeleteContact({
                         setConfirming(true);
                     }}
                 >
+                    <TrashIcon />
                     Eliminar persona
                 </Button>
             )}

@@ -30,7 +30,7 @@ import { useTransactionTypes } from "../stores/transactionTypes";
 import { timestampToDay } from "../lib/transactions";
 import type { Contact, Debt } from "../types";
 import { buttonClass } from "../lib/styles";
-import { Badge, PageHeader } from "../components/ui";
+import { Badge, PageHeader, PlusIcon } from "../components/ui";
 
 /**
  * RF9: the debts with the people of the circle, what they owe the user and
@@ -90,6 +90,7 @@ export default function Debts(): JSX.Element | null {
                     title="Deudas"
                     actions={
                         <Link to="/deudas/nueva" className={buttonClass()}>
+                            <PlusIcon />
                             Nueva deuda
                         </Link>
                     }

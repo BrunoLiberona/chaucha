@@ -213,6 +213,7 @@ test("a purchase split with someone shows on their page what each cuota will owe
 }) => {
     await startWithCard(page, "1.000.000");
     await page.goto("/personas");
+    await page.getByRole("button", { name: "Nueva persona" }).click();
     await page.getByLabel("Nombre de la persona").fill("Ana");
     await page.getByRole("button", { name: "Agregar persona" }).click();
     await expect(page.getByRole("link", { name: "Ana" })).toBeVisible();

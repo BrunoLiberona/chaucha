@@ -42,7 +42,7 @@ import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import type { Account, CreditStatement, Currency } from "../types";
-import { BackLink, PageHeader } from "../components/ui";
+import { BackLink, PageHeader, TrashIcon } from "../components/ui";
 
 /**
  * RF2: registering an account (`/cuentas/nueva`), or editing and deleting one
@@ -687,6 +687,7 @@ function DeleteAccount({ account }: { account: Account }): JSX.Element {
                     </p>
                     <div className="flex gap-2">
                         <Button variant="danger" onClick={() => void confirm()}>
+                            <TrashIcon />
                             Eliminar
                         </Button>
                         <Button
@@ -706,6 +707,7 @@ function DeleteAccount({ account }: { account: Account }): JSX.Element {
                         setConfirming(true);
                     }}
                 >
+                    <TrashIcon />
                     Eliminar cuenta
                 </Button>
             )}

@@ -28,7 +28,7 @@ import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, TransactionType } from "../types";
 import { buttonClass } from "../lib/styles";
-import { EmptyState, PageHeader } from "../components/ui";
+import { EmptyState, PageHeader, PlusIcon } from "../components/ui";
 
 /**
  * RF4: the user's transactions, newest first and grouped by the day they fall
@@ -135,9 +135,11 @@ export default function Transactions(): JSX.Element | null {
                                 to="/movimientos/traspasos/nuevo"
                                 className={buttonClass("secondary")}
                             >
+                                <PlusIcon />
                                 Nuevo traspaso
                             </Link>
                             <Link to="/movimientos/nueva" className={buttonClass()}>
+                                <PlusIcon />
                                 Nueva transacción
                             </Link>
                         </>

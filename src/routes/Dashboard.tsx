@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { MonthPicker } from "../components/monthPicker";
 import { TypeIcon } from "../components/transactionType";
-import { Bar, EmptyState, Segmented } from "../components/ui";
+import { Bar, EmptyState, MoreLink, Segmented } from "../components/ui";
 import { monthFigures, type CategoryFigures, type SpendingView } from "../lib/budget";
 import { awaitsUser, isMirror, weighs } from "../lib/debts";
 import { useRememberSearch } from "../lib/listSearch";
@@ -481,20 +481,14 @@ export default function Dashboard(): JSX.Element | null {
                                     receivable > 0) && (
                                     <div className="flex flex-wrap gap-2">
                                         {(figures.committed > 0 || figures.pendingIncome > 0) && (
-                                            <Link
-                                                to={pendingOfMonth}
-                                                className={buttonClass("secondary", "sm")}
-                                            >
+                                            <MoreLink to={pendingOfMonth}>
                                                 Ver lo pendiente del mes
-                                            </Link>
+                                            </MoreLink>
                                         )}
                                         {receivable > 0 && (
-                                            <Link
-                                                to="/deudas?tipo=a-favor"
-                                                className={buttonClass("secondary", "sm")}
-                                            >
+                                            <MoreLink to="/deudas?tipo=a-favor">
                                                 Ver lo que te deben
-                                            </Link>
+                                            </MoreLink>
                                         )}
                                     </div>
                                 )}
