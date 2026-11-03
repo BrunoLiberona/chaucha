@@ -625,10 +625,12 @@ describe("the month with debts", () => {
         });
         renderAt();
         expect(figure("Gastado")).toBe("$200.000");
+        expect(screen.getByText(/Gastado cuenta solo tu parte/)).toBeInTheDocument();
 
-        await userEvent.click(screen.getByRole("radio", { name: "Lo que puse yo" }));
+        await userEvent.click(screen.getByRole("radio", { name: "Con lo que me deben" }));
 
         expect(figure("Gastado")).toBe("$206.000");
+        expect(screen.getByText(/Gastado suma lo que pagaste por otros/)).toBeInTheDocument();
         expect(localStorage.getItem("spendingView")).toBe("pocket");
         localStorage.removeItem("spendingView");
     });

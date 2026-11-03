@@ -343,8 +343,8 @@ export default function Dashboard(): JSX.Element | null {
                                     <legend className="sr-only">Cómo contar lo gastado</legend>
                                     <Segmented
                                         options={[
-                                            ["own", "Lo mío"],
-                                            ["pocket", "Lo que puse yo"],
+                                            ["own", "Solo lo mío"],
+                                            ["pocket", "Con lo que me deben"],
                                         ]}
                                         selected={view}
                                         input={{
@@ -356,6 +356,13 @@ export default function Dashboard(): JSX.Element | null {
                                             },
                                         }}
                                     />
+                                    {/* The first thing the user sees, so each view
+                                        says what it counts without asking. */}
+                                    <p className="mt-2 text-xs text-muted">
+                                        {view === "pocket"
+                                            ? "Gastado suma lo que pagaste por otros y todavía no te devuelven: lo que de verdad salió de tu bolsillo. Baja cuando te pagan."
+                                            : "Gastado cuenta solo tu parte. Lo que pagaste por otros queda aparte, en lo que te deben."}
+                                    </p>
                                 </fieldset>
                                 <dl className="space-y-4">
                                     <Figure
