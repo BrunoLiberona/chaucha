@@ -63,6 +63,8 @@ Lo que el linter exige:
 
 Los colores salen de los tokens de `src/index.css` (`canvas`, `surface`, `ink`, `muted`, `primary`, `pending`, `danger` y sus variantes), nunca de la paleta de Tailwind (`slate-900`, `red-600`): el modo oscuro es redefinir esos tokens bajo `data-theme="dark"`, que pone `src/lib/theme.ts` según el equipo o lo elegido en Ajustes (decisión 123), y una clase de la paleta se vería igual en los dos modos.
 
+Un botón siempre hace algo (decisión 144): ir a otra pantalla es `MoreLink`, nunca un botón; crear, editar y eliminar llevan `PlusIcon`, `PencilIcon` y `TrashIcon` de `src/components/ui.tsx`; y crear va en las `actions` del `PageHeader`, no al final de la lista.
+
 Lo que el linter no puede verificar y hay que respetar igual:
 
 - **No sobre-modularizar.** No extraer una función auxiliar que se usa una sola vez, salvo que el padre quede demasiado largo o muy anidado. Tres líneas parecidas son mejores que una abstracción prematura.
