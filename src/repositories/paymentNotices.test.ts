@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listPaymentNotices, recordPaymentNotice } from "./paymentNotices";
+import { dismissPaymentNotice, listPaymentNotices, recordPaymentNotice } from "./paymentNotices";
 import { createAccount, type AccountInput } from "./accounts";
 import { createContact } from "./contacts";
 import { createDebt, refreshPaid } from "./debts";
@@ -152,8 +152,35 @@ describe("what the other side paid", () => {
         await deleteTransaction(recorded.id);
 
         expect((await db.debts.get(debt.id))?.paidAmount).toBe(10000);
+        expect((await db.debtPaymentNotices.get(notice.id))?.transactionId).toBeNull();
         await recordPaymentNotice(notice.id, rut.id);
         expect(await balance()).toBe(10000);
+    });
+
+    it("is set aside without recording it, still counting in what was paid, and the cloud learns it", async () => {
+        const notice = await pullNotice();
+        freezeClock("2026-10-13T10:00:00.000Z");
+
+        await dismissPaymentNotice(notice.id);
+
+        expect(await db.debtPaymentNotices.get(notice.id)).toMatchObject({
+            dismissedAt: "2026-10-13T10:00:00.000Z",
+            updatedAt: "2026-10-13T10:00:00.000Z",
+            transactionId: null,
+        });
+        expect((await db.debts.get(debt.id))?.paidAmount).toBe(10000);
+        expect(await db.outbox.get(`debtPaymentNotices:${notice.id}`)).toBeDefined();
+        expect(await balance()).toBe(0);
+    });
+
+    it("leaves nothing behind once the movement left without a payment is deleted", async () => {
+        const notice = await pullNotice();
+        const recorded = await recordPaymentNotice(notice.id, rut.id);
+        await pullNotice({ transactionId: recorded.id, deletedAt: "2026-10-13T15:00:00.000Z" });
+
+        await deleteTransaction(recorded.id);
+
+        expect((await db.debtPaymentNotices.get(notice.id))?.transactionId).toBeNull();
     });
 
     it("is recorded only in an account in the debt's currency", async () => {

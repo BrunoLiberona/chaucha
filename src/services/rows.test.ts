@@ -255,9 +255,11 @@ const rows: { [T in SyncedTable]: Required<Rows[T]> } = {
     notifications: {
         ...stamps,
         userId: "user-1",
-        kind: "CONNECTION_ACCEPTED",
+        kind: "DEBT_SETTLED",
         contactId: "contact-1",
         name: "Pauly",
+        debtId: "debt-1",
+        subject: "Asado",
     },
     debtPaymentNotices: {
         ...stamps,
@@ -267,6 +269,7 @@ const rows: { [T in SyncedTable]: Required<Rows[T]> } = {
         amount: 3000,
         paidAt: "2026-10-14T12:00:00.000Z",
         transactionId: null,
+        dismissedAt: "2026-10-15T09:00:00.000Z",
     },
     sharedSeries: {
         ...stamps,
@@ -438,10 +441,11 @@ const columns: Record<string, string[]> = {
         "type_id",
         "user_id",
     ],
-    notifications: ["contact_id", "kind", "name", "user_id"],
+    notifications: ["contact_id", "debt_id", "kind", "name", "subject", "user_id"],
     debt_payment_notices: [
         "amount",
         "debt_id",
+        "dismissed_at",
         "paid_at",
         "source_id",
         "transaction_id",

@@ -259,7 +259,7 @@ set local request.jwt.claims = '{"sub": "11111111-1111-1111-1111-111111111111", 
 select is(
     (select row(d.approval_status, n.kind, n.name, n.subject)::text
      from public.debts d
-     join public.notifications n on n.debt_id = d.id
+     join public.notifications n on n.debt_id = d.id and n.kind = 'DEBT_REJECTED'
      where d.id = 'd0000000-0000-0000-0000-000000000001'),
     row('REJECTED', 'DEBT_REJECTED', 'Beto', 'Farmacia y más')::text,
     'rejecting it reaches the creator, who is told'
@@ -273,7 +273,7 @@ set local request.jwt.claims = '{"sub": "22222222-2222-2222-2222-222222222222", 
 select is(
     (select row(d.deleted_at is not null, n.kind, n.name)::text
      from public.debts d
-     join public.notifications n on n.debt_id = d.id
+     join public.notifications n on n.debt_id = d.id and n.kind = 'DEBT_DELETED'
      where d.shared_id = 'd0000000-0000-0000-0000-000000000001'),
     row(true, 'DEBT_DELETED', 'Anita')::text,
     'deleting it removes it for both, and the other side is told (RF9)'

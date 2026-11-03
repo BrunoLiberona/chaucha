@@ -23,7 +23,7 @@ import {
 } from "../components/form";
 import { COMMON_CURRENCIES } from "../lib/currencies";
 import { dayToText } from "../lib/dates";
-import { remaining } from "../lib/debts";
+import { paymentBlock, remaining } from "../lib/debts";
 import { backTo, rememberedSearch } from "../lib/listSearch";
 import {
     amountToText,
@@ -208,21 +208,28 @@ export default function TransactionEditor(): JSX.Element | null {
             : undefined;
 
     // The debt this transaction pays, or paid: a new payment needs one still
-    // owed, with a person.
+    // owed, with a person, and accepted if the user had to answer it.
     const debt = debts.find(
         (candidate) => candidate.id === (debtId ?? transaction?.paidDebtId) && !candidate.deletedAt,
     );
+    const blocked = debt ? paymentBlock(debt) : null;
     const owed =
         debtId !== null &&
         debt !== undefined &&
         (debt.status === "OPEN" || debt.status === "PARTIALLY_PAID") &&
-        debt.contactId !== null
+        debt.contactId !== null &&
+        blocked === null
             ? debt
             : undefined;
 
     // The last rate the user typed for each currency, suggested for the next.
     const items = transactions.flatMap((candidate) => candidate.items);
     const lastRate = (currency: string): number | null => latestRate(items, currency);
+
+    // A payment of a debt is edited as part of it: it goes back there, where
+    // what is left shows, and not to the list of movements.
+    const paidDebt = transaction?.paidDebtId ? debt : undefined;
+    const home = paidDebt ? `/deudas/${paidDebt.id}` : null;
 
     // A leg of a transfer is edited through its transfer (RF5).
     if (transaction?.transferId) {
@@ -235,7 +242,11 @@ export default function TransactionEditor(): JSX.Element | null {
                 <PageHeader
                     title={
                         id
-                            ? "Editar transacción"
+                            ? paidDebt
+                                ? paidDebt.direction === "RECEIVABLE"
+                                    ? "Editar cobro"
+                                    : "Editar pago"
+                                : "Editar transacción"
                             : occurrenceId
                               ? purchase
                                   ? "Confirmar cuota"
@@ -251,9 +262,10 @@ export default function TransactionEditor(): JSX.Element | null {
                             to={
                                 debtId
                                     ? `/deudas/${debtId}`
-                                    : purchase && occurrenceId
-                                      ? `/cuotas/${purchase.id}`
-                                      : backTo(occurrenceId ? "/recurrentes" : "/movimientos")
+                                    : (home ??
+                                      (purchase && occurrenceId
+                                          ? `/cuotas/${purchase.id}`
+                                          : backTo(occurrenceId ? "/recurrentes" : "/movimientos")))
                             }
                         />
                     }
@@ -319,7 +331,13 @@ export default function TransactionEditor(): JSX.Element | null {
                     <Alert tone="info">
                         {debt?.contactId === null
                             ? "Esa deuda no tiene persona: asígnale una antes de pagarla."
-                            : "Esa deuda ya no está pendiente."}{" "}
+                            : debt?.status === "OPEN" || debt?.status === "PARTIALLY_PAID"
+                              ? blocked === "UNANSWERED"
+                                  ? "Acepta esa deuda antes de registrarle pagos."
+                                  : blocked === "REJECTED"
+                                    ? "Esa deuda está rechazada."
+                                    : "Esa deuda ya no está pendiente."
+                              : "Esa deuda ya no está pendiente."}{" "}
                         <Link
                             to={backTo("/deudas")}
                             className="font-medium underline underline-offset-2"
@@ -374,7 +392,8 @@ export default function TransactionEditor(): JSX.Element | null {
                                 key={transaction?.id ?? occurrenceId ?? debtId ?? "new"}
                                 transaction={transaction}
                                 payable={payable}
-                                debt={owed ?? (transaction?.paidDebtId ? debt : undefined)}
+                                debt={owed ?? paidDebt}
+                                home={home}
                                 accounts={accounts}
                                 types={types}
                                 contacts={contacts}
@@ -385,6 +404,7 @@ export default function TransactionEditor(): JSX.Element | null {
                             {transaction && (
                                 <DeleteTransaction
                                     transaction={transaction}
+                                    home={home}
                                     shared={
                                         debts.filter(
                                             (candidate) =>
@@ -406,12 +426,14 @@ export default function TransactionEditor(): JSX.Element | null {
 /**
  * The transaction's properties. A single category and amount by default; the
  * breakdown into items shows only when the user asks for it, or when the
- * transaction already has one. A debt's payment stays in the debt's currency.
+ * transaction already has one. A debt's payment stays in the debt's currency
+ * and moves money the way the debt goes; once saved, it goes back to `home`.
  */
 function TransactionForm({
     transaction,
     payable,
     debt,
+    home,
     accounts,
     types,
     contacts,
@@ -422,6 +444,7 @@ function TransactionForm({
     transaction: TransactionWithItems | undefined;
     payable: Payable | undefined;
     debt: Debt | undefined;
+    home: string | null;
     accounts: Account[];
     types: TransactionType[];
     contacts: Contact[];
@@ -572,6 +595,10 @@ function TransactionForm({
             if (transaction) await update(transaction.id, input);
             else await create(input);
             await loadStatements();
+            if (home) {
+                await navigate(home);
+                return;
+            }
             // Back to the list as the user left it, on the month it landed in,
             // which may not be the current one.
             const search = rememberedSearch("/movimientos");
@@ -696,17 +723,28 @@ function TransactionForm({
                     )}
                 </div>
 
-                <fieldset>
-                    <legend className="mb-1.5 text-sm font-medium text-ink-soft">Movimiento</legend>
-                    <Segmented
-                        options={[
-                            ["OUT", "Sale de la cuenta"],
-                            ["IN", "Entra a la cuenta"],
-                        ]}
-                        selected={direction}
-                        input={register("direction")}
-                    />
-                </fieldset>
+                {/* A debt's payment goes the debt's way, which cannot turn around. */}
+                {debt ? (
+                    <p className="text-sm text-ink-soft">
+                        {direction === "OUT"
+                            ? "Sale de la cuenta: es un pago de la deuda."
+                            : "Entra a la cuenta: es un cobro de la deuda."}
+                    </p>
+                ) : (
+                    <fieldset>
+                        <legend className="mb-1.5 text-sm font-medium text-ink-soft">
+                            Movimiento
+                        </legend>
+                        <Segmented
+                            options={[
+                                ["OUT", "Sale de la cuenta"],
+                                ["IN", "Entra a la cuenta"],
+                            ]}
+                            selected={direction}
+                            input={register("direction")}
+                        />
+                    </fieldset>
+                )}
 
                 {split ? (
                     <fieldset className="space-y-3">
@@ -1329,9 +1367,11 @@ function toFormValues(
  */
 function DeleteTransaction({
     transaction,
+    home,
     shared,
 }: {
     transaction: TransactionWithItems;
+    home: string | null;
     shared: number;
 }): JSX.Element {
     const navigate = useNavigate();
@@ -1340,13 +1380,14 @@ function DeleteTransaction({
     const [failure, setFailure] = useState<string | null>(null);
 
     /**
-     * Deletes the transaction and goes back to the list.
+     * Deletes the transaction and goes back to the list, or to the debt it
+     * paid.
      */
     async function confirm(): Promise<void> {
         setFailure(null);
         try {
             await remove(transaction.id);
-            await navigate(backTo("/movimientos"));
+            await navigate(home ?? backTo("/movimientos"));
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo eliminar");
         }

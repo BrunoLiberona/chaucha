@@ -65,10 +65,14 @@ test("what another user splits with you weighs on your month before they pay it"
     await bruno.page.goto("/dashboard");
     await eventually(bruno.page, async () => {
         await expect(
-            bruno.page.getByRole("link", { name: "1 gasto compartido espera tu respuesta" }),
+            bruno.page.getByRole("link", { name: "Con tus personas: 1 por responder" }),
         ).toBeVisible({ timeout: 1500 });
     });
-    await bruno.page.getByRole("link", { name: "1 gasto compartido espera tu respuesta" }).click();
+    await bruno.page.getByRole("link", { name: "Con tus personas: 1 por responder" }).click();
+    await bruno.page
+        .getByRole("list", { name: "Por responder" })
+        .getByRole("link", { name: /Responder/ })
+        .click();
     await expect(bruno.page).toHaveURL(paulyOnBruno);
     await expect(bruno.page.getByRole("heading", { name: "Te comparte «Spotify»" })).toBeVisible();
     await expect(bruno.page.getByRole("list", { name: "Tus partes" })).toContainText(today);

@@ -37,10 +37,10 @@ test("a shared debt reaches the other side, waits for an answer, and goes for bo
     await beto.page.goto("/dashboard");
     await eventually(beto.page, async () => {
         await expect(
-            beto.page.getByRole("link", { name: "1 deuda espera tu respuesta" }),
+            beto.page.getByRole("link", { name: "Con tus personas: 1 por responder" }),
         ).toBeVisible({ timeout: 1500 });
     });
-    await beto.page.getByRole("link", { name: "1 deuda espera tu respuesta" }).click();
+    await beto.page.getByRole("link", { name: "Con tus personas: 1 por responder" }).click();
     await beto.page.getByRole("link", { name: /Asado/ }).click();
     const betoSide = beto.page.url();
     await expect(beto.page.getByText(/La creó Ana/)).toBeVisible();
@@ -74,7 +74,7 @@ test("a shared debt reaches the other side, waits for an answer, and goes for bo
     await beto.page.goto("/dashboard");
     await eventually(beto.page, async () => {
         await expect(
-            beto.page.getByRole("link", { name: "1 aviso de tus conexiones" }),
+            beto.page.getByRole("link", { name: "Con tus personas: 1 novedad" }),
         ).toBeVisible({ timeout: 1500 });
     });
     await beto.page.goto(betoSide);
@@ -122,17 +122,27 @@ test("a payment one side registers counts on both, and the other records it once
         "$20.000",
     );
 
-    // It counts on Ana's side, and she records it in her account once.
-    await ana.page.goto(anaSide);
+    // It counts on Ana's side, who is told it waits to be recorded, and she
+    // records it in her account once, from the inbox.
+    await ana.page.goto("/dashboard");
     await eventually(ana.page, async () => {
         await expect(
-            ana.page.getByRole("list", { name: "Pagos registrados por la otra persona" }),
-        ).toContainText("Beto pagó", { timeout: 1500 });
+            ana.page.getByRole("link", { name: /^Con tus personas: .*1 pago por anotar/ }),
+        ).toBeVisible({ timeout: 1500 });
     });
+    await ana.page.getByRole("link", { name: /^Con tus personas: .*1 pago por anotar/ }).click();
+    const toRecord = ana.page.getByRole("list", { name: "Pagos por anotar" });
+    await expect(toRecord).toContainText("Beto pagó «Asado»");
+    await toRecord.getByRole("button", { name: "Anotar en Cuenta RUT" }).click();
+    await expect(toRecord).toHaveCount(0);
+
+    await ana.page.goto(anaSide);
     await expect(ana.page.getByText("Queda", { exact: true }).locator("xpath=..")).toContainText(
         "$20.000",
     );
-    await ana.page.getByRole("button", { name: "Anotar en Cuenta RUT" }).click();
+    await expect(
+        ana.page.getByRole("list", { name: "Pagos registrados por la otra persona" }),
+    ).toContainText("Beto pagó");
     await expect(ana.page.getByRole("link", { name: "Anotado en tu cuenta" })).toBeVisible();
     await expect(ana.page.getByText("Queda", { exact: true }).locator("xpath=..")).toContainText(
         "$20.000",

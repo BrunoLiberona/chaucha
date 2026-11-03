@@ -515,6 +515,13 @@ export async function deleteTransaction(id: string): Promise<void> {
             timestamp,
         );
         if (current.paidDebtId !== null) await refreshPaid(current.paidDebtId, timestamp);
+
+        // A notice it recorded waits to be recorded again, or, if the other
+        // side deleted that payment, has nothing left to ask for.
+        const notices = await db.debtPaymentNotices.where("transactionId").equals(id).toArray();
+        await db.debtPaymentNotices.bulkPut(
+            notices.map((notice) => ({ ...notice, transactionId: null, updatedAt: timestamp })),
+        );
     });
 }
 

@@ -1157,7 +1157,7 @@ describe("paying a debt", () => {
         expect(screen.getByLabelText("Nombre")).toHaveValue("Almuerzo");
         expect(screen.getByLabelText("Categoría")).toHaveValue("super");
         expect(screen.getByLabelText("Monto (CLP)")).toHaveValue("15.000");
-        expect(screen.getByRole("radio", { name: "Sale de la cuenta" })).toBeChecked();
+        expect(screen.getByText("Sale de la cuenta: es un pago de la deuda.")).toBeInTheDocument();
         const accounts = within(screen.getByLabelText("Cuenta"))
             .getAllByRole("option")
             .map((option) => option.textContent);
@@ -1247,7 +1247,7 @@ describe("paying a debt", () => {
         expect(screen.getByRole("heading", { name: "Cobrar deuda" })).toBeInTheDocument();
         expect(screen.getByText(/Cobro de la deuda/)).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Registrar cobro" })).toBeInTheDocument();
-        expect(screen.getByRole("radio", { name: "Entra a la cuenta" })).toBeChecked();
+        expect(screen.getByText("Entra a la cuenta: es un cobro de la deuda.")).toBeInTheDocument();
     });
 
     it("pays it through the debt and goes back to it", async () => {
@@ -1270,6 +1270,73 @@ describe("paying a debt", () => {
         renderAt("/movimientos/nueva?deuda=pagada");
 
         expect(screen.getByText(/Esa deuda ya no está pendiente/)).toBeInTheDocument();
+        expect(screen.queryByLabelText("Monto (CLP)")).not.toBeInTheDocument();
+    });
+
+    it("edits a payment as part of its debt: the way is fixed, and saving or deleting goes back to the debt", async () => {
+        const events = userEvent.setup();
+        useTransactions.setState({
+            transactions: [
+                ...useTransactions.getState().transactions,
+                aTransaction("abono", "Almuerzo", [["Almuerzo", "super", 1, -5000]], {
+                    paidDebtId: "almuerzo",
+                }),
+            ],
+        });
+        renderAt("/movimientos/abono");
+
+        expect(screen.getByRole("heading", { name: "Editar pago" })).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: "Volver" })).toHaveAttribute(
+            "href",
+            "/deudas/almuerzo",
+        );
+        expect(screen.queryByRole("radio", { name: "Entra a la cuenta" })).not.toBeInTheDocument();
+        expect(screen.getByText("Sale de la cuenta: es un pago de la deuda.")).toBeInTheDocument();
+
+        await events.clear(screen.getByLabelText("Monto (CLP)"));
+        await events.type(screen.getByLabelText("Monto (CLP)"), "6000");
+        await events.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+        expect(actions.update).toHaveBeenCalledWith(
+            "abono",
+            expect.objectContaining({ items: [expect.objectContaining({ amount: -6000 })] }),
+        );
+        expect(await screen.findByText("Ficha de la deuda")).toBeInTheDocument();
+    });
+
+    it("goes back to the debt after deleting one of its payments", async () => {
+        const events = userEvent.setup();
+        useTransactions.setState({
+            transactions: [
+                ...useTransactions.getState().transactions,
+                aTransaction("abono", "Almuerzo", [["Almuerzo", "super", 1, -5000]], {
+                    paidDebtId: "almuerzo",
+                }),
+            ],
+        });
+        renderAt("/movimientos/abono");
+
+        await events.click(screen.getByRole("button", { name: "Eliminar transacción" }));
+        await events.click(screen.getByRole("button", { name: "Eliminar" }));
+
+        expect(actions.remove).toHaveBeenCalledWith("abono");
+        expect(await screen.findByText("Ficha de la deuda")).toBeInTheDocument();
+    });
+
+    it("does not pay a debt shared with the user before they accept it", () => {
+        useDebts.setState({
+            debts: [
+                aDebt("cena", {
+                    name: "Cena",
+                    createdByUserId: "user-ana",
+                    sharedId: "ana-cena",
+                    approvalStatus: "PENDING",
+                }),
+            ],
+        });
+        renderAt("/movimientos/nueva?deuda=cena");
+
+        expect(screen.getByText(/Acepta esa deuda antes de registrarle pagos/)).toBeInTheDocument();
         expect(screen.queryByLabelText("Monto (CLP)")).not.toBeInTheDocument();
     });
 });

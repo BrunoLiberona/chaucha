@@ -22,6 +22,7 @@ import {
     contactName,
     debtDay,
     isMirror,
+    paymentBlock,
     remaining,
     surplus,
 } from "../lib/debts";
@@ -38,7 +39,7 @@ import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, Contact, Debt, DebtPaymentNotice, TransactionType, User } from "../types";
-import { BackLink, Badge, PageHeader, Segmented, TrashIcon } from "../components/ui";
+import { BackLink, Badge, PageHeader, PencilIcon, Segmented, TrashIcon } from "../components/ui";
 import { buttonClass } from "../lib/styles";
 
 /**
@@ -219,6 +220,8 @@ function DebtStatus({
     );
     const reversed = debts.find((candidate) => candidate.id === debt.originDebtId);
     const open = debt.status === "OPEN" || debt.status === "PARTIALLY_PAID";
+    // Nothing is paid of a debt the user has not accepted, or of a rejected one.
+    const blocked = paymentBlock(debt);
     const money = (amount: number): string => formatMoney(amount, debt.currency);
 
     /**
@@ -275,7 +278,13 @@ function DebtStatus({
                         <Alert tone="info">
                             Esta deuda no tiene persona: asígnale una para poder pagarla.
                         </Alert>
-                    ) : (
+                    ) : blocked === "UNANSWERED" ? (
+                        <p className="text-sm text-ink-soft">
+                            {debt.direction === "PAYABLE"
+                                ? "Acéptala para registrar pagos."
+                                : "Acéptala para registrar cobros."}
+                        </p>
+                    ) : blocked === "REJECTED" ? null : (
                         <Link to={`/movimientos/nueva?deuda=${debt.id}`} className={buttonClass()}>
                             {debt.direction === "PAYABLE" ? "Registrar pago" : "Registrar cobro"}
                         </Link>
@@ -352,7 +361,7 @@ function DebtStatus({
                                         )}{" "}
                                         · {payment.name}
                                     </span>
-                                    <span className="shrink-0 tabular-nums">
+                                    <span className="flex shrink-0 items-center gap-2 tabular-nums">
                                         {money(
                                             Math.abs(
                                                 payment.items.reduce(
@@ -361,6 +370,7 @@ function DebtStatus({
                                                 ),
                                             ),
                                         )}
+                                        <PencilIcon />
                                     </span>
                                 </Link>
                             </li>
@@ -377,7 +387,9 @@ function DebtStatus({
  * Each payment already counts in what was paid; recording it in an account
  * of the user's moves that account's balance too, without counting it twice.
  * One the other side deleted after it was recorded leaves the user's movement
- * without a payment behind, which the user may delete.
+ * without a payment behind, which the user may delete. One the user already
+ * registered on their own is set aside instead (decision 145), and can still
+ * be recorded later.
  */
 function PaymentNotices({
     debt,
@@ -395,6 +407,7 @@ function PaymentNotices({
     user: User;
 }): JSX.Element {
     const recordNotice = useDebts((s) => s.recordNotice);
+    const dismissNotice = useDebts((s) => s.dismissNotice);
     const loadTransactions = useTransactions((s) => s.load);
     const usable = accounts.filter(
         (account) => !account.deletedAt && account.currency === debt.currency,
@@ -479,12 +492,30 @@ function PaymentNotices({
                                         Anotado en tu cuenta
                                     </Link>
                                 )}
-                                {!notice.deletedAt && !recordedIn && usable.length > 0 && (
-                                    <Button variant="secondary" onClick={() => void record(notice)}>
-                                        {usable.length === 1
-                                            ? `Anotar en ${usable[0].name}`
-                                            : "Anotar en la cuenta"}
-                                    </Button>
+                                {!notice.deletedAt && !recordedIn && notice.dismissedAt && (
+                                    <p className="text-muted">Lo dejaste sin anotar.</p>
+                                )}
+                                {!notice.deletedAt && !recordedIn && (
+                                    <div className="flex flex-wrap gap-2">
+                                        {usable.length > 0 && (
+                                            <Button
+                                                variant="secondary"
+                                                onClick={() => void record(notice)}
+                                            >
+                                                {usable.length === 1
+                                                    ? `Anotar en ${usable[0].name}`
+                                                    : "Anotar en la cuenta"}
+                                            </Button>
+                                        )}
+                                        {!notice.dismissedAt && (
+                                            <Button
+                                                variant="ghost"
+                                                onClick={() => void dismissNotice(notice.id)}
+                                            >
+                                                No anotar
+                                            </Button>
+                                        )}
+                                    </div>
                                 )}
                                 {!notice.deletedAt && !recordedIn && usable.length === 0 && (
                                     <p className="text-muted">

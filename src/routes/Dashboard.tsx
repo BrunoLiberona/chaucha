@@ -5,7 +5,8 @@ import { MonthPicker } from "../components/monthPicker";
 import { TypeIcon } from "../components/transactionType";
 import { Bar, EmptyState, MoreLink, Segmented } from "../components/ui";
 import { monthFigures, type CategoryFigures, type SpendingView } from "../lib/budget";
-import { awaitsUser, isMirror, weighs } from "../lib/debts";
+import { weighs } from "../lib/debts";
+import { inboxFor, inboxSummary } from "../lib/inbox";
 import { useRememberSearch } from "../lib/listSearch";
 import { formatMoney } from "../lib/money";
 import { addDays, addMonths } from "../lib/recurrence";
@@ -42,7 +43,7 @@ export default function Dashboard(): JSX.Element | null {
     const user = useSession((s) => s.user);
     const isSignedIn = useSession((s) => s.isSignedIn);
     const sync = useSync();
-    const notices = useNotifications((s) => s.notifications.length);
+    const notifications = useNotifications((s) => s.notifications);
     const loadNotifications = useNotifications((s) => s.load);
     const accountsStatus = useAccounts((s) => s.status);
     const accounts = useAccounts((s) => s.accounts);
@@ -69,27 +70,11 @@ export default function Dashboard(): JSX.Element | null {
     const debts = useDebts((s) => s.debts);
     const sharedSeries = useDebts((s) => s.series);
     const sharedOccurrences = useDebts((s) => s.sharedOccurrences);
-    // Debts another user adjudicated and the user has not answered (RF8).
-    const awaiting = debts.filter(
-        (debt) =>
-            !debt.deletedAt &&
-            awaitsUser(debt) &&
-            (debt.status === "OPEN" || debt.status === "PARTIALLY_PAID"),
-    ).length;
-    // Open debts the user created that the other person rejected: their share
-    // weighs on the user again until they cancel or delete them (decision 124).
-    const rejected = debts.filter(
-        (debt) =>
-            !debt.deletedAt &&
-            debt.approvalStatus === "REJECTED" &&
-            debt.sharedId !== null &&
-            !isMirror(debt) &&
-            (debt.status === "OPEN" || debt.status === "PARTIALLY_PAID"),
-    );
-    // What another user splits with this one, not answered yet (decision 119).
-    const unanswered = sharedSeries.filter(
-        (series) => !series.deletedAt && series.approvalStatus === "PENDING",
-    );
+    const paymentNotices = useDebts((s) => s.notices);
+    // What waits from the user's people, in one band to the inbox (decision
+    // 145): debts and shares to answer, payments to record, rejected debts of
+    // the user's that weigh on them again (decision 124), and the news.
+    const waiting = inboxSummary(inboxFor(debts, paymentNotices, sharedSeries, notifications));
     const loadDebts = useDebts((s) => s.load);
     const savingsStatus = useSavings((s) => s.status);
     const savings = useSavings((s) => s.savings);
@@ -225,54 +210,9 @@ export default function Dashboard(): JSX.Element | null {
         (amount < 0 ? "-" : "") + formatMoney(Math.abs(amount), user.baseCurrency);
 
     // The bands of what asks for the user, before anything else.
-    const bands: { to: string; text: string }[] = [
-        ...(notices > 0
-            ? [
-                  {
-                      to: "/avisos",
-                      text:
-                          notices === 1
-                              ? "1 aviso de tus conexiones"
-                              : `${String(notices)} avisos de tus conexiones`,
-                  },
-              ]
-            : []),
-        ...(awaiting > 0
-            ? [
-                  {
-                      to: "/deudas",
-                      text:
-                          awaiting === 1
-                              ? "1 deuda espera tu respuesta"
-                              : `${String(awaiting)} deudas esperan tu respuesta`,
-                  },
-              ]
-            : []),
-        ...(rejected.length > 0
-            ? [
-                  {
-                      to: rejected.length === 1 ? `/deudas/${rejected[0].id}` : "/deudas",
-                      text:
-                          rejected.length === 1
-                              ? "1 deuda que creaste fue rechazada"
-                              : `${String(rejected.length)} deudas que creaste fueron rechazadas`,
-                  },
-              ]
-            : []),
-        ...(unanswered.length > 0
-            ? [
-                  {
-                      to: unanswered[0].contactId
-                          ? `/personas/${unanswered[0].contactId}`
-                          : "/personas",
-                      text:
-                          unanswered.length === 1
-                              ? "1 gasto compartido espera tu respuesta"
-                              : `${String(unanswered.length)} gastos compartidos esperan tu respuesta`,
-                  },
-              ]
-            : []),
-    ];
+    const bands: { to: string; text: string }[] = waiting
+        ? [{ to: "/avisos", text: `Con tus personas: ${waiting}` }]
+        : [];
     const over = figures.spent + figures.committed > figures.planned;
 
     return (
@@ -343,8 +283,8 @@ export default function Dashboard(): JSX.Element | null {
                                     <legend className="sr-only">Cómo contar lo gastado</legend>
                                     <Segmented
                                         options={[
-                                            ["own", "Lo mío"],
-                                            ["pocket", "Lo que puse yo"],
+                                            ["own", "Solo lo mío"],
+                                            ["pocket", "Con lo que me deben"],
                                         ]}
                                         selected={view}
                                         input={{
@@ -356,6 +296,13 @@ export default function Dashboard(): JSX.Element | null {
                                             },
                                         }}
                                     />
+                                    {/* The first thing the user sees, so each view
+                                        says what it counts without asking. */}
+                                    <p className="mt-2 text-xs text-muted">
+                                        {view === "pocket"
+                                            ? "Gastado suma lo que pagaste por otros y todavía no te devuelven: lo que de verdad salió de tu bolsillo. Baja cuando te pagan."
+                                            : "Gastado cuenta solo tu parte. Lo que pagaste por otros queda aparte, en lo que te deben."}
+                                    </p>
                                 </fieldset>
                                 <dl className="space-y-4">
                                     <Figure

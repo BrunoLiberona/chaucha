@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { Shell } from "./shell";
+import { useDebts } from "../stores/debts";
+import { useNotifications } from "../stores/notifications";
+import type { Notification } from "../types";
 
 /**
  * The frame of every screen: the sections it leads to, and when the phone's
@@ -110,5 +113,50 @@ describe("the sections", () => {
         expect(within(sidebar).getByRole("link", { name: "Inicio" })).not.toHaveAttribute(
             "aria-current",
         );
+    });
+});
+
+describe("the inbox", () => {
+    const initialNotifications = useNotifications.getState();
+
+    afterEach(() => {
+        useNotifications.setState(initialNotifications, true);
+    });
+
+    it("is a section of its own, which says from anywhere how much waits in it", async () => {
+        const events = userEvent.setup();
+        const unread: Notification = {
+            id: "new",
+            userId: "user-1",
+            kind: "DEBT_RECEIVED",
+            contactId: "ana",
+            name: "Ana",
+            debtId: null,
+            subject: "Cena",
+            createdAt: "2026-10-20T12:00:00.000Z",
+            updatedAt: "2026-10-20T12:00:00.000Z",
+            deletedAt: null,
+        };
+        useNotifications.setState({
+            status: "ready",
+            notifications: [unread],
+            load: vi.fn().mockResolvedValue(undefined),
+        });
+        useDebts.setState({ load: vi.fn().mockResolvedValue(undefined) });
+        renderAt("/dashboard");
+
+        const sidebar = screen.getAllByRole("navigation", { name: "Secciones" })[0];
+        expect(within(sidebar).getByRole("link", { name: "Avisos 1 pendiente" })).toHaveAttribute(
+            "href",
+            "/avisos",
+        );
+        expect(screen.getByRole("button", { name: "Más 1 pendiente" })).toBeInTheDocument();
+
+        await events.click(screen.getByRole("button", { name: "Más 1 pendiente" }));
+        expect(
+            within(screen.getByRole("navigation", { name: "Más secciones" })).getByRole("link", {
+                name: "Avisos 1 pendiente",
+            }),
+        ).toBeInTheDocument();
     });
 });

@@ -625,10 +625,12 @@ describe("the month with debts", () => {
         });
         renderAt();
         expect(figure("Gastado")).toBe("$200.000");
+        expect(screen.getByText(/Gastado cuenta solo tu parte/)).toBeInTheDocument();
 
-        await userEvent.click(screen.getByRole("radio", { name: "Lo que puse yo" }));
+        await userEvent.click(screen.getByRole("radio", { name: "Con lo que me deben" }));
 
         expect(figure("Gastado")).toBe("$206.000");
+        expect(screen.getByText(/Gastado suma lo que pagaste por otros/)).toBeInTheDocument();
         expect(localStorage.getItem("spendingView")).toBe("pocket");
         localStorage.removeItem("spendingView");
     });
@@ -684,9 +686,49 @@ describe("the month with debts", () => {
         renderAt();
 
         expect(figure("Gastado")).toBe("$210.000");
-        expect(
-            screen.getByRole("link", { name: "1 deuda que creaste fue rechazada" }),
-        ).toHaveAttribute("href", "/deudas/farmacia-ana");
+        expect(screen.getByRole("link", { name: "Con tus personas: 1 rechazada" })).toHaveAttribute(
+            "href",
+            "/avisos",
+        );
+    });
+
+    it("gathers in one band all that waits from the user's people, leading to the inbox", () => {
+        useDebts.setState({
+            debts: [
+                aDebt("cena", {
+                    createdByUserId: "user-ana",
+                    sharedId: "ana-cena",
+                    approvalStatus: "PENDING",
+                }),
+                aDebt("luz", {
+                    direction: "RECEIVABLE",
+                    sharedId: "luz",
+                    approvalStatus: "ACCEPTED",
+                }),
+            ],
+            notices: [
+                {
+                    id: "pago-1",
+                    userId: "user-1",
+                    debtId: "luz",
+                    sourceId: "pago-de-ana",
+                    amount: 5000,
+                    paidAt: "2026-10-12T15:00:00.000Z",
+                    transactionId: null,
+                    dismissedAt: null,
+                    createdAt: "2026-10-12T15:00:00.000Z",
+                    updatedAt: "2026-10-12T15:00:00.000Z",
+                    deletedAt: null,
+                },
+            ],
+        });
+        renderAt();
+
+        const bands = screen
+            .getAllByRole("link")
+            .filter((link) => link.getAttribute("href") === "/avisos");
+        expect(bands).toHaveLength(1);
+        expect(bands[0]).toHaveTextContent("Con tus personas: 1 por responder · 1 pago por anotar");
     });
 
     it("counts as owed a shared debt the user created that the other person has not answered", () => {
