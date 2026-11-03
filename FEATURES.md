@@ -250,6 +250,7 @@ Tres notas sobre el orden:
     - [x] El filtro por cuenta debe contemplar las transacciones de cuentas eliminadas y las que quedaron sin cuenta tras un purgado, de modo que no desaparezcan de los listados.
     - [x] Excluir de todos los cálculos de presupuesto las transacciones cuyo tipo sea de naturaleza Ingreso o Traspaso.
     - [x] Determinar la pertenencia de una transacción a un mes usando la zona horaria configurada por el usuario.
+    - [x] Las dos vistas del resumen se llaman por lo que cuentan, "Solo lo mío" y "Con lo que me deben", y bajo el selector una línea explica la elegida (decisión 148).
 
 - Verificación:
 
@@ -277,6 +278,8 @@ Tres notas sobre el orden:
     - [x] **Período: un mes o un rango personalizado** (2026-11-03, decisión 142): el período sale del panel de filtros a un control propio arriba de la lista (`PeriodFilter`, `src/components/periodFilter.tsx`), que parte en "Un mes" con el selector de meses y ofrece "Rango personalizado", que se abre con el primer y el último día del mes que se deja; volver a "Un mes" vuelve a ese mes. El detalle de una facturación conserva su rango dentro del panel, porque su período es la facturación. Lo cubren `Transactions.test.tsx` y `e2e/rf6-local.spec.ts`; en Recurrentes y Deudas se usa el mismo control (ver RF7 y RF9).
     - [ ] **Período en un teléfono:** falta ver en la pasada en el teléfono que el control de tres opciones se lee bien; en Playwright a 390 px de ancho "Rango personalizado" ocupa dos líneas.
     - [x] **Atajos de tarjeta de crédito** (2026-10-20, con RF2): cada facturación lista sus movimientos y lleva a la lista de movimientos filtrada por ella (`?facturacion=`), que reemplaza el mes y el rango de días (desde la decisión 125 el rango la acota); y compara lo que entró a otra cuenta en los mismos días con lo facturado (decisión 91). Lo cubren `movementFilters.test.ts`, `Transactions.test.tsx`, `StatementDetail.test.tsx` y el primer caso de `e2e/rf2-statements-local.spec.ts`.
+    - [x] **Nombres de las vistas** (2026-11-03, decisión 148): `Dashboard.test.tsx` busca las vistas por su nombre nuevo y la explicación de cada una; falló antes del cambio.
+    - [ ] **Nombres de las vistas en un teléfono:** falta ver que "Con lo que me deben" cabe en el selector sin cortarse.
 
 ## RF7: Gestionar Transacciones Recurrentes
 
@@ -369,7 +372,7 @@ Tres notas sobre el orden:
     - [x] Las deudas en contra pendientes cuentan como monto comprometido contra el presupuesto de su tipo en el mes de su fecha límite, según lo descrito en RF6.
     - [x] Una deuda sin fecha límite no afecta el presupuesto de ningún mes hasta que se le asigne una.
     - [x] Una deuda compartida con una persona vinculada solo puede ser editada por quien la creó. La contraparte la ve en modo lectura, indicando quién la creó.
-    - [x] La contraparte, aunque no pueda editar la deuda, sí puede aceptarla o rechazarla y registrar pagos contra ella.
+    - [x] La contraparte, aunque no pueda editar la deuda, sí puede aceptarla o rechazarla y registrar pagos contra ella, una vez aceptada (decisión 146).
     - [x] Eliminar una deuda compartida es potestad de quien la creó, y elimina el registro para ambas partes. La contraparte solo puede rechazarla.
     - [x] Si la conexión con la persona se rompe, la deuda deja de estar compartida y su dueño recupera la edición completa.
     - [x] Las ediciones de una deuda compartida se aplican directamente para ambas partes, salvo lo indicado en RF8 para el permiso con revisión manual.
@@ -386,6 +389,10 @@ Tres notas sobre el orden:
     - [x] Toda deuda tiene una fecha, el día en que nació, que el espejo de una deuda compartida recibe de quien la creó, aunque no vea su transacción (decisión 141).
     - [x] El filtro por fecha dice qué fecha filtra: la de la deuda o su fecha límite (decisión 142).
     - [x] La fecha límite se puede indicar en todo lugar donde nace una deuda: al registrarla, al editarla y al adjudicarla desde un movimiento (decisión 143).
+    - [x] Una deuda que el usuario debe responder no recibe pagos hasta que la acepte, ni una rechazada; quien la creó sí los registra mientras espera la respuesta (decisión 146).
+    - [x] Lo que espera al usuario de sus personas está en una sola bandeja (`/avisos`): lo que debe responder, que se responde ahí mismo; los pagos del otro lado por anotar, que se anotan en una cuenta o se dejan sin anotar; los anotados que el otro lado eliminó; sus deudas rechazadas; y las novedades. El Dashboard y Deudas lo resumen en una banda y el menú lleva la cuenta (decisión 145).
+    - [x] Cada paso del otro lado de una deuda compartida se avisa: una deuda que llega aceptada sola, aceptarla o rechazarla, cambiar su monto, moneda, dirección o fecha límite, anularla, eliminarla y saldarla con un pago (decisión 145).
+    - [x] El pago de una deuda se edita como parte de ella: su dirección queda fija, y volver, guardar y eliminar regresan a la deuda (decisión 147).
 
 - Verificación:
 
@@ -408,6 +415,11 @@ Tres notas sobre el orden:
     - [x] **Fecha del espejo en Postgres** (2026-11-03): con `0027_debt_dates.sql` aplicada al stack local, `sync_debt_dates.test.sql` pasa 9 de 9 y las 22 suites 481 de 481. Comprueba que una deuda subida sin fecha por un dispositivo con la versión anterior la toma de su transacción, o de su registro, o conserva la que tenía sin cambiar sus condiciones; que el espejo nace con la fecha de quien la creó y la sigue, y que la contraparte no la mueve. Los 16 casos de `e2e/cloud` siguen pasando.
     - [x] **Fecha del espejo contra el proyecto real** (2026-11-03): `0027_debt_dates.sql` aplicada en producción con `supabase db push --remote`; `supabase test db --remote` pasa `sync_debt_dates` 9 de 9, y las 22 suites 481 de 481. El usuario revisó en local, contra el proyecto real, cómo se ven el período, el "Según" y las fechas de cada deuda.
     - [ ] **Fecha del espejo con dos personas:** falta que alguien adjudique a una persona conectada un gasto de un mes anterior y que esa persona encuentre la deuda en el mes del gasto.
+    - [x] **Bandeja, avisos, pagos y edición, suite automatizada** (2026-11-03, decisiones 145 a 147): `inbox.test.ts` arma la bandeja y su resumen; `paymentNotices.test.ts` deja un aviso sin anotar sin que deje de contar, y devuelve a por anotar el que anotaba un movimiento eliminado; `notifications.test.ts` marca todo como leído; `debts.test.ts` rechaza el pago de una deuda sin aceptar o rechazada y deja pagar a quien la creó mientras espera; `Notifications.test.tsx` responde, anota, deja sin anotar y dice en palabras cada aviso; `Debts.test.tsx`, `TransactionEditor.test.tsx`, `Dashboard.test.tsx`, `shell.test.tsx` y `rows.test.ts` cubren la ficha, el editor del pago, la banda, la cuenta del menú y la forma de las filas. Las pruebas nuevas fallaron antes del cambio; la suite completa pasa 1425 de 1425.
+    - [x] **Avisos nuevos en Postgres** (2026-11-03): con `0028_debt_notices.sql` aplicada al stack local, `sync_debt_notices.test.sql` pasa 12 de 12 y las 23 suites 493 de 493. Comprueba que se avisa la deuda que llega aceptada sola y no la que espera respuesta, aceptarla, cambiar el monto pero no solo el nombre, anularla y el pago que la salda, solo al otro lado; y que un aviso de pago dejado sin anotar sigue así aunque un dispositivo viejo lo suba vacío, contando en lo pagado. `sync_shared_debts.test.sql` ahora filtra por tipo de aviso, porque una deuda acumula más de uno.
+    - [x] **Bandeja con dos usuarios** (2026-11-03): en `e2e/cloud`, Ana ve en el Dashboard "1 pago por anotar" cuando Beto paga y lo anota desde `/avisos`; la deuda por responder y la serie compartida se abren desde la banda. Los 16 casos pasan contra el stack local, y los 42 locales también.
+    - [ ] **Avisos nuevos contra el proyecto real:** falta aplicar `0028_debt_notices.sql` en producción y correr `supabase test db --remote`.
+    - [ ] **Bandeja con dos personas:** falta repasar en producción, con una persona conectada, que cada aviso llegue y se entienda, que anotar o dejar sin anotar un pago lo saque de la bandeja, y que el contador del menú se lea bien en un teléfono.
 
 ## RF10: Gestionar Ahorros
 
