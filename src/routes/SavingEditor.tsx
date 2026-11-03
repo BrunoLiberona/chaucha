@@ -57,7 +57,7 @@ import type {
     User,
     YearMonth,
 } from "../types";
-import { BackLink, PageHeader, Segmented } from "../components/ui";
+import { BackLink, PageHeader, PencilIcon, Segmented, TrashIcon } from "../components/ui";
 import { buttonClass } from "../lib/styles";
 
 /**
@@ -395,6 +395,7 @@ function OccurrenceRow({
                                     setEditing(!editing);
                                 }}
                             >
+                                <PencilIcon />
                                 Editar
                             </Button>
                         </>
@@ -881,6 +882,7 @@ function DeleteSaving({ saving }: { saving: SavingSchedule }): JSX.Element {
                     </p>
                     <div className="flex gap-2">
                         <Button variant="danger" onClick={() => void confirm()}>
+                            <TrashIcon />
                             Eliminar
                         </Button>
                         <Button
@@ -900,6 +902,7 @@ function DeleteSaving({ saving }: { saving: SavingSchedule }): JSX.Element {
                         setConfirming(true);
                     }}
                 >
+                    <TrashIcon />
                     Eliminar ahorro
                 </Button>
             )}

@@ -264,11 +264,19 @@ describe("the circle", () => {
         const events = userEvent.setup();
         renderAt("/personas");
 
-        await events.type(screen.getByLabelText("Nombre de la persona"), "Daniela");
+        await events.click(screen.getByRole("button", { name: "Nueva persona" }));
+        await events.keyboard("Daniela");
         await events.click(screen.getByRole("button", { name: "Agregar persona" }));
 
         expect(actions.create).toHaveBeenCalledWith({ name: "Daniela" });
         expect(screen.getByLabelText("Nombre de la persona")).toHaveValue("");
+    });
+
+    it("keep the name field closed until asked for, so the list leads", () => {
+        renderAt("/personas");
+
+        expect(screen.queryByLabelText("Nombre de la persona")).not.toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Nueva persona" })).toBeInTheDocument();
     });
 
     it("purges a deleted person after saying their splits go with them", async () => {

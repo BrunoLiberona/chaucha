@@ -66,6 +66,7 @@ test("shares a recurrence with the circle, committing only the user's own part",
 
     // Two people, with just a name.
     await page.goto("/personas");
+    await page.getByRole("button", { name: "Nueva persona" }).click();
     for (const name of ["Ana", "Beto"]) {
         await page.getByLabel("Nombre de la persona").fill(name);
         await page.getByRole("button", { name: "Agregar persona" }).click();

@@ -7,7 +7,9 @@ export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
  * The classes of a button, for a `<button>` or for a link that acts as one,
  * so both look the same wherever they appear. `primary` is the one main
  * action of a screen, `secondary` its alternatives, `ghost` the quiet ones,
- * and `danger` what deletes or cannot be undone.
+ * and `danger` what deletes or cannot be undone. A button always does
+ * something: going to another screen is a `MoreLink`, and creating, editing or
+ * deleting carries its icon from `ui.tsx` (decision 144).
  */
 export function buttonClass(variant: ButtonVariant = "primary", size: "md" | "sm" = "md"): string {
     const sizes = {

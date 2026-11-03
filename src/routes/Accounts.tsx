@@ -20,7 +20,7 @@ import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
 import type { Account } from "../types";
 import { buttonClass } from "../lib/styles";
-import { Bar, PageHeader } from "../components/ui";
+import { Bar, PageHeader, PlusIcon } from "../components/ui";
 
 /**
  * RF2: the user's accounts with their balance, and the deleted ones apart,
@@ -60,7 +60,15 @@ export default function Accounts(): JSX.Element {
     return (
         <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4 lg:max-w-3xl">
-                <PageHeader title="Cuentas bancarias" />
+                <PageHeader
+                    title="Cuentas bancarias"
+                    actions={
+                        <Link to="/cuentas/nueva" className={buttonClass()}>
+                            <PlusIcon />
+                            Nueva cuenta
+                        </Link>
+                    }
+                />
 
                 {[
                     status,
@@ -100,11 +108,6 @@ export default function Accounts(): JSX.Element {
                                     ))}
                                 </ul>
                             )}
-                            <div className="border-t border-line p-4">
-                                <Link to="/cuentas/nueva" className={buttonClass()}>
-                                    Nueva cuenta
-                                </Link>
-                            </div>
                         </section>
 
                         {deleted.length > 0 && <DeletedAccounts deleted={deleted} />}

@@ -118,6 +118,18 @@ describe("active types", () => {
         expect(screen.queryByRole("region", { name: "Traspasos" })).not.toBeInTheDocument();
     });
 
+    it("offer a new category above the tree, where a long list cannot hide it", () => {
+        renderList();
+
+        const create = screen.getByRole("link", { name: "Nueva categoría" });
+        const expenses = screen.getByRole("region", { name: "Gastos" });
+
+        expect(create).toHaveAttribute("href", "/categorias/nueva");
+        expect(create.compareDocumentPosition(expenses) & Node.DOCUMENT_POSITION_FOLLOWING).toBe(
+            Node.DOCUMENT_POSITION_FOLLOWING,
+        );
+    });
+
     it("show each subcategory under its parent", () => {
         renderList();
 

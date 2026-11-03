@@ -56,7 +56,7 @@ import type {
     User,
     YearMonth,
 } from "../types";
-import { BackLink, PageHeader } from "../components/ui";
+import { BackLink, PageHeader, TrashIcon } from "../components/ui";
 
 /**
  * RF13: registering a purchase in installments (`/cuotas/nueva`), or seeing,
@@ -802,6 +802,7 @@ function DeleteInstallment({ purchase }: { purchase: InstallmentPurchase }): JSX
                     </p>
                     <div className="flex gap-2">
                         <Button variant="danger" onClick={() => void confirm()}>
+                            <TrashIcon />
                             Eliminar
                         </Button>
                         <Button
@@ -821,6 +822,7 @@ function DeleteInstallment({ purchase }: { purchase: InstallmentPurchase }): JSX
                         setConfirming(true);
                     }}
                 >
+                    <TrashIcon />
                     Eliminar compra
                 </Button>
             )}

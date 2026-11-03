@@ -14,7 +14,7 @@ import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { ScheduledOccurrence } from "../types";
 import { buttonClass } from "../lib/styles";
-import { PageHeader } from "../components/ui";
+import { PageHeader, PlusIcon } from "../components/ui";
 
 /**
  * RF13: the user's purchases in installments, each with what it has paid,
@@ -101,6 +101,7 @@ export default function Installments(): JSX.Element | null {
                     title="Compras en cuotas"
                     actions={
                         <Link to="/cuotas/nueva" className={buttonClass()}>
+                            <PlusIcon />
                             Nueva compra
                         </Link>
                     }

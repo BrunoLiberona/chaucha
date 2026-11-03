@@ -38,7 +38,7 @@ import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, Contact, Debt, DebtPaymentNotice, TransactionType, User } from "../types";
-import { BackLink, Badge, PageHeader, Segmented } from "../components/ui";
+import { BackLink, Badge, PageHeader, Segmented, TrashIcon } from "../components/ui";
 import { buttonClass } from "../lib/styles";
 
 /**
@@ -1139,6 +1139,7 @@ function CloseDebt({
                     </p>
                     <div className="flex gap-2">
                         <Button variant="danger" onClick={() => void confirm()}>
+                            {confirming === "delete" && <TrashIcon />}
                             {confirming === "cancel" ? "Anular" : "Eliminar"}
                         </Button>
                         <Button
@@ -1169,6 +1170,7 @@ function CloseDebt({
                             setConfirming("delete");
                         }}
                     >
+                        <TrashIcon />
                         Eliminar deuda
                     </Button>
                 </div>

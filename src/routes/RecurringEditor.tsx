@@ -37,8 +37,7 @@ import type {
     TransactionType,
     User,
 } from "../types";
-import { BackLink, PageHeader, Segmented } from "../components/ui";
-import { buttonClass } from "../lib/styles";
+import { BackLink, MoreLink, PageHeader, Segmented, TrashIcon } from "../components/ui";
 
 /**
  * RF7: registering a recurring transaction (`/recurrentes/nueva`), or
@@ -180,12 +179,9 @@ function RecurringStatus({ recurring }: { recurring: RecurringTransaction }): JS
                         {recurring.status === "PAUSED" ? "Reanudar" : "Pausar"}
                     </Button>
                 )}
-                <Link
-                    to={`/recurrentes?recurrencia=${recurring.id}&estado=todas`}
-                    className={buttonClass("ghost")}
-                >
+                <MoreLink to={`/recurrentes?recurrencia=${recurring.id}&estado=todas`}>
                     Ver sus instancias
-                </Link>
+                </MoreLink>
             </div>
             {failure && (
                 <div className="mt-3">
@@ -579,6 +575,7 @@ function DeleteRecurring({ recurring }: { recurring: RecurringTransaction }): JS
                     </p>
                     <div className="flex gap-2">
                         <Button variant="danger" onClick={() => void confirm()}>
+                            <TrashIcon />
                             Eliminar
                         </Button>
                         <Button
@@ -598,6 +595,7 @@ function DeleteRecurring({ recurring }: { recurring: RecurringTransaction }): JS
                         setConfirming(true);
                     }}
                 >
+                    <TrashIcon />
                     Eliminar recurrencia
                 </Button>
             )}

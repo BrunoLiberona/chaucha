@@ -11,7 +11,7 @@ import { useInstallments } from "../stores/installments";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import type { Contact } from "../types";
-import { PageHeader } from "../components/ui";
+import { PageHeader, PlusIcon } from "../components/ui";
 
 /**
  * RF8: the people of the user's circle, each with what the shared recurrences
@@ -20,6 +20,7 @@ import { PageHeader } from "../components/ui";
  */
 export default function Contacts(): JSX.Element | null {
     const user = useSession((s) => s.user);
+    const [adding, setAdding] = useState(false);
     const status = useContacts((s) => s.status);
     const contacts = useContacts((s) => s.contacts);
     const load = useContacts((s) => s.load);
@@ -46,18 +47,41 @@ export default function Contacts(): JSX.Element | null {
 
     const active = contacts.filter((contact) => !contact.deletedAt);
     const deleted = contacts.filter((contact) => contact.deletedAt);
+    const ready =
+        status === "ready" && recurringStatus === "ready" && installmentsStatus === "ready";
 
     return (
         <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4 lg:max-w-3xl">
-                <PageHeader title="Personas" />
+                <PageHeader
+                    title="Personas"
+                    actions={
+                        ready && (
+                            <Button
+                                type="button"
+                                onClick={() => {
+                                    setAdding(true);
+                                }}
+                            >
+                                <PlusIcon />
+                                Nueva persona
+                            </Button>
+                        )
+                    }
+                />
 
-                {status !== "ready" ||
-                recurringStatus !== "ready" ||
-                installmentsStatus !== "ready" ? (
+                {!ready ? (
                     <p className="text-sm text-muted">Cargando…</p>
                 ) : (
                     <>
+                        {adding && (
+                            <NewContact
+                                onClose={() => {
+                                    setAdding(false);
+                                }}
+                            />
+                        )}
+
                         <section className="rounded-2xl border border-line bg-surface">
                             {active.length === 0 ? (
                                 <p className="p-6 text-sm text-ink-soft">
@@ -106,7 +130,6 @@ export default function Contacts(): JSX.Element | null {
                                     })}
                                 </ul>
                             )}
-                            <NewContact />
                         </section>
 
                         {deleted.length > 0 && <DeletedContacts deleted={deleted} />}
@@ -118,10 +141,10 @@ export default function Contacts(): JSX.Element | null {
 }
 
 /**
- * Adding someone takes only a name; linking them to an account of the App
- * arrives with RF12.
+ * Adding someone takes only a name. It opens from the header above the list
+ * and stays open, empty, for the next one until closed.
  */
-function NewContact(): JSX.Element {
+function NewContact({ onClose }: { onClose: () => void }): JSX.Element {
     const create = useContacts((s) => s.create);
     const [name, setName] = useState("");
     const [failure, setFailure] = useState<string | null>(null);
@@ -141,7 +164,7 @@ function NewContact(): JSX.Element {
 
     return (
         <form
-            className="space-y-3 border-t border-line p-4"
+            className="space-y-3 rounded-2xl border border-line bg-surface p-4"
             onSubmit={(event) => {
                 event.preventDefault();
                 void add();
@@ -149,6 +172,7 @@ function NewContact(): JSX.Element {
         >
             <Field label="Nombre de la persona">
                 <Input
+                    autoFocus
                     value={name}
                     maxLength={60}
                     placeholder="Ana, Beto…"
@@ -158,7 +182,12 @@ function NewContact(): JSX.Element {
                 />
             </Field>
             {failure && <Alert>{failure}</Alert>}
-            <Button type="submit">Agregar persona</Button>
+            <div className="flex flex-wrap gap-2">
+                <Button type="submit">Agregar persona</Button>
+                <Button type="button" variant="ghost" onClick={onClose}>
+                    Cerrar
+                </Button>
+            </div>
         </form>
     );
 }

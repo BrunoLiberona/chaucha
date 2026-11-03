@@ -63,7 +63,7 @@ import type {
     TypeKind,
     User,
 } from "../types";
-import { BackLink, PageHeader, Segmented } from "../components/ui";
+import { BackLink, PageHeader, Segmented, TrashIcon } from "../components/ui";
 
 /**
  * An occurrence about to be paid, with its recurrence and splits (RF7), or a
@@ -1367,6 +1367,7 @@ function DeleteTransaction({
                     </p>
                     <div className="flex gap-2">
                         <Button variant="danger" onClick={() => void confirm()}>
+                            <TrashIcon />
                             Eliminar
                         </Button>
                         <Button
@@ -1386,6 +1387,7 @@ function DeleteTransaction({
                         setConfirming(true);
                     }}
                 >
+                    <TrashIcon />
                     Eliminar transacción
                 </Button>
             )}

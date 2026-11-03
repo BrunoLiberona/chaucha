@@ -22,7 +22,7 @@ import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, SavingSchedule, ScheduledOccurrence, YearMonth } from "../types";
 import { buttonClass } from "../lib/styles";
-import { PageHeader } from "../components/ui";
+import { PageHeader, PlusIcon } from "../components/ui";
 
 /**
  * RF10: the user's savings, what this month sets aside, and each saving with
@@ -137,6 +137,7 @@ export default function Savings(): JSX.Element | null {
                     title="Ahorros"
                     actions={
                         <Link to="/ahorros/nuevo" className={buttonClass()}>
+                            <PlusIcon />
                             Nuevo ahorro
                         </Link>
                     }

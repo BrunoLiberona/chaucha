@@ -14,7 +14,7 @@ import {
 } from "../lib/schemas";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { TransactionType } from "../types";
-import { BackLink, PageHeader } from "../components/ui";
+import { BackLink, PageHeader, TrashIcon } from "../components/ui";
 
 /**
  * RF3: registering a type (`/categorias/nueva`), or editing one with its budget
@@ -342,6 +342,7 @@ function DeleteType({
                     </p>
                     <div className="flex gap-2">
                         <Button variant="danger" onClick={() => void confirm()}>
+                            <TrashIcon />
                             Eliminar
                         </Button>
                         <Button
@@ -361,6 +362,7 @@ function DeleteType({
                         setConfirming(true);
                     }}
                 >
+                    <TrashIcon />
                     Eliminar categoría
                 </Button>
             )}

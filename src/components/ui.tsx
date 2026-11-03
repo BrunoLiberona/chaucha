@@ -64,6 +64,95 @@ export function BackLink({ state, ...props }: Omit<LinkProps, "children">): JSX.
 }
 
 /**
+ * A link to another screen, as text with an arrow, never as a button: buttons
+ * do something, and a "Ver…" shaped like one next to an action reads as a tab
+ * (decision 144).
+ */
+export function MoreLink({ children, ...props }: LinkProps): JSX.Element {
+    return (
+        <Link
+            {...props}
+            className="inline-flex items-center gap-1 rounded-md text-sm font-medium text-primary underline-offset-4 transition hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        >
+            {children}
+            <svg
+                aria-hidden="true"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                className="size-4"
+            >
+                <path d="M7.5 4.5 13 10l-5.5 5.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+        </Link>
+    );
+}
+
+/**
+ * The icon of a button that creates something. Every create, edit and delete
+ * carries its icon, which tabs and options never do (decision 144).
+ */
+export function PlusIcon(): JSX.Element {
+    return (
+        <svg
+            aria-hidden="true"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            className="size-4 shrink-0"
+        >
+            <path d="M10 4v12M4 10h12" strokeLinecap="round" />
+        </svg>
+    );
+}
+
+/**
+ * The icon of a button that edits something in place.
+ */
+export function PencilIcon(): JSX.Element {
+    return (
+        <svg
+            aria-hidden="true"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            className="size-4 shrink-0"
+        >
+            <path
+                d="M12.5 4.5 15.5 7.5M4 16l1-4 8.5-8.5a1.4 1.4 0 0 1 2 0l1 1a1.4 1.4 0 0 1 0 2L8 15l-4 1Z"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+            />
+        </svg>
+    );
+}
+
+/**
+ * The icon of a button that deletes something.
+ */
+export function TrashIcon(): JSX.Element {
+    return (
+        <svg
+            aria-hidden="true"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.75"
+            className="size-4 shrink-0"
+        >
+            <path
+                d="M4 6h12M8 6V4.5h4V6M5.5 6l.8 9.5h7.4l.8-9.5M8.5 9v4M11.5 9v4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+            />
+        </svg>
+    );
+}
+
+/**
  * Two or more mutually exclusive options shown side by side, built on radio
  * buttons so the keyboard and screen readers treat them as one choice.
  * `input` is what the form library hands each radio, such as `register(...)`.

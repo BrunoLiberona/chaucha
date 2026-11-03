@@ -14,7 +14,7 @@ import { useSession } from "../stores/session";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, RecurringTransaction, ScheduledOccurrence, TransactionType } from "../types";
 import { buttonClass } from "../lib/styles";
-import { BackLink, PageHeader } from "../components/ui";
+import { BackLink, PageHeader, PlusIcon } from "../components/ui";
 
 /**
  * RF7: every recurring transaction of the user, each with its next due date
@@ -49,13 +49,16 @@ export default function Recurring(): JSX.Element | null {
     return (
         <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4 lg:max-w-3xl">
-                <PageHeader title="Recurrencias" back={<BackLink to={backTo("/recurrentes")} />} />
-
-                <div className="flex flex-wrap gap-2">
-                    <Link to="/recurrentes/nueva" className={buttonClass()}>
-                        Nueva recurrencia
-                    </Link>
-                </div>
+                <PageHeader
+                    title="Recurrencias"
+                    back={<BackLink to={backTo("/recurrentes")} />}
+                    actions={
+                        <Link to="/recurrentes/nueva" className={buttonClass()}>
+                            <PlusIcon />
+                            Nueva recurrencia
+                        </Link>
+                    }
+                />
 
                 {!ready ? (
                     <p className="text-sm text-muted">Cargando…</p>

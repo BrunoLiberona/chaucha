@@ -69,6 +69,7 @@ export async function addAccount(page: Page, name: string): Promise<void> {
  */
 export async function addPerson(page: Page, name: string): Promise<void> {
     await page.goto("/personas");
+    await page.getByRole("button", { name: "Nueva persona" }).click();
     await page.getByLabel("Nombre de la persona").fill(name);
     await page.getByRole("button", { name: "Agregar persona" }).click();
     await page.getByRole("link", { name: new RegExp(name) }).click();

@@ -11,7 +11,7 @@ import { useAccounts } from "../stores/accounts";
 import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
-import { Badge, Bar, EmptyState, PageHeader } from "../components/ui";
+import { Badge, Bar, EmptyState, PageHeader, PlusIcon } from "../components/ui";
 
 /**
  * RF2: every credit card at a glance, with its last two statements not paid
@@ -75,6 +75,7 @@ export default function StatementCards(): JSX.Element | null {
                         title="Todavía no tienes tarjetas de crédito."
                         action={
                             <Link to="/cuentas/nueva" className={buttonClass()}>
+                                <PlusIcon />
                                 Nueva cuenta
                             </Link>
                         }

@@ -3,7 +3,19 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import { Alert, Button, Field, Input } from "../components/form";
 import { buttonClass } from "../lib/styles";
-import { Amount, Badge, Bar, EmptyState, ListRow, Segmented, Tabs } from "../components/ui";
+import {
+    Amount,
+    Badge,
+    Bar,
+    EmptyState,
+    ListRow,
+    MoreLink,
+    PencilIcon,
+    PlusIcon,
+    Segmented,
+    Tabs,
+    TrashIcon,
+} from "../components/ui";
 
 /**
  * Every shared component in its variants, on one page, to review the design
@@ -63,22 +75,40 @@ export default function Design(): JSX.Element {
                 </Specimen>
 
                 <Specimen title="Botones">
+                    <p className="text-sm text-ink-soft">
+                        Un botón siempre hace algo. Crear, editar y eliminar llevan su ícono, que
+                        las pestañas nunca tienen; ir a otra pantalla es un enlace con flecha.
+                    </p>
                     <div className="flex flex-wrap gap-2">
-                        <Button>Registrar transacción</Button>
-                        <Button variant="secondary">Nuevo traspaso</Button>
+                        <Button>
+                            <PlusIcon />
+                            Nueva transacción
+                        </Button>
+                        <Button variant="secondary">
+                            <PlusIcon />
+                            Nuevo traspaso
+                        </Button>
                         <Button variant="ghost">Limpiar filtros</Button>
-                        <Button variant="danger">Eliminar</Button>
+                        <Button variant="danger">
+                            <TrashIcon />
+                            Eliminar
+                        </Button>
                         <Button disabled>Guardando…</Button>
                     </div>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                         <Button size="sm">Pagar</Button>
-                        <Button size="sm" variant="secondary">
+                        <Button size="sm" variant="ghost">
                             Omitir
                         </Button>
+                        <Button size="sm" variant="ghost">
+                            <PencilIcon />
+                            Editar
+                        </Button>
                         <a href="#botones" className={buttonClass("secondary", "sm")}>
-                            Enlace como botón
+                            Enlace que hace algo
                         </a>
                     </div>
+                    <MoreLink to="/diseno">Ver lo pendiente del mes</MoreLink>
                 </Specimen>
 
                 <Specimen title="Opciones y pestañas">
