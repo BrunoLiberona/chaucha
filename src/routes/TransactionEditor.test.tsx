@@ -1272,6 +1272,23 @@ describe("paying a debt", () => {
         expect(screen.getByText(/Esa deuda ya no está pendiente/)).toBeInTheDocument();
         expect(screen.queryByLabelText("Monto (CLP)")).not.toBeInTheDocument();
     });
+
+    it("does not pay a debt shared with the user before they accept it", () => {
+        useDebts.setState({
+            debts: [
+                aDebt("cena", {
+                    name: "Cena",
+                    createdByUserId: "user-ana",
+                    sharedId: "ana-cena",
+                    approvalStatus: "PENDING",
+                }),
+            ],
+        });
+        renderAt("/movimientos/nueva?deuda=cena");
+
+        expect(screen.getByText(/Acepta esa deuda antes de registrarle pagos/)).toBeInTheDocument();
+        expect(screen.queryByLabelText("Monto (CLP)")).not.toBeInTheDocument();
+    });
 });
 
 describe("arriving by a link", () => {

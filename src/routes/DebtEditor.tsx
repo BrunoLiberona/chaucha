@@ -22,6 +22,7 @@ import {
     contactName,
     debtDay,
     isMirror,
+    paymentBlock,
     remaining,
     surplus,
 } from "../lib/debts";
@@ -219,6 +220,8 @@ function DebtStatus({
     );
     const reversed = debts.find((candidate) => candidate.id === debt.originDebtId);
     const open = debt.status === "OPEN" || debt.status === "PARTIALLY_PAID";
+    // Nothing is paid of a debt the user has not accepted, or of a rejected one.
+    const blocked = paymentBlock(debt);
     const money = (amount: number): string => formatMoney(amount, debt.currency);
 
     /**
@@ -275,7 +278,13 @@ function DebtStatus({
                         <Alert tone="info">
                             Esta deuda no tiene persona: asígnale una para poder pagarla.
                         </Alert>
-                    ) : (
+                    ) : blocked === "UNANSWERED" ? (
+                        <p className="text-sm text-ink-soft">
+                            {debt.direction === "PAYABLE"
+                                ? "Acéptala para registrar pagos."
+                                : "Acéptala para registrar cobros."}
+                        </p>
+                    ) : blocked === "REJECTED" ? null : (
                         <Link to={`/movimientos/nueva?deuda=${debt.id}`} className={buttonClass()}>
                             {debt.direction === "PAYABLE" ? "Registrar pago" : "Registrar cobro"}
                         </Link>

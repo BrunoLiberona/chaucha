@@ -23,7 +23,7 @@ import {
 } from "../components/form";
 import { COMMON_CURRENCIES } from "../lib/currencies";
 import { dayToText } from "../lib/dates";
-import { remaining } from "../lib/debts";
+import { paymentBlock, remaining } from "../lib/debts";
 import { backTo, rememberedSearch } from "../lib/listSearch";
 import {
     amountToText,
@@ -208,15 +208,17 @@ export default function TransactionEditor(): JSX.Element | null {
             : undefined;
 
     // The debt this transaction pays, or paid: a new payment needs one still
-    // owed, with a person.
+    // owed, with a person, and accepted if the user had to answer it.
     const debt = debts.find(
         (candidate) => candidate.id === (debtId ?? transaction?.paidDebtId) && !candidate.deletedAt,
     );
+    const blocked = debt ? paymentBlock(debt) : null;
     const owed =
         debtId !== null &&
         debt !== undefined &&
         (debt.status === "OPEN" || debt.status === "PARTIALLY_PAID") &&
-        debt.contactId !== null
+        debt.contactId !== null &&
+        blocked === null
             ? debt
             : undefined;
 
@@ -319,7 +321,13 @@ export default function TransactionEditor(): JSX.Element | null {
                     <Alert tone="info">
                         {debt?.contactId === null
                             ? "Esa deuda no tiene persona: asígnale una antes de pagarla."
-                            : "Esa deuda ya no está pendiente."}{" "}
+                            : debt?.status === "OPEN" || debt?.status === "PARTIALLY_PAID"
+                              ? blocked === "UNANSWERED"
+                                  ? "Acepta esa deuda antes de registrarle pagos."
+                                  : blocked === "REJECTED"
+                                    ? "Esa deuda está rechazada."
+                                    : "Esa deuda ya no está pendiente."
+                              : "Esa deuda ya no está pendiente."}{" "}
                         <Link
                             to={backTo("/deudas")}
                             className="font-medium underline underline-offset-2"

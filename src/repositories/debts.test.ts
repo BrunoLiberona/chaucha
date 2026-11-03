@@ -986,6 +986,30 @@ describe("shared debts", () => {
         expect(await db.debts.get(mirror.id)).toEqual(mirror);
     });
 
+    it("takes no payment of a debt the user has not accepted, or of a rejected one, so nothing is paid that the user never agreed to", async () => {
+        const pending = await mirrorOfPauly();
+        const rejected = await mirrorOfPauly({ approvalStatus: "REJECTED" });
+        const own = await createDebt(user.id, dentist());
+        const turnedDown = { ...own, sharedId: own.id, approvalStatus: "REJECTED" as const };
+        await db.debts.put(turnedDown);
+        const waiting = await createDebt(user.id, dentist());
+        await db.debts.put({ ...waiting, sharedId: waiting.id, approvalStatus: "PENDING" });
+
+        await expect(
+            createTransaction(user.id, payment(-5000), { paidDebtId: pending.id }),
+        ).rejects.toThrow("Acepta la deuda antes de registrarle pagos");
+        await expect(
+            createTransaction(user.id, payment(-5000), { paidDebtId: rejected.id }),
+        ).rejects.toThrow("La deuda está rechazada");
+        await expect(
+            createTransaction(user.id, payment(-5000), { paidDebtId: turnedDown.id }),
+        ).rejects.toThrow("La deuda está rechazada");
+
+        // Its creator may register one while the other side has not answered.
+        await createTransaction(user.id, payment(-5000), { paidDebtId: waiting.id });
+        expect((await stored(waiting.id)).paidAmount).toBe(5000);
+    });
+
     it("answers a mirror, stamping the answer for the cloud to compare with the terms", async () => {
         const mirror = await mirrorOfPauly();
         freezeClock("2026-10-11T15:00:00.000Z");

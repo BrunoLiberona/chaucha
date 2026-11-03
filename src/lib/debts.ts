@@ -48,6 +48,19 @@ export function weighs(
     return debt.approvalStatus !== "REJECTED" && !awaitsUser(debt);
 }
 
+/**
+ * Why a debt takes no new payments for its answer: one the user has not
+ * accepted yet, or a rejected one, whichever side rejected it. Its creator may
+ * still register one while the other side has not answered, since that side
+ * sees the payment once they accept. Null when the answer allows it.
+ */
+export function paymentBlock(
+    debt: Pick<Debt, "userId" | "createdByUserId" | "sharedId" | "approvalStatus">,
+): "UNANSWERED" | "REJECTED" | null {
+    if (debt.approvalStatus === "REJECTED") return "REJECTED";
+    return awaitsUser(debt) ? "UNANSWERED" : null;
+}
+
 /** What a linked person may do to the user (RF8), as the pickers offer it. */
 export const DEBT_PERMISSION_LABELS: Record<DebtPermission, string> = {
     NONE: "Nada: sus deudas contigo no te llegan",

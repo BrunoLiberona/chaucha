@@ -1,4 +1,4 @@
-import { isMirror } from "../lib/debts";
+import { isMirror, paymentBlock } from "../lib/debts";
 import { db } from "../lib/db";
 import { newId, now } from "../lib/id";
 import { timestampToDay } from "../lib/transactions";
@@ -520,6 +520,9 @@ export async function checkPayment(
         if (debt.contactId === null) {
             throw new Error("La deuda no tiene persona: asígnale una antes de pagarla");
         }
+        const blocked = paymentBlock(debt);
+        if (blocked === "REJECTED") throw new Error("La deuda está rechazada");
+        if (blocked === "UNANSWERED") throw new Error("Acepta la deuda antes de registrarle pagos");
     }
     if (items.some((item) => item.currency !== debt.currency)) {
         throw new Error(`El pago de esta deuda va en ${debt.currency}`);

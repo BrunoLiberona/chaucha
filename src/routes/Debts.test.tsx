@@ -631,7 +631,8 @@ describe("a shared debt", () => {
         expect(screen.getByText(/Espera tu respuesta/)).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Guardar cambios" })).not.toBeInTheDocument();
         expect(screen.queryByRole("button", { name: "Eliminar deuda" })).not.toBeInTheDocument();
-        expect(screen.getByRole("link", { name: "Registrar pago" })).toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: "Registrar pago" })).not.toBeInTheDocument();
+        expect(screen.getByText("Acéptala para registrar pagos.")).toBeInTheDocument();
 
         await events.click(screen.getByRole("button", { name: "Aceptar" }));
         expect(answer).toHaveBeenCalledWith("Spotify", "ACCEPTED", 1);
@@ -673,6 +674,16 @@ describe("a shared debt", () => {
         expect(screen.getByRole("heading", { name: "Compartida con Ana" })).toBeInTheDocument();
         expect(screen.getByText(/Ana la rechazó/)).toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Guardar cambios" })).toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: "Registrar pago" })).not.toBeInTheDocument();
+    });
+
+    it("lets its creator register a payment while the other side has not answered", () => {
+        useDebts.setState({
+            debts: [aDebt("Préstamo", { sharedId: "Préstamo", approvalStatus: "PENDING" })],
+        });
+        renderAt("/deudas/Préstamo");
+
+        expect(screen.getByRole("link", { name: "Registrar pago" })).toBeInTheDocument();
     });
 
     it("offers to share an open debt from before the connection", async () => {
