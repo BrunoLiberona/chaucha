@@ -46,16 +46,16 @@ test("a user invites another with a link, who accepts, and unlinking reaches bot
     // Ana sees him connected and is told.
     await ana.page.goto("/dashboard");
     await eventually(ana.page, async () => {
-        await expect(ana.page.getByRole("link", { name: "1 aviso de tus conexiones" })).toBeVisible(
-            { timeout: 1500 },
-        );
+        await expect(
+            ana.page.getByRole("link", { name: "Con tus personas: 1 novedad" }),
+        ).toBeVisible({ timeout: 1500 });
     });
-    await ana.page.getByRole("link", { name: "1 aviso de tus conexiones" }).click();
+    await ana.page.getByRole("link", { name: "Con tus personas: 1 novedad" }).click();
     await expect(
         ana.page.getByText("Beto aceptó tu invitación: ya están conectados."),
     ).toBeVisible();
     await ana.page.getByRole("button", { name: "Entendido" }).click();
-    await expect(ana.page.getByText("No tienes avisos sin leer.")).toBeVisible();
+    await expect(ana.page.getByText("No hay nada pendiente con tus personas.")).toBeVisible();
 
     // Beto unlinks Ana, and she is told on her side.
     await beto.page.goto(betoSide);
@@ -69,11 +69,11 @@ test("a user invites another with a link, who accepts, and unlinking reaches bot
 
     await ana.page.goto("/dashboard");
     await eventually(ana.page, async () => {
-        await expect(ana.page.getByRole("link", { name: "1 aviso de tus conexiones" })).toBeVisible(
-            { timeout: 1500 },
-        );
+        await expect(
+            ana.page.getByRole("link", { name: "Con tus personas: 1 novedad" }),
+        ).toBeVisible({ timeout: 1500 });
     });
-    await ana.page.getByRole("link", { name: "1 aviso de tus conexiones" }).click();
+    await ana.page.getByRole("link", { name: "Con tus personas: 1 novedad" }).click();
     await expect(ana.page.getByText(/Beto se desconectó de ti/)).toBeVisible();
 
     await ana.context.close();
