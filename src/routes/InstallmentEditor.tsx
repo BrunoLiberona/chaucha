@@ -14,6 +14,7 @@ import {
     SaveBar,
     Select,
 } from "../components/form";
+import { isSaving } from "../lib/submit";
 import { SplitsFieldset, type SplitsForm } from "../components/splits";
 import { dayToText, parseDay } from "../lib/dates";
 import {
@@ -346,11 +347,12 @@ function InstallmentForm({
         getValues,
         setValue,
         getFieldState,
-        formState: { errors, isSubmitting },
+        formState: { errors, isSubmitting, isSubmitSuccessful },
     } = useForm<InstallmentFormValues, unknown, InstallmentValues>({
         resolver: zodResolver(installmentSchema),
         defaultValues: toFormValues(purchase, cuotas, splits, cards, statements, user, today),
     });
+    const busy = isSaving(isSubmitting, isSubmitSuccessful, failure);
     const [accountId, purchaseDate, installments, prior, unequal, cuotaAmount, amount, nextMonth] =
         useWatch({
             control,
@@ -636,12 +638,8 @@ function InstallmentForm({
                 {failure && <Alert>{failure}</Alert>}
 
                 <SaveBar>
-                    <Button type="submit" disabled={isSubmitting}>
-                        {isSubmitting
-                            ? "Guardando…"
-                            : purchase
-                              ? "Guardar cambios"
-                              : "Registrar compra"}
+                    <Button type="submit" disabled={busy}>
+                        {busy ? "Guardando…" : purchase ? "Guardar cambios" : "Registrar compra"}
                     </Button>
                 </SaveBar>
             </form>

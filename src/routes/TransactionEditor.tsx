@@ -21,6 +21,7 @@ import {
     SaveBar,
     Select,
 } from "../components/form";
+import { isSaving } from "../lib/submit";
 import { COMMON_CURRENCIES } from "../lib/currencies";
 import { dayToText } from "../lib/dates";
 import { paymentBlock, remaining } from "../lib/debts";
@@ -478,11 +479,12 @@ function TransactionForm({
         control,
         getValues,
         setValue,
-        formState: { errors, isSubmitting },
+        formState: { errors, isSubmitting, isSubmitSuccessful },
     } = useForm<TransactionFormValues, unknown, TransactionValues>({
         resolver: zodResolver(transactionSchema),
         defaultValues: initial,
     });
+    const busy = isSaving(isSubmitting, isSubmitSuccessful, failure);
     const { fields, append, remove } = useFieldArray({ control, name: "items" });
     const [split, currency, accountCurrency, direction, items, accountId] = useWatch({
         control,
@@ -913,8 +915,8 @@ function TransactionForm({
                 {failure && <Alert>{failure}</Alert>}
 
                 <SaveBar>
-                    <Button type="submit" disabled={isSubmitting}>
-                        {isSubmitting
+                    <Button type="submit" disabled={busy}>
+                        {busy
                             ? "Guardando…"
                             : transaction
                               ? "Guardar cambios"

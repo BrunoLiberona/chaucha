@@ -4,6 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate } from "react-router-dom";
 import { Alert, Button, Field, Input, PasswordInput, Screen, Select } from "../components/form";
+import { isSaving } from "../lib/submit";
 import {
     COMMON_CURRENCIES,
     detectCurrency,
@@ -144,7 +145,7 @@ function ProfileForm({
     const {
         register: field,
         handleSubmit,
-        formState: { errors, isSubmitting },
+        formState: { errors, isSubmitting, isSubmitSuccessful },
     } = useForm<OnboardingValues>({
         // In local mode there are no credentials to validate, and
         // `shouldUnregister` keeps unmounted fields out of the values.
@@ -159,6 +160,7 @@ function ProfileForm({
         },
         shouldUnregister: true,
     });
+    const busy = isSaving(isSubmitting, isSubmitSuccessful, failure);
 
     /**
      * Registers the user through the chosen path and enters the application.
@@ -256,8 +258,8 @@ function ProfileForm({
                     <Button type="button" variant="secondary" onClick={onBack}>
                         Atrás
                     </Button>
-                    <Button type="submit" className="flex-1" disabled={isSubmitting}>
-                        {isSubmitting ? "Un momento…" : "Empezar"}
+                    <Button type="submit" className="flex-1" disabled={busy}>
+                        {busy ? "Un momento…" : "Empezar"}
                     </Button>
                 </div>
             </form>

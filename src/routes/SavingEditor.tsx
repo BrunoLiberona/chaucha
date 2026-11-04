@@ -14,6 +14,7 @@ import {
     SaveBar,
     Select,
 } from "../components/form";
+import { isSaving } from "../lib/submit";
 import { dayToText } from "../lib/dates";
 import { amountToText, formatAmountInput, formatMoney } from "../lib/money";
 import {
@@ -532,11 +533,12 @@ function SavingForm({
         control,
         getValues,
         setValue,
-        formState: { errors, isSubmitting },
+        formState: { errors, isSubmitting, isSubmitSuccessful },
     } = useForm<SavingFormValues, unknown, SavingValues>({
         resolver: zodResolver(savingSchema),
         defaultValues: toFormValues(saving, accounts, items, user),
     });
+    const busy = isSaving(isSubmitting, isSubmitSuccessful, failure);
     const [currency, amountMode, ending, askRate] = useWatch({
         control,
         name: ["currency", "amountMode", "ending", "askRate"],
@@ -766,12 +768,8 @@ function SavingForm({
                 {failure && <Alert>{failure}</Alert>}
 
                 <SaveBar>
-                    <Button type="submit" disabled={isSubmitting}>
-                        {isSubmitting
-                            ? "Guardando…"
-                            : saving
-                              ? "Guardar cambios"
-                              : "Registrar ahorro"}
+                    <Button type="submit" disabled={busy}>
+                        {busy ? "Guardando…" : saving ? "Guardar cambios" : "Registrar ahorro"}
                     </Button>
                 </SaveBar>
             </form>

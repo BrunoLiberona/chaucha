@@ -14,6 +14,7 @@ import {
     SaveBar,
     Select,
 } from "../components/form";
+import { isSaving } from "../lib/submit";
 import { COMMON_CURRENCIES } from "../lib/currencies";
 import { dayToText } from "../lib/dates";
 import {
@@ -819,11 +820,12 @@ function DebtForm({
         handleSubmit,
         control,
         setValue,
-        formState: { errors, isSubmitting },
+        formState: { errors, isSubmitting, isSubmitSuccessful },
     } = useForm<DebtFormValues, unknown, DebtValues>({
         resolver: zodResolver(debtSchema),
         defaultValues: initial,
     });
+    const busy = isSaving(isSubmitting, isSubmitSuccessful, message);
     const [direction, currency] = useWatch({ control, name: ["direction", "currency"] });
     const cancelled = debt?.status === "CANCELLED";
 
@@ -1039,12 +1041,8 @@ function DebtForm({
 
                 {!cancelled && (
                     <SaveBar>
-                        <Button type="submit" disabled={isSubmitting}>
-                            {isSubmitting
-                                ? "Guardando…"
-                                : debt
-                                  ? "Guardar cambios"
-                                  : "Registrar deuda"}
+                        <Button type="submit" disabled={busy}>
+                            {busy ? "Guardando…" : debt ? "Guardar cambios" : "Registrar deuda"}
                         </Button>
                     </SaveBar>
                 )}
