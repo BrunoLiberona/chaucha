@@ -271,15 +271,101 @@ describe("budget", () => {
         expect(history).toHaveTextContent(/Desde agosto de 2026\s*\$30\.000/);
     });
 
-    it("sets the constant from this month on, read the Chilean way", async () => {
+    it("lists each month with its budget and where it comes from, so the constant and the exceptions read as one", () => {
+        renderAt("/categorias/cafe");
+
+        const months = screen.getByRole("list", { name: "Presupuesto por mes" });
+        expect(within(months).getByRole("button", { name: /^junio de 2026/ })).toHaveTextContent(
+            /sin presupuesto/,
+        );
+        expect(within(months).getByRole("button", { name: /^julio de 2026/ })).toHaveTextContent(
+            /\$0\s*solo este mes/,
+        );
+        expect(
+            within(months).getByRole("button", { name: /^septiembre de 2026/ }),
+        ).toHaveTextContent(/este mes.*\$30\.000\s*constante/);
+    });
+
+    it("sets the constant from the chosen month on, read the Chilean way", async () => {
         const events = userEvent.setup();
         renderAt("/categorias/cafe");
 
-        expect(screen.getByText(/Rige desde septiembre de 2026/)).toBeInTheDocument();
-        await events.type(screen.getByLabelText(/Nuevo presupuesto constante/), "35000");
+        await events.click(screen.getByRole("button", { name: /^octubre de 2026/ }));
+        const amount = screen.getByLabelText(/Presupuesto de octubre de 2026/);
+        expect(amount).toHaveValue("30.000");
+        await events.clear(amount);
+        await events.type(amount, "35000");
+        expect(screen.getByRole("radio", { name: "De octubre en adelante" })).toBeChecked();
         await events.click(screen.getByRole("button", { name: "Guardar" }));
 
-        expect(actions.setConstantBudget).toHaveBeenCalledWith("cafe", 35000);
+        expect(actions.setConstantBudget).toHaveBeenCalledWith("cafe", 35000, "2026-10");
+        expect(actions.setMonthBudget).not.toHaveBeenCalled();
+    });
+
+    it("sets only one month when asked, zero included", async () => {
+        const events = userEvent.setup();
+        renderAt("/categorias/cafe");
+
+        // The current month is chosen from the start.
+        await events.click(screen.getByRole("radio", { name: "Solo septiembre" }));
+        expect(screen.getByText(/Los demás meses siguen con el constante/)).toBeInTheDocument();
+        const amount = screen.getByLabelText(/Presupuesto de septiembre de 2026/);
+        await events.clear(amount);
+        await events.type(amount, "0");
+        await events.click(screen.getByRole("button", { name: "Guardar" }));
+
+        expect(actions.setMonthBudget).toHaveBeenCalledWith("cafe", "2026-09", 0);
+        expect(actions.setConstantBudget).not.toHaveBeenCalled();
+    });
+
+    it("changes a past month only for itself, so closed months never move with the constant (decision 11)", async () => {
+        const events = userEvent.setup();
+        renderAt("/categorias/cafe");
+
+        await events.click(screen.getByRole("button", { name: /^agosto de 2026/ }));
+        expect(screen.queryByRole("radio", { name: /en adelante/ })).not.toBeInTheDocument();
+        expect(screen.getByText(/mes pasado/)).toBeInTheDocument();
+        const amount = screen.getByLabelText(/Presupuesto de agosto de 2026/);
+        await events.clear(amount);
+        await events.type(amount, "25000");
+        await events.click(screen.getByRole("button", { name: "Guardar" }));
+
+        expect(actions.setMonthBudget).toHaveBeenCalledWith("cafe", "2026-08", 25000);
+    });
+
+    it("warns which later months keep a budget of their own when setting one from a month on", async () => {
+        useTransactionTypes.setState({
+            monthBudgets: [
+                ...monthBudgets,
+                { ...entity, id: "b2", typeId: "cafe", year: 2026, month: 12, amount: 50000 },
+            ],
+        });
+        const events = userEvent.setup();
+        renderAt("/categorias/cafe");
+
+        await events.click(screen.getByRole("button", { name: /^octubre de 2026/ }));
+
+        expect(screen.getByText(/diciembre de 2026 tiene presupuesto propio/)).toBeInTheDocument();
+    });
+
+    it("brings a month with its own budget back to the constant", async () => {
+        const events = userEvent.setup();
+        renderAt("/categorias/cafe");
+
+        await events.click(screen.getByRole("button", { name: /^julio de 2026/ }));
+        await events.click(screen.getByRole("button", { name: "Quitar el presupuesto propio" }));
+
+        expect(actions.clearMonthBudget).toHaveBeenCalledWith("cafe", "2026-07");
+    });
+
+    it("opens on the month it was sent from, such as the summary's", () => {
+        renderAt("/categorias/cafe?mes=2027-05");
+
+        expect(screen.getByLabelText(/Presupuesto de mayo de 2027/)).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: /^mayo de 2027/ })).toHaveAttribute(
+            "aria-pressed",
+            "true",
+        );
     });
 
     it("is set only in the base currency, with no currency to choose (RF11)", async () => {
@@ -289,39 +375,23 @@ describe("budget", () => {
 
         expect(screen.getByText(/^En USD\./)).toBeInTheDocument();
         expect(screen.queryByRole("combobox", { name: /Moneda/ })).not.toBeInTheDocument();
-        await events.type(screen.getByLabelText(/Nuevo presupuesto constante/), "12,50");
+        const amount = screen.getByLabelText(/Presupuesto de septiembre de 2026/);
+        await events.clear(amount);
+        await events.type(amount, "12,50");
         await events.click(screen.getByRole("button", { name: "Guardar" }));
 
-        expect(actions.setConstantBudget).toHaveBeenCalledWith("cafe", 12.5);
+        expect(actions.setConstantBudget).toHaveBeenCalledWith("cafe", 12.5, "2026-09");
     });
 
-    it("refuses an empty constant instead of storing a zero", async () => {
+    it("refuses an empty amount instead of storing a zero", async () => {
         const events = userEvent.setup();
         renderAt("/categorias/cafe");
 
+        await events.clear(screen.getByLabelText(/Presupuesto de septiembre de 2026/));
         await events.click(screen.getByRole("button", { name: "Guardar" }));
 
         expect(await screen.findByText("Ingresa un monto")).toBeInTheDocument();
         expect(actions.setConstantBudget).not.toHaveBeenCalled();
-    });
-
-    it("sets a specific month, zero included, and brings one back to the constant", async () => {
-        const events = userEvent.setup();
-        renderAt("/categorias/cafe");
-
-        const months = screen.getByRole("list", { name: "Meses con presupuesto propio" });
-        expect(months).toHaveTextContent(/julio de 2026\s*\$0/);
-
-        await events.clear(screen.getByLabelText("Mes"));
-        await events.type(screen.getByLabelText("Mes"), "2026-12");
-        await events.type(screen.getByLabelText("Presupuesto del mes"), "0");
-        await events.click(screen.getByRole("button", { name: "Guardar mes" }));
-        expect(actions.setMonthBudget).toHaveBeenCalledWith("cafe", "2026-12", 0);
-
-        await events.click(
-            screen.getByRole("button", { name: "Volver julio de 2026 al constante" }),
-        );
-        expect(actions.clearMonthBudget).toHaveBeenCalledWith("cafe", "2026-07");
     });
 
     it("removes the whole budget only after warning that past months lose it", async () => {
@@ -342,8 +412,12 @@ describe("budget", () => {
         renderAt("/categorias/comida");
 
         expect(screen.getByText(/suma el presupuesto de ellas/)).toBeInTheDocument();
-        expect(screen.getByText("$80.000")).toBeInTheDocument();
-        expect(screen.queryByLabelText(/Nuevo presupuesto constante/)).not.toBeInTheDocument();
+        expect(screen.getByText(/septiembre de 2026:/)).toHaveTextContent("$80.000");
+        expect(screen.queryByLabelText(/Presupuesto de/)).not.toBeInTheDocument();
+        expect(screen.getByRole("link", { name: /Delivery/ })).toHaveAttribute(
+            "href",
+            "/categorias/delivery?mes=2026-09",
+        );
     });
 
     it("is not offered on income or transfers, which take no part in budgets", () => {

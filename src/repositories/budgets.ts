@@ -29,10 +29,13 @@ export async function listMonthBudgets(typeId: string): Promise<Budget[]> {
 /**
  * Sets the constant budget from `month` on. Months before it keep the rule
  * they had (decision 11); editing twice in the same month updates that month's
- * rule instead of adding another.
+ * rule instead of adding another. "From this month on" is meant literally
+ * (decision 149): the changes scheduled after it are replaced, and the
+ * month's own budget is dropped, since it would hide the new constant right
+ * where it starts. Later months with a budget of their own keep it.
  *
- * The caller passes the current month in the user's time zone: past months
- * are only edited through `setMonthBudget`.
+ * The caller passes the current month in the user's time zone or a later one:
+ * past months are only edited through `setMonthBudget`.
  */
 export async function setConstantBudget(
     typeId: string,
@@ -41,22 +44,43 @@ export async function setConstantBudget(
 ): Promise<BudgetRule> {
     await requireBudgetable(typeId, amount);
 
-    // The id comes from the type and the month, which is what makes the rule
-    // unique: two devices setting it offline write the same row.
+    // The ids come from the type and the month, which is what makes each row
+    // unique: two devices setting it offline write the same row. They are
+    // hashed before the transaction opens, so it does not close early.
     const id = await derivedId(typeId, "rule", month);
-    const current = await db.budgetRules.get(id);
-    const timestamp = now();
-    const rule: BudgetRule = {
-        id,
-        typeId,
-        validFrom: month,
-        amount,
-        createdAt: current?.createdAt ?? timestamp,
-        updatedAt: timestamp,
-        deletedAt: null,
-    };
-    await db.budgetRules.put(rule);
-    return rule;
+    const ownId = await derivedId(typeId, "month", month);
+
+    return db.transaction("rw", db.budgetRules, db.budgets, async () => {
+        const timestamp = now();
+
+        // The changes scheduled after this month.
+        const later = (await db.budgetRules.where("typeId").equals(typeId).toArray()).filter(
+            (rule) => !rule.deletedAt && rule.validFrom > month,
+        );
+        await db.budgetRules.bulkPut(
+            later.map((rule) => ({ ...rule, deletedAt: timestamp, updatedAt: timestamp })),
+        );
+
+        // The starting month's own budget.
+        const own = await db.budgets.get(ownId);
+        if (own && !own.deletedAt) {
+            await db.budgets.put({ ...own, deletedAt: timestamp, updatedAt: timestamp });
+        }
+
+        // The rule itself.
+        const current = await db.budgetRules.get(id);
+        const rule: BudgetRule = {
+            id,
+            typeId,
+            validFrom: month,
+            amount,
+            createdAt: current?.createdAt ?? timestamp,
+            updatedAt: timestamp,
+            deletedAt: null,
+        };
+        await db.budgetRules.put(rule);
+        return rule;
+    });
 }
 
 /**

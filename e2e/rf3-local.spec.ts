@@ -77,7 +77,7 @@ test("hands a leaf's budget to its first subcategory, so the month keeps its tot
 
     // Mascotas gets a constant budget.
     await open(page, "Mascotas");
-    await page.getByLabel(/Nuevo presupuesto constante/).fill("30.000");
+    await page.getByLabel(/^Presupuesto de/).fill("30.000");
     await page.getByRole("button", { name: "Guardar", exact: true }).click();
     await expect(
         page.getByRole("list", { name: "Historial del presupuesto constante" }),
@@ -99,24 +99,37 @@ test("hands a leaf's budget to its first subcategory, so the month keeps its tot
     // The parent's budget is now only the sum.
     await open(page, "Mascotas");
     await expect(page.getByText(/suma el presupuesto de ellas/)).toBeVisible();
-    await expect(page.getByLabel(/Nuevo presupuesto constante/)).toHaveCount(0);
+    await expect(page.getByLabel(/^Presupuesto de/)).toHaveCount(0);
 });
 
 test("sets a month of its own, zero included, which beats the constant", async ({ page }) => {
     await startOnCategories(page);
 
+    // The current month is chosen from the start; saving it sets the constant
+    // from there on, so the next month follows.
     await open(page, "Salidas");
-    await page.getByLabel(/Nuevo presupuesto constante/).fill("50.000");
+    const months = page.getByRole("list", { name: "Presupuesto por mes" });
+    const thisMonth = months.getByRole("button", { pressed: true });
+    const nextMonth = months.getByRole("button").nth(4);
+    await expect(thisMonth).toContainText("este mes");
+    await page.getByLabel(/^Presupuesto de/).fill("50.000");
     await page.getByRole("button", { name: "Guardar", exact: true }).click();
-    await expect(page.getByText(/El de este mes: \$50\.000/)).toBeVisible();
+    await expect(thisMonth).toContainText(/\$50\.000\s*constante/);
+    await expect(nextMonth).toContainText(/\$50\.000\s*constante/);
 
-    // The month field starts on the current month.
-    await page.getByLabel("Presupuesto del mes").fill("0");
-    await page.getByRole("button", { name: "Guardar mes" }).click();
-    await expect(page.getByText(/El de este mes: \$0/)).toBeVisible();
+    // Only this month, at zero.
+    await page
+        .locator("label")
+        .filter({ hasText: /^Solo / })
+        .click();
+    await expect(page.getByRole("radio", { name: /^Solo / })).toBeChecked();
+    await page.getByLabel(/^Presupuesto de/).fill("0");
+    await page.getByRole("button", { name: "Guardar", exact: true }).click();
+    await expect(thisMonth).toContainText(/\$0\s*solo este mes/);
+    await expect(nextMonth).toContainText(/\$50\.000\s*constante/);
 
-    await page.getByRole("button", { name: /al constante$/ }).click();
-    await expect(page.getByText(/El de este mes: \$50\.000/)).toBeVisible();
+    await page.getByRole("button", { name: "Quitar el presupuesto propio" }).click();
+    await expect(thisMonth).toContainText(/\$50\.000\s*constante/);
 });
 
 test("reclassifies a kind after warning about past months", async ({ page }) => {

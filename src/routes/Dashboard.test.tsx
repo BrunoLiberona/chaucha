@@ -373,6 +373,17 @@ describe("the monthly summary", () => {
         );
     });
 
+    it("leads to a category's budget on the month shown, where it is seen over or under", () => {
+        renderAt();
+
+        const row = screen.getByRole("link", { name: /Mercadería/ }).closest("li");
+        if (!row) throw new Error("No row");
+        expect(within(row).getByRole("link", { name: "Cambiar presupuesto" })).toHaveAttribute(
+            "href",
+            "/categorias/mercaderia?mes=2026-10",
+        );
+    });
+
     it("steps to another month, with its own figures", async () => {
         const events = userEvent.setup();
         renderAt();

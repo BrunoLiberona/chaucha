@@ -68,9 +68,13 @@ test("weighs the month's budget against its spending and marks what went over", 
     // Mascotas gets a constant budget of $30.000.
     await page.goto("/categorias");
     await page.getByRole("link", { name: /^Mascotas/ }).click();
-    await page.getByLabel(/Nuevo presupuesto constante/).fill("30.000");
+    await page.getByLabel(/^Presupuesto de/).fill("30.000");
     await page.getByRole("button", { name: "Guardar", exact: true }).click();
-    await expect(page.getByText(/El de este mes: \$30\.000/)).toBeVisible();
+    await expect(
+        page
+            .getByRole("list", { name: "Presupuesto por mes" })
+            .getByRole("button", { pressed: true }),
+    ).toContainText("$30.000");
 
     await register(page, "Veterinario", "Mascotas", "45000");
     await register(page, "Farmacia", "Salud", "12000");

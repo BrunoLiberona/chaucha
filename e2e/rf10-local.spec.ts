@@ -53,9 +53,13 @@ async function startWithBudget(page: Page): Promise<void> {
 
     await page.goto("/categorias");
     await page.getByRole("link", { name: /^Salud/ }).click();
-    await page.getByLabel(/Nuevo presupuesto constante/).fill("300.000");
+    await page.getByLabel(/^Presupuesto de/).fill("300.000");
     await page.getByRole("button", { name: "Guardar", exact: true }).click();
-    await expect(page.getByText(/El de este mes: \$300\.000/)).toBeVisible();
+    await expect(
+        page
+            .getByRole("list", { name: "Presupuesto por mes" })
+            .getByRole("button", { pressed: true }),
+    ).toContainText("$300.000");
 
     await page.goto("/movimientos/nueva");
     await page.getByLabel("Nombre").fill("Farmacia");

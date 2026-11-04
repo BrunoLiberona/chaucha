@@ -122,6 +122,29 @@ describe("budgets", () => {
         ]);
     });
 
+    it("sets the constant from a later month when asked, leaving this one as it was", async () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2026-11-03T12:00:00.000Z"));
+        const type = await useTransactionTypes.getState().create(cafe);
+
+        await useTransactionTypes.getState().setConstantBudget(type.id, 50000, "2026-12");
+
+        expect(useTransactionTypes.getState().rules).toMatchObject([
+            { typeId: type.id, validFrom: "2026-12", amount: 50000 },
+        ]);
+    });
+
+    it("refuses a constant starting in a past month, which would move closed months (decision 11)", async () => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        vi.setSystemTime(new Date("2026-11-03T12:00:00.000Z"));
+        const type = await useTransactionTypes.getState().create(cafe);
+
+        await expect(
+            useTransactionTypes.getState().setConstantBudget(type.id, 50000, "2026-10"),
+        ).rejects.toThrow(/pasado/);
+        expect(useTransactionTypes.getState().rules).toEqual([]);
+    });
+
     it("shows a month's exception and its clearing", async () => {
         const type = await useTransactionTypes.getState().create(cafe);
 
