@@ -34,7 +34,8 @@ interface TransactionTypesState {
     /** Transactions that changing the type's kind would reclassify. */
     countReclassified: (id: string) => Promise<number>;
     purge: (id: string) => Promise<void>;
-    setConstantBudget: (typeId: string, amount: number) => Promise<void>;
+    /** From `from` on, the current month when left out; never a past one. */
+    setConstantBudget: (typeId: string, amount: number, from?: YearMonth) => Promise<void>;
     setMonthBudget: (typeId: string, yearMonth: YearMonth, amount: number) => Promise<void>;
     clearMonthBudget: (typeId: string, yearMonth: YearMonth) => Promise<void>;
     removeBudget: (typeId: string) => Promise<void>;
@@ -121,11 +122,14 @@ export const useTransactionTypes = create<TransactionTypesState>((set, get) => {
             await refresh();
         },
 
-        async setConstantBudget(typeId, amount) {
-            // Always from the current month where the user lives (decision 11):
+        async setConstantBudget(typeId, amount, from) {
+            // Never before the current month where the user lives (decision 11):
             // past months keep the constant they had.
             const month = currentYearMonth(currentUser().timezone);
-            await budgets.setConstantBudget(typeId, month, amount);
+            if (from && from < month) {
+                throw new Error("Un mes pasado solo cambia para ese mes");
+            }
+            await budgets.setConstantBudget(typeId, from ?? month, amount);
             await refresh();
         },
 

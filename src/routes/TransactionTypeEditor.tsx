@@ -1,8 +1,8 @@
 import type { JSX } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Alert, Button, Card, Field, Input, SaveBar, Select } from "../components/form";
 import { isSaving } from "../lib/submit";
 import { TypeIcon } from "../components/transactionType";
@@ -23,6 +23,7 @@ import { BackLink, PageHeader, TrashIcon } from "../components/ui";
  */
 export default function TransactionTypeEditor(): JSX.Element {
     const { id } = useParams();
+    const [params] = useSearchParams();
     const status = useTransactionTypes((s) => s.status);
     const types = useTransactionTypes((s) => s.types);
     const load = useTransactionTypes((s) => s.load);
@@ -35,6 +36,21 @@ export default function TransactionTypeEditor(): JSX.Element {
     const type = types.find((candidate) => candidate.id === id && !candidate.deletedAt);
     const subtypes = types.filter((other) => other.parentId === id && !other.deletedAt);
     const title = id ? "Editar categoría" : "Nueva categoría";
+
+    // The month to open the budget on, as the summary links it.
+    const asked = params.get("mes");
+    const focus = asked && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) ? asked : undefined;
+    const budget = useRef<HTMLDivElement>(null);
+    const ready = status === "ready";
+    // Opened for a month's budget, the budget is what is in view, with a
+    // little room above. Already in full view, the page keeps its title.
+    useEffect(() => {
+        if (!focus || !ready) return;
+        const box = budget.current?.getBoundingClientRect();
+        if (box && (box.top < 0 || box.bottom > window.innerHeight)) {
+            window.scrollTo(0, box.top + window.scrollY - 16);
+        }
+    }, [focus, ready]);
 
     return (
         <div className="p-4 sm:p-8">
@@ -61,7 +77,11 @@ export default function TransactionTypeEditor(): JSX.Element {
                             types={types}
                             subtypes={subtypes}
                         />
-                        {type?.kind === "EXPENSE" && <TypeBudget type={type} subtypes={subtypes} />}
+                        {type?.kind === "EXPENSE" && (
+                            <div ref={budget}>
+                                <TypeBudget type={type} subtypes={subtypes} focus={focus} />
+                            </div>
+                        )}
                         {type && !type.isSystem && (
                             <DeleteType type={type} hasSubtypes={subtypes.length > 0} />
                         )}

@@ -48,6 +48,31 @@ describe("setConstantBudget", () => {
         ]);
     });
 
+    it("replaces the changes scheduled after it, since it applies from that month on (decision 149)", async () => {
+        const type = await createType("user-1", comida);
+        await setConstantBudget(type.id, "2026-09", 300000);
+        await setConstantBudget(type.id, "2027-01", 400000);
+
+        await setConstantBudget(type.id, "2026-11", 350000);
+
+        expect(await listBudgetRules(type.id)).toMatchObject([
+            { validFrom: "2026-09", amount: 300000 },
+            { validFrom: "2026-11", amount: 350000 },
+        ]);
+    });
+
+    it("drops the starting month's own budget, which would hide it right where it starts, but keeps later ones", async () => {
+        const type = await createType("user-1", comida);
+        await setMonthBudget(type.id, "2026-11", 0);
+        await setMonthBudget(type.id, "2026-12", 500000);
+
+        await setConstantBudget(type.id, "2026-11", 350000);
+
+        expect(await listMonthBudgets(type.id)).toMatchObject([
+            { year: 2026, month: 12, amount: 500000 },
+        ]);
+    });
+
     it("updates the month's rule when edited twice in the same month, rather than piling rows up", async () => {
         const type = await createType("user-1", comida);
         freezeClock("2026-09-01T12:00:00.000Z");

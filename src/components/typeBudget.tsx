@@ -1,82 +1,118 @@
 import type { JSX } from "react";
 import { useState } from "react";
-import { AmountInput, Button, Card, Field, Input } from "./form";
-import { formatMoney, parseAmount } from "../lib/money";
+import { AmountInput, Button, Card, Field } from "./form";
+import { MoreLink, Segmented } from "./ui";
+import { amountToText, formatMoney, parseAmount } from "../lib/money";
 import {
     currentYearMonth,
     formatYearMonth,
     joinYearMonth,
     plannedBudget,
+    shiftYearMonth,
 } from "../lib/transactionTypes";
 import { useSession } from "../stores/session";
 import { useTransactionTypes } from "../stores/transactionTypes";
-import type { TransactionType } from "../types";
+import type { Budget, BudgetRule, TransactionType, YearMonth } from "../types";
 
 /**
- * RF3: the budget of an expense type. A leaf has its own, as a constant with
- * its history plus specific months; a parent's is the sum of its children's
- * (decision 1), so it only shows that sum.
+ * RF3: the budget of an expense type. A leaf's is edited month by month on a
+ * timeline that shows what each month ends up with and where it comes from,
+ * the constant or a budget of its own (decision 149). A parent's is the sum of
+ * its children's (decision 1), so it shows that sum and links to each child.
+ * `focus` is the month to open on, such as the summary's.
  */
 export function TypeBudget({
     type,
     subtypes,
+    focus,
 }: {
     type: TransactionType;
     subtypes: TransactionType[];
+    focus?: YearMonth;
 }): JSX.Element | null {
     const user = useSession((s) => s.user);
     const rules = useTransactionTypes((s) => s.rules);
     const monthBudgets = useTransactionTypes((s) => s.monthBudgets);
     if (!user) return null;
 
-    const month = currentYearMonth(user.timezone);
+    const today = currentYearMonth(user.timezone);
+    const shown = focus ?? today;
     const currency = user.baseCurrency;
 
-    // A parent: the sum of its children this month.
+    // A parent: the sum of its children in the month, each one editable apart.
     if (subtypes.length > 0) {
-        const total = subtypes.reduce(
-            (sum, child) => sum + (plannedBudget(child.id, month, rules, monthBudgets) ?? 0),
-            0,
-        );
+        const amounts = subtypes.map((child) => ({
+            child,
+            amount: plannedBudget(child.id, shown, rules, monthBudgets),
+        }));
+        const total = amounts.reduce((sum, { amount }) => sum + (amount ?? 0), 0);
         return (
             <Card
                 title="Presupuesto"
-                description="Una categoría con subcategorías suma el presupuesto de ellas."
+                description="Una categoría con subcategorías suma el presupuesto de ellas. Se cambia en cada una."
             >
-                <p className="text-sm text-ink-soft">
-                    Este mes: <strong>{formatMoney(total, currency)}</strong>
-                </p>
+                <div className="space-y-3">
+                    <p className="text-sm text-ink-soft">
+                        {formatYearMonth(shown)}: <strong>{formatMoney(total, currency)}</strong>
+                    </p>
+                    <ul aria-label="Subcategorías y su presupuesto" className="space-y-1">
+                        {amounts.map(({ child, amount }) => (
+                            <li
+                                key={child.id}
+                                className="flex items-center justify-between gap-3 text-sm"
+                            >
+                                <MoreLink to={`/categorias/${child.id}?mes=${shown}`}>
+                                    {child.name}
+                                </MoreLink>
+                                <span className="text-ink-soft tabular-nums">
+                                    {formatAmount(amount, currency)}
+                                </span>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
             </Card>
         );
     }
 
-    const ownRules = rules.filter((rule) => rule.typeId === type.id);
-    const ownMonths = monthBudgets.filter((budget) => budget.typeId === type.id);
+    const ownRules = rules.filter((rule) => rule.typeId === type.id && !rule.deletedAt);
+    const ownMonths = monthBudgets.filter(
+        (budget) => budget.typeId === type.id && !budget.deletedAt,
+    );
 
     return (
         <Card
             title="Presupuesto"
-            description={`En ${currency}. El de este mes: ${formatAmount(plannedBudget(type.id, month, rules, monthBudgets), currency)}.`}
+            description={`En ${currency}. El constante rige todos los meses; un mes con presupuesto propio lo reemplaza solo ahí. Elige un mes para cambiarlo.`}
         >
             <div className="space-y-6">
-                <ConstantBudget
+                <BudgetTimeline
+                    key={type.id}
                     typeId={type.id}
-                    month={month}
+                    today={today}
+                    focus={shown}
                     currency={currency}
-                    history={ownRules.map((rule) => ({
-                        label: formatYearMonth(rule.validFrom),
-                        amount: rule.amount,
-                    }))}
+                    rules={ownRules}
+                    months={ownMonths}
                 />
-                <MonthBudgets
-                    typeId={type.id}
-                    month={month}
-                    currency={currency}
-                    months={ownMonths.map((budget) => ({
-                        yearMonth: joinYearMonth(budget.year, budget.month),
-                        amount: budget.amount,
-                    }))}
-                />
+                {ownRules.length > 0 && (
+                    <section className="space-y-2">
+                        <h3 className="text-sm font-medium text-ink">Historial del constante</h3>
+                        <ul aria-label="Historial del presupuesto constante" className="space-y-1">
+                            {ownRules.map((rule) => (
+                                <li key={rule.id} className="flex justify-between text-sm">
+                                    <span className="text-ink-soft">
+                                        Desde {formatYearMonth(rule.validFrom)}
+                                        {rule.validFrom > today ? " (programado)" : ""}
+                                    </span>
+                                    <span className="text-ink tabular-nums">
+                                        {formatMoney(rule.amount, currency)}
+                                    </span>
+                                </li>
+                            ))}
+                        </ul>
+                    </section>
+                )}
                 {(ownRules.length > 0 || ownMonths.length > 0) && (
                     <RemoveBudget typeId={type.id} name={type.name} />
                 )}
@@ -93,201 +129,280 @@ function formatAmount(amount: number | null, currency: string): string {
 }
 
 /**
- * The constant budget: setting it applies from the current month on, and the
- * history shows every value it has had (decision 11).
+ * Ten months around the chosen one, each with the budget it ends up with and
+ * where it comes from, and the editor of the one chosen below them.
  */
-function ConstantBudget({
+function BudgetTimeline({
     typeId,
-    month,
+    today,
+    focus,
     currency,
-    history,
+    rules,
+    months,
 }: {
     typeId: string;
-    month: string;
+    today: YearMonth;
+    focus: YearMonth;
     currency: string;
-    history: { label: string; amount: number }[];
+    rules: BudgetRule[];
+    months: Budget[];
 }): JSX.Element {
-    const setConstantBudget = useTransactionTypes((s) => s.setConstantBudget);
-    const [text, setText] = useState("");
-    const [error, setError] = useState<string | null>(null);
-
-    /**
-     * Reads the amount and stores it as the constant from this month on.
-     */
-    async function save(): Promise<void> {
-        setError(null);
-        const parsed = parseAmount(text, currency);
-        if ("error" in parsed) {
-            setError(parsed.error);
-            return;
-        }
-        try {
-            await setConstantBudget(typeId, parsed.value);
-            setText("");
-        } catch (failure) {
-            setError(failure instanceof Error ? failure.message : "No se pudo guardar");
-        }
-    }
+    const [first, setFirst] = useState(() => shiftYearMonth(focus, -3));
+    const [selected, setSelected] = useState(focus);
+    const shown = Array.from({ length: 10 }, (_, index) => shiftYearMonth(first, index));
+    const ownMonths = new Set(months.map((budget) => joinYearMonth(budget.year, budget.month)));
 
     return (
-        <section className="space-y-3">
-            <h3 className="text-sm font-medium text-ink">Presupuesto constante</h3>
-
-            {history.length > 0 ? (
-                <ul aria-label="Historial del presupuesto constante" className="space-y-1">
-                    {history.map((entry) => (
-                        <li key={entry.label} className="flex justify-between text-sm">
-                            <span className="text-ink-soft">Desde {entry.label}</span>
-                            <span className="text-ink tabular-nums">
-                                {formatMoney(entry.amount, currency)}
-                            </span>
+        <div className="space-y-4">
+            <ul aria-label="Presupuesto por mes" className="space-y-1">
+                {shown.map((month) => {
+                    const amount = plannedBudget(typeId, month, rules, months);
+                    const isOwn = ownMonths.has(month);
+                    const isSelected = month === selected;
+                    return (
+                        <li key={month}>
+                            <button
+                                type="button"
+                                aria-pressed={isSelected}
+                                onClick={() => {
+                                    setSelected(month);
+                                }}
+                                className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition focus-visible:outline-2 focus-visible:outline-primary ${
+                                    isSelected
+                                        ? "bg-sunken text-ink ring-1 ring-primary"
+                                        : "text-ink-soft hover:bg-subtle"
+                                }`}
+                            >
+                                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                                    <span
+                                        className={`whitespace-nowrap ${month < today ? "text-muted" : ""}`}
+                                    >
+                                        {formatYearMonth(month)}
+                                    </span>
+                                    {month === today && (
+                                        <span className="rounded-full bg-raised px-2 py-0.5 text-xs font-medium whitespace-nowrap text-ink-soft">
+                                            este mes
+                                        </span>
+                                    )}
+                                </span>
+                                <span className="flex shrink-0 flex-col items-end">
+                                    <span className="text-ink tabular-nums">
+                                        {formatAmount(amount, currency)}
+                                    </span>
+                                    {amount !== null && (
+                                        <span
+                                            className={`text-xs ${
+                                                isOwn ? "font-medium text-pending" : "text-muted"
+                                            }`}
+                                        >
+                                            {isOwn ? "solo este mes" : "constante"}
+                                        </span>
+                                    )}
+                                </span>
+                            </button>
                         </li>
-                    ))}
-                </ul>
-            ) : (
-                <p className="text-sm text-ink-soft">Todavía no tiene presupuesto constante.</p>
-            )}
-
-            <form
-                className="flex items-end gap-2"
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    void save();
-                }}
-            >
-                <div className="flex-1">
-                    <Field
-                        label="Nuevo presupuesto constante"
-                        error={error ?? undefined}
-                        hint={`Rige desde ${formatYearMonth(month)} en adelante. Los meses pasados conservan el que tenían.`}
-                    >
-                        <AmountInput
-                            currency={currency}
-                            value={text}
-                            onChange={(event) => {
-                                setText(event.target.value);
-                            }}
-                            placeholder="0"
-                        />
-                    </Field>
-                </div>
-                <Button type="submit" variant="secondary">
-                    Guardar
+                    );
+                })}
+            </ul>
+            <div className="flex justify-between">
+                <Button
+                    variant="ghost"
+                    onClick={() => {
+                        setFirst(shiftYearMonth(first, -6));
+                    }}
+                >
+                    Meses anteriores
                 </Button>
-            </form>
-        </section>
+                <Button
+                    variant="ghost"
+                    onClick={() => {
+                        setFirst(shiftYearMonth(first, 6));
+                    }}
+                >
+                    Meses siguientes
+                </Button>
+            </div>
+
+            {/* Keyed so that choosing another month starts from its amount. */}
+            <MonthEditor
+                key={selected}
+                typeId={typeId}
+                month={selected}
+                today={today}
+                currency={currency}
+                rules={rules}
+                months={months}
+            />
+        </div>
     );
 }
 
 /**
- * Budgets of specific months, which replace the constant only there. Past
- * months are only changed this way.
+ * One month's budget, set either from that month on, as the constant, or only
+ * for it. A past month only changes for itself, so closed months never move
+ * with the constant (decision 11).
  */
-function MonthBudgets({
+function MonthEditor({
     typeId,
     month,
+    today,
     currency,
+    rules,
     months,
 }: {
     typeId: string;
-    month: string;
+    month: YearMonth;
+    today: YearMonth;
     currency: string;
-    months: { yearMonth: string; amount: number }[];
+    rules: BudgetRule[];
+    months: Budget[];
 }): JSX.Element {
+    const setConstantBudget = useTransactionTypes((s) => s.setConstantBudget);
     const setMonthBudget = useTransactionTypes((s) => s.setMonthBudget);
     const clearMonthBudget = useTransactionTypes((s) => s.clearMonthBudget);
-    const [chosen, setChosen] = useState(month);
-    const [text, setText] = useState("");
+
+    const ownMonths = months.map((budget) => joinYearMonth(budget.year, budget.month));
+    const isOwn = ownMonths.includes(month);
+    const isPast = month < today;
+    const planned = plannedBudget(typeId, month, rules, months);
+    const constant = plannedBudget(typeId, month, rules, []);
+    const name = formatYearMonth(month);
+    const shortName = name.split(" de ")[0];
+
+    const [text, setText] = useState(planned === null ? "" : amountToText(planned, currency));
+    const [scope, setScope] = useState<"onward" | "only">(isOwn || isPast ? "only" : "onward");
     const [error, setError] = useState<string | null>(null);
+    const [saving, setSaving] = useState(false);
+
+    // What setting it from this month on leaves untouched or replaces.
+    const laterOwn = ownMonths.filter((other) => other > month).sort();
+    const laterRules = rules.filter((rule) => rule.validFrom > month);
 
     /**
-     * Reads the month and amount and stores them as that month's budget.
+     * Reads the amount and stores it as the constant from this month on, or
+     * as this month's own budget.
      */
     async function save(): Promise<void> {
         setError(null);
-        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(chosen)) {
-            setError("Elige un mes");
-            return;
-        }
         const parsed = parseAmount(text, currency);
         if ("error" in parsed) {
             setError(parsed.error);
             return;
         }
+        setSaving(true);
         try {
-            await setMonthBudget(typeId, chosen, parsed.value);
-            setText("");
+            if (scope === "onward" && !isPast) {
+                await setConstantBudget(typeId, parsed.value, month);
+            } else {
+                await setMonthBudget(typeId, month, parsed.value);
+            }
         } catch (failure) {
             setError(failure instanceof Error ? failure.message : "No se pudo guardar");
+        } finally {
+            setSaving(false);
         }
     }
 
     return (
-        <section className="space-y-3">
-            <h3 className="text-sm font-medium text-ink">Meses específicos</h3>
-
-            {months.length > 0 && (
-                <ul aria-label="Meses con presupuesto propio" className="space-y-1">
-                    {months.map((entry) => (
-                        <li
-                            key={entry.yearMonth}
-                            className="flex items-center justify-between gap-2"
-                        >
-                            <span className="text-sm text-ink-soft">
-                                {formatYearMonth(entry.yearMonth)}
-                            </span>
-                            <span className="flex items-center gap-1">
-                                <span className="text-sm text-ink tabular-nums">
-                                    {formatMoney(entry.amount, currency)}
-                                </span>
-                                <Button
-                                    variant="ghost"
-                                    aria-label={`Volver ${formatYearMonth(entry.yearMonth)} al constante`}
-                                    onClick={() => void clearMonthBudget(typeId, entry.yearMonth)}
-                                >
-                                    Quitar
-                                </Button>
-                            </span>
-                        </li>
-                    ))}
-                </ul>
-            )}
+        <section
+            aria-label={`Cambiar ${name}`}
+            className="space-y-3 rounded-xl border border-line p-4"
+        >
+            <div>
+                <h3 className="text-sm font-medium text-ink first-letter:uppercase">{name}</h3>
+                <p className="text-xs text-muted">
+                    {isOwn
+                        ? `Tiene presupuesto propio. Sin él usaría ${formatAmount(constant, currency)}.`
+                        : planned === null
+                          ? "Todavía no tiene presupuesto."
+                          : "Usa el presupuesto constante."}
+                </p>
+            </div>
 
             <form
-                className="space-y-2"
+                className="space-y-3"
                 onSubmit={(event) => {
                     event.preventDefault();
                     void save();
                 }}
             >
-                <div className="grid gap-2 sm:grid-cols-2">
-                    <Field label="Mes">
-                        <Input
-                            type="month"
-                            value={chosen}
-                            onChange={(event) => {
-                                setChosen(event.target.value);
+                <Field label={`Presupuesto de ${name}`} error={error ?? undefined}>
+                    <AmountInput
+                        currency={currency}
+                        value={text}
+                        onChange={(event) => {
+                            setText(event.target.value);
+                        }}
+                        placeholder="0"
+                    />
+                </Field>
+
+                {isPast ? (
+                    <p className="text-xs text-muted">
+                        Es un mes pasado: el cambio queda solo en él. Los demás meses no cambian.
+                    </p>
+                ) : (
+                    <>
+                        <Segmented
+                            options={[
+                                ["onward", `De ${shortName} en adelante`],
+                                ["only", `Solo ${shortName}`],
+                            ]}
+                            selected={scope}
+                            input={{
+                                name: `scope-${month}`,
+                                onChange: (event) => {
+                                    setScope(event.target.value === "only" ? "only" : "onward");
+                                },
                             }}
                         />
-                    </Field>
-                    <Field label="Presupuesto del mes" error={error ?? undefined}>
-                        <AmountInput
-                            currency={currency}
-                            value={text}
-                            onChange={(event) => {
-                                setText(event.target.value);
-                            }}
-                            placeholder="0"
-                        />
-                    </Field>
+                        <div className="space-y-1 text-xs text-muted">
+                            {scope === "onward" ? (
+                                <>
+                                    <p>
+                                        Pasa a ser el constante desde {name}. Los meses anteriores
+                                        conservan el que tenían.
+                                    </p>
+                                    {laterRules.length > 0 && (
+                                        <p>
+                                            Reemplaza el cambio que tenías programado desde{" "}
+                                            {formatYearMonth(laterRules[0].validFrom)}.
+                                        </p>
+                                    )}
+                                    {laterOwn.length > 0 && (
+                                        <p className="text-pending">
+                                            {laterOwn.map(formatYearMonth).join(", ")}{" "}
+                                            {laterOwn.length === 1
+                                                ? "tiene presupuesto propio y no cambia."
+                                                : "tienen presupuesto propio y no cambian."}
+                                        </p>
+                                    )}
+                                </>
+                            ) : (
+                                <p>
+                                    Los demás meses siguen con el constante. Un 0 es no gastar nada
+                                    aquí.
+                                </p>
+                            )}
+                        </div>
+                    </>
+                )}
+
+                <div className="flex flex-wrap gap-2">
+                    <Button type="submit" variant="secondary" disabled={saving}>
+                        Guardar
+                    </Button>
+                    {isOwn && (
+                        <Button
+                            type="button"
+                            variant="ghost"
+                            disabled={saving}
+                            onClick={() => void clearMonthBudget(typeId, month)}
+                        >
+                            Quitar el presupuesto propio
+                        </Button>
+                    )}
                 </div>
-                <p className="text-xs text-muted">
-                    Reemplaza al constante solo en ese mes. Un 0 es no gastar nada ahí; para volver
-                    al constante, quítalo.
-                </p>
-                <Button type="submit" variant="secondary">
-                    Guardar mes
-                </Button>
             </form>
         </section>
     );

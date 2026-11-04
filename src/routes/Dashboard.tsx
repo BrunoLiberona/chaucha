@@ -663,6 +663,7 @@ function Figure({
  * committed shows added after what it spent, since both weigh on its budget,
  * and so do its subcategories' listed under it. Its bar fills up red once
  * exceeded; a missing budget with spending is exceeded too (decision 38).
+ * Its budget is changed from here too, on the month shown (decision 149).
  */
 function CategoryRow({
     category,
@@ -771,6 +772,13 @@ function CategoryRow({
                             {money(collectable)} por cobrar
                         </Link>
                     )}
+                </div>
+            )}
+            {!type.deletedAt && (
+                <div className="mt-2">
+                    <MoreLink to={`/categorias/${type.id}?mes=${month}`}>
+                        Cambiar presupuesto
+                    </MoreLink>
                 </div>
             )}
             {category.children.length > 0 && (
