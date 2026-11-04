@@ -169,6 +169,7 @@ Las decisiones de diseño que explican por qué el modelo es como es. Se listan 
 | 146 | Una deuda que el usuario debe responder no recibe pagos hasta que la acepte, ni una rechazada | Revisa el criterio de RF9 de que la contraparte registra pagos sin haberla aceptado: se podía saldar una deuda que nunca se aceptó, que además no cuenta en el presupuesto. `paymentBlock` (`src/lib/debts.ts`) lo dice para la ficha, el editor de transacciones y el repositorio. Quien la creó sí registra pagos mientras la otra persona no responde, porque esta los ve al aceptarla, pero no en una rechazada |
 | 147 | El pago de una deuda se edita como parte de ella | Al corregir un pago recién registrado, el editor se llamaba "Editar transacción", dejaba cambiar la dirección y, al guardar o eliminar, llevaba a Movimientos en vez de volver a la deuda. Ahora se titula "Editar pago" o "Editar cobro", la dirección queda fija y dicha en palabras, y volver, guardar y eliminar regresan a la deuda, cuya lista de pagos lleva el lápiz de editar |
 | 148 | Las vistas del resumen se llaman por lo que cuentan, y dicen qué cuenta cada una | Revisa el nombre de la decisión 124. "Lo que puse yo" no decía de entrada a qué se refería, y es lo primero que ve el usuario. Ahora son "Solo lo mío" y "Con lo que me deben", y bajo el selector una línea explica la elegida: solo la parte propia, o además lo pagado por otros que falta que devuelvan |
+| 149 | El presupuesto de una categoría se edita mes a mes, y cada cambio dice si rige desde ese mes en adelante o solo en él | Revisa cómo se edita lo de las decisiones 11 y 31, sin cambiar el modelo. El constante y los meses puntuales eran dos formularios separados, y para elegir había que entender antes reglas y excepciones; el efecto tampoco se veía (cambiar el constante no movía un mes con valor propio y nada lo decía). Ahora el editor muestra diez meses con lo que rige en cada uno y de dónde sale, y al elegir uno se escribe el monto y si va "de ese mes en adelante" (una `BudgetRule` con `validFrom` en ese mes, que puede ser uno futuro) o "solo ese mes" (un `Budget`). Un mes pasado solo cambia para él, y el store rechaza un constante que empiece antes del mes en curso. "En adelante" se toma al pie de la letra: reemplaza los cambios del constante programados después y quita el presupuesto propio del mes desde el que rige, que lo taparía justo ahí; los meses posteriores con presupuesto propio lo conservan y la interfaz lo advierte. El resumen lleva a cada categoría con el mes que muestra ya elegido (`/categorias/:id?mes=`) |
 
 ---
 
@@ -288,7 +289,7 @@ BudgetRule
 
 El presupuesto **constante** de un tipo, con vigencia. Un campo plano en `TransactionType` no servía: al editarlo cambiaba el presupuesto de todos los meses sin fila propia, incluidos los ya cerrados, y los informes históricos se movían solos (decisión 11).
 
-Editar el constante no modifica nada existente, **inserta una regla nueva** con `validFrom` en el mes actual:
+Editar el constante no modifica nada existente, **inserta una regla nueva** con `validFrom` en el mes desde el que rige, que es el actual o uno posterior, nunca uno pasado:
 
 ```
 Supermercado
@@ -299,7 +300,7 @@ Supermercado
   agosto en adelante → 350.000
 ```
 
-De paso queda el historial de cambios del presupuesto. El `UNIQUE` hace que editar dos veces en el mismo mes actualice la regla en vez de acumular filas.
+De paso queda el historial de cambios del presupuesto. El `UNIQUE` hace que editar dos veces en el mismo mes actualice la regla en vez de acumular filas. Una regla nueva reemplaza a las que empezaban después de ella y quita el `Budget` de su propio mes, porque rige "de ese mes en adelante"; los `Budget` de meses posteriores se conservan (decisión 149).
 
 ### Budget
 
