@@ -287,6 +287,19 @@ describe("a new recurrence", () => {
         expect(await screen.findByText("Lista de recurrencias")).toBeInTheDocument();
     });
 
+    it("registers one recurrence on a double tap, since each save creates a new row", async () => {
+        const events = userEvent.setup();
+        renderAt("/recurrentes/nueva");
+
+        await events.type(screen.getByLabelText("Nombre"), "Mesada");
+        await events.selectOptions(screen.getByLabelText("Categoría"), "arriendo-type");
+        await events.type(screen.getByLabelText("Monto predeterminado (CLP)"), "100000");
+        await events.dblClick(screen.getByRole("button", { name: "Registrar recurrencia" }));
+
+        expect(await screen.findByText("Lista de recurrencias")).toBeInTheDocument();
+        expect(actions.create).toHaveBeenCalledTimes(1);
+    });
+
     it("asks for the number of repetitions or the end date only once chosen", async () => {
         const events = userEvent.setup();
         renderAt("/recurrentes/nueva");
@@ -326,7 +339,7 @@ describe("a new recurrence", () => {
         );
     });
 
-    it("shows what the store refuses and stays on the form", async () => {
+    it("shows what the store refuses and stays on the form, ready to try again", async () => {
         actions.create.mockRejectedValue(new Error("La cuenta está eliminada"));
         const events = userEvent.setup();
         renderAt("/recurrentes/nueva");
@@ -337,6 +350,7 @@ describe("a new recurrence", () => {
         await events.click(screen.getByRole("button", { name: "Registrar recurrencia" }));
 
         expect(await screen.findByText("La cuenta está eliminada")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Registrar recurrencia" })).toBeEnabled();
     });
 });
 

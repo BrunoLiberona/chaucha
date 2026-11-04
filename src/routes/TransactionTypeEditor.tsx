@@ -4,6 +4,7 @@ import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { Alert, Button, Card, Field, Input, SaveBar, Select } from "../components/form";
+import { isSaving } from "../lib/submit";
 import { TypeIcon } from "../components/transactionType";
 import { TypeBudget } from "../components/typeBudget";
 import { TYPE_COLORS, TYPE_ICONS, TYPE_KIND_LABELS } from "../lib/transactionTypes";
@@ -94,7 +95,7 @@ function TypeForm({
         handleSubmit,
         control,
         setValue,
-        formState: { errors, isSubmitting },
+        formState: { errors, isSubmitting, isSubmitSuccessful },
     } = useForm<TransactionTypeFormValues, unknown, TransactionTypeValues>({
         resolver: zodResolver(transactionTypeSchema),
         defaultValues: {
@@ -105,6 +106,7 @@ function TypeForm({
             parentId: type?.parentId ?? "",
         },
     });
+    const busy = isSaving(isSubmitting, isSubmitSuccessful, failure);
     const [kind, parentId, icon, color] = useWatch({
         control,
         name: ["kind", "parentId", "icon", "color"],
@@ -280,8 +282,8 @@ function TypeForm({
                 {failure && <Alert>{failure}</Alert>}
 
                 <SaveBar>
-                    <Button type="submit" disabled={isSubmitting}>
-                        {isSubmitting
+                    <Button type="submit" disabled={busy}>
+                        {busy
                             ? "Guardando…"
                             : reclassifies
                               ? "Guardar y reclasificar"

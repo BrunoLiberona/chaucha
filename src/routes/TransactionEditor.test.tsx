@@ -397,6 +397,20 @@ describe("a new transaction", () => {
         expect(await screen.findByText("?mes=2026-09&categoria=super")).toBeInTheDocument();
     });
 
+    it("registers one transaction on a double tap, since each save creates a new row", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos?mes=2026-10");
+
+        await events.click(screen.getByRole("link", { name: "Nueva transacción" }));
+        await events.type(screen.getByLabelText("Nombre"), "Líder");
+        await events.selectOptions(screen.getByLabelText("Categoría"), "super");
+        await events.type(screen.getByLabelText("Monto (CLP)"), "25990");
+        await events.dblClick(screen.getByRole("button", { name: "Registrar transacción" }));
+
+        expect(await screen.findByText("Lista de movimientos")).toBeInTheDocument();
+        expect(actions.create).toHaveBeenCalledTimes(1);
+    });
+
     it("turns to money coming in when an income category is chosen", async () => {
         const events = userEvent.setup();
         renderAt("/movimientos/nueva");

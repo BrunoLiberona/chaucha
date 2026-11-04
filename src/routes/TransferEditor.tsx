@@ -14,6 +14,7 @@ import {
     SaveBar,
     Select,
 } from "../components/form";
+import { isSaving } from "../lib/submit";
 import { dayToText } from "../lib/dates";
 import { backTo, rememberedSearch } from "../lib/listSearch";
 import { amountToText, formatAmountInput, formatMoney, parseAmount } from "../lib/money";
@@ -673,7 +674,7 @@ function TransferForm({
         control,
         getValues,
         setValue,
-        formState: { errors, isSubmitting },
+        formState: { errors, isSubmitting, isSubmitSuccessful },
     } = useForm<TransferFormValues, unknown, TransferValues>({
         resolver: zodResolver(transferSchema),
         defaultValues: toFormValues(
@@ -687,6 +688,7 @@ function TransferForm({
             lastRate,
         ),
     });
+    const busy = isSaving(isSubmitting, isSubmitSuccessful, failure);
     const [fromCurrency, toCurrency] = useWatch({
         control,
         name: ["fromCurrency", "toCurrency"],
@@ -863,8 +865,8 @@ function TransferForm({
                 {failure && <Alert>{failure}</Alert>}
 
                 <SaveBar>
-                    <Button type="submit" disabled={isSubmitting}>
-                        {isSubmitting
+                    <Button type="submit" disabled={busy}>
+                        {busy
                             ? "Guardando…"
                             : legs
                               ? "Guardar cambios"

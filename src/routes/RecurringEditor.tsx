@@ -14,6 +14,7 @@ import {
     SaveBar,
     Select,
 } from "../components/form";
+import { isSaving } from "../lib/submit";
 import { SplitsFieldset, type SplitsForm } from "../components/splits";
 import { dayToText } from "../lib/dates";
 import { amountToText, formatAmountInput } from "../lib/money";
@@ -225,11 +226,12 @@ function RecurringForm({
         control,
         getValues,
         setValue,
-        formState: { errors, isSubmitting },
+        formState: { errors, isSubmitting, isSubmitSuccessful },
     } = useForm<RecurringFormValues, unknown, RecurringValues>({
         resolver: zodResolver(recurringSchema),
         defaultValues: toFormValues(recurring, accounts, types, items, splits, user),
     });
+    const busy = isSaving(isSubmitting, isSubmitSuccessful, failure);
     const [currency, ending, askRate, shared, amount] = useWatch({
         control,
         name: ["currency", "ending", "askRate", "shared", "amount"],
@@ -450,8 +452,8 @@ function RecurringForm({
                 {failure && <Alert>{failure}</Alert>}
 
                 <SaveBar>
-                    <Button type="submit" disabled={isSubmitting}>
-                        {isSubmitting
+                    <Button type="submit" disabled={busy}>
+                        {busy
                             ? "Guardando…"
                             : recurring
                               ? "Guardar cambios"

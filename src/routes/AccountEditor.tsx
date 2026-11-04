@@ -14,6 +14,7 @@ import {
     SaveBar,
     Select,
 } from "../components/form";
+import { isSaving } from "../lib/submit";
 import {
     ACCOUNT_TYPE_LABELS,
     availableCredit,
@@ -190,11 +191,12 @@ function AccountForm({
         getValues,
         setValue,
         getFieldState,
-        formState: { errors, isSubmitting },
+        formState: { errors, isSubmitting, isSubmitSuccessful },
     } = useForm<AccountFormValues, unknown, AccountValues>({
         resolver: zodResolver(accountSchema),
         defaultValues: toFormValues(account, baseCurrency, shownToday, today),
     });
+    const busy = isSaving(isSubmitting, isSubmitSuccessful, failure);
     const type = useWatch({ control, name: "type" });
     const currency = useWatch({ control, name: "currency" });
     const balance = useWatch({ control, name: "balance" });
@@ -495,12 +497,8 @@ function AccountForm({
                 {failure && <Alert>{failure}</Alert>}
 
                 <SaveBar>
-                    <Button type="submit" disabled={isSubmitting}>
-                        {isSubmitting
-                            ? "Guardando…"
-                            : account
-                              ? "Guardar cambios"
-                              : "Agregar cuenta"}
+                    <Button type="submit" disabled={busy}>
+                        {busy ? "Guardando…" : account ? "Guardar cambios" : "Agregar cuenta"}
                     </Button>
                 </SaveBar>
             </form>
