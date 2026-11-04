@@ -15,5 +15,8 @@ export default defineConfig({
         // A mock left behind by one test must never reach the next one.
         restoreMocks: true,
         clearMocks: true,
+        // Each jsdom worker takes about 500 MB. The default of one per core
+        // (21 on a 22-thread laptop) exhausts 16 GB of RAM and freezes the machine.
+        maxWorkers: 4,
     },
 });
