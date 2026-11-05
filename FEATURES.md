@@ -215,6 +215,7 @@ Tres notas sobre el orden:
     - [x] Los traspasos no afectan ningún presupuesto, al ser de naturaleza Traspaso (RF3).
     - [x] Si las cuentas de origen y destino tienen monedas distintas, registrar el tipo de cambio aplicado, permitiendo que los montos de ambas patas difieran.
     - [x] Los pagos de facturaciones de tarjeta de crédito (RF2) y las ejecuciones de ahorros (RF10) se registran como traspasos.
+    - [x] Un traspaso se registra desde el mismo formulario que un gasto o un ingreso, eligiendo arriba "Traspaso entre cuentas", y el formulario explica qué es: dinero que se mueve entre dos cuentas propias, que no es gasto ni ingreso (decisión 150).
 
 - Verificación:
 
@@ -226,6 +227,8 @@ Tres notas sobre el orden:
     - [x] **Pagos de facturación y ahorros:** ejecutar un ahorro crea su traspaso por este mismo repositorio, con `Transfer.scheduledOccurrenceId` apuntando a la instancia (2026-10-08, con RF10). Pagar una facturación también (2026-10-20, con RF2), con `Transfer.statementId` apuntando a ella (decisión 88), desde la cuenta de pago de la tarjeta y por lo que falta; borrar el traspaso la deja por pagar otra vez. Lo cubren `statements.test.ts`, `TransferEditor.test.tsx` y el primer caso de `e2e/rf2-statements-local.spec.ts`.
     - [x] **Subida como unidad** (2026-10-14, con RF12): cada traspaso sube con sus dos patas y sus ítems en una sola transacción de Postgres, y una pata nunca sube sola. Lo cubren `push.test.ts` y `sync_push.test.sql`, y en navegador un traspaso registrado en modo local llegó entero al registrarse.
     - [x] **Bajada como unidad** (2026-10-15, con RF12): un traspaso baja y se decide con sus patas y sus ítems, por la misma regla que una transacción. En navegador, el traspaso de un dispositivo llegó entero al otro.
+    - [x] **Un solo formulario para registrar** (2026-11-05, decisión 150): pasar de una transacción nueva a un traspaso y volver, la explicación del traspaso, y que el selector no aparezca al editar ni al pagar una facturación, en `TransferEditor.test.tsx`; en navegador, el primer caso de `e2e/rf5-local.spec.ts` entra por "Nuevo movimiento" y elige el traspaso.
+    - [ ] **Selector en el teléfono:** ver que las dos opciones y la explicación quepan sin cortarse a lo ancho de un teléfono, en claro y en oscuro.
 
 ## RF6: Visualizar Movimientos vs. Presupuesto
 
