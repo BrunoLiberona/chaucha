@@ -236,6 +236,7 @@ function renderAt(path: string): void {
         <MemoryRouter initialEntries={[path]}>
             <Routes>
                 <Route path="/movimientos" element={<p>Lista de movimientos</p>} />
+                <Route path="/movimientos/nueva" element={<TransactionEditor />} />
                 <Route path="/movimientos/traspasos/nuevo" element={<TransferEditor />} />
                 <Route path="/movimientos/traspasos/:id" element={<TransferEditor />} />
                 <Route path="/movimientos/:id" element={<TransactionEditor />} />
@@ -427,7 +428,9 @@ describe("a stored transfer", () => {
     it("opens from either leg, which is never edited as a transaction of its own", async () => {
         renderAt("/movimientos/t1-in");
 
-        expect(await screen.findByRole("heading", { name: "Editar traspaso" })).toBeInTheDocument();
+        expect(
+            await screen.findByRole("heading", { name: "Editar traspaso entre cuentas" }),
+        ).toBeInTheDocument();
         expect(screen.getByLabelText("Hacia")).toHaveValue("savings");
     });
 
@@ -704,5 +707,34 @@ describe("setting a week of a statement aside (decision 126)", () => {
             "apartado",
             expect.not.objectContaining({ setAside: expect.anything() as unknown }),
         );
+    });
+});
+
+describe("choosing between spending or income and a transfer (decision 150)", () => {
+    it("turns a new movement into a transfer from its own form, saying what one is", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        expect(screen.getByRole("radio", { name: "Gasto o ingreso" })).toBeChecked();
+        await events.click(screen.getByRole("radio", { name: "Traspaso entre cuentas" }));
+
+        expect(await screen.findByLabelText("Desde")).toHaveValue("rut");
+        expect(screen.getByRole("radio", { name: "Traspaso entre cuentas" })).toBeChecked();
+        expect(screen.getByText(/No es un gasto ni un ingreso/)).toBeInTheDocument();
+    });
+
+    it("goes back to spending or income from a new transfer", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/traspasos/nuevo");
+
+        await events.click(screen.getByRole("radio", { name: "Gasto o ingreso" }));
+
+        expect(await screen.findByRole("radio", { name: "Sale de la cuenta" })).toBeChecked();
+        expect(screen.queryByLabelText("Desde")).not.toBeInTheDocument();
+    });
+
+    it("is not offered where the kind is already given, so a stored movement never loses its data", () => {
+        renderAt("/movimientos/traspasos/t1");
+        expect(screen.queryByRole("radio", { name: "Gasto o ingreso" })).not.toBeInTheDocument();
     });
 });

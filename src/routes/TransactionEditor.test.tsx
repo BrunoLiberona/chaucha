@@ -310,7 +310,7 @@ function List(): JSX.Element {
         <>
             <p>Lista de movimientos</p>
             <p>{search}</p>
-            <Link to="/movimientos/nueva">Nueva transacción</Link>
+            <Link to="/movimientos/nueva">Nuevo movimiento</Link>
         </>
     );
 }
@@ -385,7 +385,7 @@ describe("a new transaction", () => {
         const events = userEvent.setup();
         renderAt("/movimientos?mes=2026-10&categoria=super");
 
-        await events.click(screen.getByRole("link", { name: "Nueva transacción" }));
+        await events.click(screen.getByRole("link", { name: "Nuevo movimiento" }));
         await events.type(screen.getByLabelText("Nombre"), "Líder");
         await events.selectOptions(screen.getByLabelText("Categoría"), "super");
         await events.type(screen.getByLabelText("Monto (CLP)"), "25990");
@@ -401,7 +401,7 @@ describe("a new transaction", () => {
         const events = userEvent.setup();
         renderAt("/movimientos?mes=2026-10");
 
-        await events.click(screen.getByRole("link", { name: "Nueva transacción" }));
+        await events.click(screen.getByRole("link", { name: "Nuevo movimiento" }));
         await events.type(screen.getByLabelText("Nombre"), "Líder");
         await events.selectOptions(screen.getByLabelText("Categoría"), "super");
         await events.type(screen.getByLabelText("Monto (CLP)"), "25990");

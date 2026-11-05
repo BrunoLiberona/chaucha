@@ -51,6 +51,7 @@ import type {
     User,
 } from "../types";
 import { BackLink, PageHeader, TrashIcon } from "../components/ui";
+import { MovementKind } from "../components/movementKind";
 
 /** The two legs of a stored transfer, as the form reads them. */
 interface Legs {
@@ -319,14 +320,14 @@ export default function TransferEditor(): JSX.Element | null {
                 <PageHeader
                     title={
                         id
-                            ? "Editar traspaso"
+                            ? "Editar traspaso entre cuentas"
                             : occurrenceId
                               ? "Ahorrar"
                               : statementId
                                 ? "Pagar facturación"
                                 : keptId
                                   ? "Abonar"
-                                  : "Nuevo traspaso"
+                                  : "Nuevo movimiento"
                     }
                     back={
                         <BackLink
@@ -340,6 +341,10 @@ export default function TransferEditor(): JSX.Element | null {
                         />
                     }
                 />
+
+                {!id && !occurrenceId && !statementId && !keptId && (
+                    <MovementKind selected="transfer" />
+                )}
 
                 {!ready && <p className="text-sm text-muted">Cargando…</p>}
 

@@ -130,19 +130,10 @@ export default function Transactions(): JSX.Element | null {
                 <PageHeader
                     title="Movimientos"
                     actions={
-                        <>
-                            <Link
-                                to="/movimientos/traspasos/nuevo"
-                                className={buttonClass("secondary")}
-                            >
-                                <PlusIcon />
-                                Nuevo traspaso
-                            </Link>
-                            <Link to="/movimientos/nueva" className={buttonClass()}>
-                                <PlusIcon />
-                                Nueva transacción
-                            </Link>
-                        </>
+                        <Link to="/movimientos/nueva" className={buttonClass()}>
+                            <PlusIcon />
+                            Nuevo movimiento
+                        </Link>
                     }
                 />
 
