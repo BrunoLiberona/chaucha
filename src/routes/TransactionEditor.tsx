@@ -252,7 +252,7 @@ export default function TransactionEditor(): JSX.Element | null {
                             : occurrenceId
                               ? purchase
                                   ? "Confirmar cuota"
-                                  : "Pagar instancia"
+                                  : "Pago recurrente"
                               : debtId
                                 ? debt?.direction === "RECEIVABLE"
                                     ? "Cobrar deuda"
@@ -305,12 +305,12 @@ export default function TransactionEditor(): JSX.Element | null {
 
                 {ready && occurrenceId && !payable && !purchase && (
                     <Alert tone="info">
-                        Esa instancia ya no está pendiente.{" "}
+                        Ese pago ya no está pendiente.{" "}
                         <Link
                             to={backTo("/recurrentes")}
                             className="font-medium underline underline-offset-2"
                         >
-                            Ver las instancias
+                            Ver los próximos pagos
                         </Link>
                     </Alert>
                 )}
@@ -326,8 +326,8 @@ export default function TransactionEditor(): JSX.Element | null {
 
                 {ready && !purchase && recurring && occurrence && (payable ?? transaction) && (
                     <Alert tone="info">
-                        {payable ? "Pago de la instancia" : "Pagó la instancia"} del{" "}
-                        {dayToText(occurrence.scheduledDate)} de <strong>{recurring.name}</strong>.
+                        {payable ? "Pago" : "Es el pago"} del {dayToText(occurrence.scheduledDate)}{" "}
+                        de <strong>{recurring.name}</strong>.
                     </Alert>
                 )}
 

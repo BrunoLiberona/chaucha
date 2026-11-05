@@ -3,23 +3,30 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Alert, Button } from "../components/form";
 import { dayToText } from "../lib/dates";
-import { backTo } from "../lib/listSearch";
 import { formatMoney } from "../lib/money";
-import { RECURRENCE_LABELS, SCHEDULE_STATUS_LABELS } from "../lib/recurrence";
+import { RECURRENCE_LABELS } from "../lib/recurrence";
 import { timestampToDay } from "../lib/transactions";
 import { typeLabel } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
 import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useTransactionTypes } from "../stores/transactionTypes";
-import type { Account, RecurringTransaction, ScheduledOccurrence, TransactionType } from "../types";
+import type {
+    Account,
+    RecurringTransaction,
+    ScheduleStatus,
+    ScheduledOccurrence,
+    TransactionType,
+} from "../types";
 import { buttonClass } from "../lib/styles";
-import { BackLink, PageHeader, PlusIcon } from "../components/ui";
+import { PageHeader, PlusIcon } from "../components/ui";
+import { RecurringTabs } from "./Occurrences";
 
 /**
  * RF7: every recurring transaction of the user, each with its next due date
  * and how it repeats, and the way to pause or resume it without opening it.
- * The section opens on the occurrences; this is one step further.
+ * The section opens on the upcoming payments; this is its other tab, where
+ * what all the coming ones share is changed.
  */
 export default function Recurring(): JSX.Element | null {
     const user = useSession((s) => s.user);
@@ -50,27 +57,32 @@ export default function Recurring(): JSX.Element | null {
         <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4 lg:max-w-3xl">
                 <PageHeader
-                    title="Recurrencias"
-                    back={<BackLink to={backTo("/recurrentes")} />}
+                    title="Pagos recurrentes"
                     actions={
                         <Link to="/recurrentes/nueva" className={buttonClass()}>
                             <PlusIcon />
-                            Nueva recurrencia
+                            Nuevo pago recurrente
                         </Link>
                     }
                 />
+
+                <RecurringTabs current="setup" />
 
                 {!ready ? (
                     <p className="text-sm text-muted">Cargando…</p>
                 ) : recurring.length === 0 ? (
                     <section className="rounded-2xl border border-line bg-surface p-6">
                         <p className="text-sm text-ink-soft">
-                            Todavía no registras transacciones recurrentes, como el arriendo o el
-                            sueldo.
+                            Todavía no registras pagos recurrentes, como el arriendo o el sueldo.
                         </p>
                     </section>
                 ) : (
                     <section className="rounded-2xl border border-line bg-surface">
+                        <p className="border-b border-line px-4 py-3 text-sm text-ink-soft">
+                            Cada uno arma sus próximos pagos. Si lo cambias, cambian los que vienen;
+                            los ya pagados, los omitidos y los que editaste uno por uno quedan como
+                            están.
+                        </p>
                         <ul className="divide-y divide-line">
                             {recurring.map((candidate) => (
                                 <RecurringRow
@@ -128,6 +140,13 @@ function RecurringRow({
               ? `hasta el ${dayToText(recurring.endDate)}`
               : "sin término";
 
+    // In the masculine, as the user sees it: a recurring payment.
+    const statusLabels: Record<ScheduleStatus, string> = {
+        ACTIVE: "Activo",
+        PAUSED: "Pausado",
+        FINISHED: "Terminado",
+    };
+
     /**
      * Pauses or resumes the recurrence, showing whatever the repository refuses.
      */
@@ -169,12 +188,12 @@ function RecurringRow({
                     </p>
                     <p className="text-xs text-muted">
                         {recurring.status === "ACTIVE" && next
-                            ? `próxima el ${dayToText(next.date)}`
-                            : SCHEDULE_STATUS_LABELS[recurring.status]}
+                            ? `próximo el ${dayToText(next.date)}`
+                            : statusLabels[recurring.status]}
                     </p>
                     {overdue > 0 && (
                         <p className="text-xs font-medium text-pending">
-                            {overdue === 1 ? "1 atrasada" : `${String(overdue)} atrasadas`}
+                            {overdue === 1 ? "1 atrasado" : `${String(overdue)} atrasados`}
                         </p>
                     )}
                 </div>

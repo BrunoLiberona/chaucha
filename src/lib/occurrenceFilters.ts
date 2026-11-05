@@ -5,12 +5,15 @@ import type {
     RecurringTransaction,
     ScheduledOccurrence,
     TransactionType,
+    YearMonth,
 } from "../types";
 
 /**
  * What the list of occurrences shows (RF7). The period compares against the
  * due date (decision 142); a null status shows every status. Category, account
- * and name are the recurrence's.
+ * and name are the recurrence's. With no month and no range it is every
+ * month, which the URL says as `mes=todos`: without a period the list opens on
+ * the current month (decision 151).
  */
 export interface OccurrenceFilters extends Period {
     status: OccurrenceStatus | null;
@@ -31,10 +34,13 @@ const STATUS_PARAMS: Record<OccurrenceStatus, string> = {
 
 /**
  * The filters a URL carries, so a link can open the list already filtered.
- * Anything malformed is ignored rather than failing, and the status defaults
- * to pending, which is what the list is for.
+ * Anything malformed is ignored rather than failing, the status defaults to
+ * pending, which is what the list is for, and the period to `currentMonth`.
  */
-export function readOccurrenceFilters(params: URLSearchParams): OccurrenceFilters {
+export function readOccurrenceFilters(
+    params: URLSearchParams,
+    currentMonth: YearMonth,
+): OccurrenceFilters {
     /**
      * A parameter if it has the given shape, or null.
      */
@@ -51,10 +57,17 @@ export function readOccurrenceFilters(params: URLSearchParams): OccurrenceFilter
             : ((Object.keys(STATUS_PARAMS) as OccurrenceStatus[]).find(
                   (candidate) => STATUS_PARAMS[candidate] === asked,
               ) ?? "PENDING");
+    const from = matching("desde", day);
+    const to = matching("hasta", day);
+    const month =
+        params.get("mes") === "todos"
+            ? null
+            : (matching("mes", /^\d{4}-(0[1-9]|1[0-2])$/) ??
+              (from === null && to === null ? currentMonth : null));
     return {
-        month: matching("mes", /^\d{4}-(0[1-9]|1[0-2])$/),
-        from: matching("desde", day),
-        to: matching("hasta", day),
+        month,
+        from,
+        to,
         status,
         typeId: matching("categoria", /^.+$/),
         accountId: matching("cuenta", /^.+$/),
@@ -64,14 +77,23 @@ export function readOccurrenceFilters(params: URLSearchParams): OccurrenceFilter
 }
 
 /**
- * The inverse of `readOccurrenceFilters`: only what is set goes into the URL.
+ * The inverse of `readOccurrenceFilters`: only what differs from what it
+ * defaults to goes into the URL.
  */
-export function writeOccurrenceFilters(filters: OccurrenceFilters): URLSearchParams {
+export function writeOccurrenceFilters(
+    filters: OccurrenceFilters,
+    currentMonth: YearMonth,
+): URLSearchParams {
     const params = new URLSearchParams();
     if (filters.status !== "PENDING") {
         params.set("estado", filters.status === null ? "todas" : STATUS_PARAMS[filters.status]);
     }
-    if (filters.month) params.set("mes", filters.month);
+    const ranged = filters.from !== null || filters.to !== null;
+    if (!ranged && filters.month === null) params.set("mes", "todos");
+    if (!ranged && filters.month !== null && filters.month !== currentMonth) {
+        params.set("mes", filters.month);
+    }
+
     if (filters.from) params.set("desde", filters.from);
     if (filters.to) params.set("hasta", filters.to);
     if (filters.typeId) params.set("categoria", filters.typeId);

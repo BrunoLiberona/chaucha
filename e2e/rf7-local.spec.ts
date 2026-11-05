@@ -65,7 +65,7 @@ async function recurring(
         await page.getByText("Tras N veces").click();
         await page.getByLabel(/Número de repeticiones/).fill(repetitions);
     }
-    await page.getByRole("button", { name: "Registrar recurrencia" }).click();
+    await page.getByRole("button", { name: "Registrar pago recurrente" }).click();
     await expect(page).toHaveURL(/\/recurrentes\/todas$/);
 }
 
@@ -88,8 +88,8 @@ test("projects a recurrence into the month, pays one occurrence and skips anothe
     // The rent is overdue since yesterday, and next due in November.
     const rent = page.getByRole("listitem").filter({ hasText: "Arriendo" });
     await expect(rent).toContainText("Mensual · desde el 05/10/2026 · 3 veces");
-    await expect(rent).toContainText("próxima el 05/11/2026");
-    await expect(rent).toContainText("1 atrasada");
+    await expect(rent).toContainText("próximo el 05/11/2026");
+    await expect(rent).toContainText("1 atrasado");
 
     // The month commits the rent and expects the salary.
     await page.goto("/dashboard");
@@ -102,7 +102,7 @@ test("projects a recurrence into the month, pays one occurrence and skips anothe
     // Paying October's rent, for a bit more than projected.
     await page.getByRole("link", { name: "Ver lo pendiente del mes" }).click();
     const october = page.getByRole("listitem").filter({ hasText: "05/10/2026" });
-    await expect(october).toContainText("Atrasada");
+    await expect(october).toContainText("Atrasado");
     await october.getByRole("link", { name: "Pagar" }).click();
     await expect(page.getByLabel("Nombre")).toHaveValue("Arriendo");
     await expect(page.getByLabel("Fecha")).toHaveValue("05/10/2026");
@@ -113,7 +113,7 @@ test("projects a recurrence into the month, pays one occurrence and skips anothe
     await expect(page.getByRole("listitem").filter({ hasText: "05/10/2026" })).toHaveCount(0);
 
     // Skipping November's leaves December's as it was. Later months are folded.
-    await page.goto("/recurrentes");
+    await page.goto("/recurrentes?mes=todos");
     await page.getByText(/^Próximos meses/).click();
     const november = page.getByRole("listitem").filter({ hasText: "05/11/2026" });
     await november.getByRole("button", { name: "Omitir" }).click();
@@ -123,14 +123,14 @@ test("projects a recurrence into the month, pays one occurrence and skips anothe
     );
 
     // Both survive a reload, with the payment counted as spent.
-    await page.goto("/recurrentes?estado=todas");
+    await page.goto("/recurrentes?estado=todas&mes=todos");
     await page.reload();
     await expect(page.getByRole("listitem").filter({ hasText: "05/10/2026" })).toContainText(
-        "Pagada",
+        "Pagado",
     );
     await page.getByText(/^Próximos meses/).click();
     await expect(page.getByRole("listitem").filter({ hasText: "05/11/2026" })).toContainText(
-        "Omitida",
+        "Omitido",
     );
     await page.goto("/dashboard");
     await expect(summary).toContainText(/Gastado\s*\$452\.000/);
@@ -151,7 +151,7 @@ test("pauses a recurrence whose account is deleted, until it gets another", asyn
 
     await page.goto("/recurrentes/todas");
     const isapre = page.getByRole("listitem").filter({ hasText: "Isapre" });
-    await expect(isapre).toContainText("Pausada");
+    await expect(isapre).toContainText("Pausado");
     await isapre.getByRole("button", { name: "Reanudar" }).click();
     await expect(isapre).toContainText("Elige una cuenta activa antes de reanudarla");
 
@@ -173,7 +173,7 @@ test("pauses a recurrence whose account is deleted, until it gets another", asyn
     await page.getByRole("button", { name: "Guardar cambios" }).click();
     await expect(page).toHaveURL(/\/recurrentes\/todas$/);
     await isapre.getByRole("button", { name: "Reanudar" }).click();
-    await expect(isapre).toContainText("próxima el 28/10/2026");
+    await expect(isapre).toContainText("próximo el 28/10/2026");
 
     await page.goto("/dashboard");
     await expect(page.getByRole("region", { name: "Presupuesto del mes" })).toContainText(

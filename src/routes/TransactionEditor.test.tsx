@@ -811,8 +811,8 @@ describe("paying an occurrence", () => {
     it("starts from what the occurrence projected, on its own day", () => {
         renderAt("/movimientos/nueva?instancia=arriendo-2026-10-05");
 
-        expect(screen.getByRole("heading", { name: "Pagar instancia" })).toBeInTheDocument();
-        expect(screen.getByText(/Pago de la instancia del 05\/10\/2026/)).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: "Pago recurrente" })).toBeInTheDocument();
+        expect(screen.getByText(/Pago del 05\/10\/2026/)).toBeInTheDocument();
         expect(screen.getByLabelText("Nombre")).toHaveValue("Arriendo");
         expect(screen.getByLabelText("Fecha")).toHaveValue("03/10/2026");
         expect(screen.getByLabelText("Cuenta")).toHaveValue("rut");

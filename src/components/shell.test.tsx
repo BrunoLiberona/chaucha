@@ -24,6 +24,7 @@ function renderAt(path: string): void {
                     <Route path="/movimientos" element={<p>Lista de movimientos</p>} />
                     <Route path="/movimientos/nueva" element={<p>Formulario</p>} />
                     <Route path="/categorias" element={<p>Pantalla de categorías</p>} />
+                    <Route path="/recurrentes/todas" element={<p>Configuración</p>} />
                 </Route>
             </Routes>
         </MemoryRouter>,
@@ -81,6 +82,12 @@ describe("the phone's bottom bar", () => {
 
         await events.keyboard("{Escape}");
         expect(document.body.style.overflow).toBe("");
+    });
+
+    it("stays on every tab of a section, since a tab is the section and not a form", () => {
+        renderAt("/recurrentes/todas");
+
+        expect(screen.getByRole("button", { name: "Más" })).toBeInTheDocument();
     });
 
     it("steps aside on a form, so it never covers the button that saves it", () => {

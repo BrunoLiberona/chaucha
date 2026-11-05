@@ -245,6 +245,7 @@ function renderAt(path: string): void {
     render(
         <MemoryRouter initialEntries={[path]}>
             <Routes>
+                <Route path="/recurrentes" element={<p>Próximos pagos</p>} />
                 <Route path="/recurrentes/todas" element={<p>Lista de recurrencias</p>} />
                 <Route path="/recurrentes/nueva" element={<RecurringEditor />} />
                 <Route path="/recurrentes/:id" element={<RecurringEditor />} />
@@ -270,7 +271,7 @@ describe("a new recurrence", () => {
         await events.type(screen.getByLabelText("Nombre"), "Arriendo");
         await events.selectOptions(screen.getByLabelText("Categoría"), "arriendo-type");
         await events.type(screen.getByLabelText("Monto predeterminado (CLP)"), "450000");
-        await events.click(screen.getByRole("button", { name: "Registrar recurrencia" }));
+        await events.click(screen.getByRole("button", { name: "Registrar pago recurrente" }));
 
         expect(actions.create).toHaveBeenCalledWith({
             name: "Arriendo",
@@ -294,7 +295,7 @@ describe("a new recurrence", () => {
         await events.type(screen.getByLabelText("Nombre"), "Mesada");
         await events.selectOptions(screen.getByLabelText("Categoría"), "arriendo-type");
         await events.type(screen.getByLabelText("Monto predeterminado (CLP)"), "100000");
-        await events.dblClick(screen.getByRole("button", { name: "Registrar recurrencia" }));
+        await events.dblClick(screen.getByRole("button", { name: "Registrar pago recurrente" }));
 
         expect(await screen.findByText("Lista de recurrencias")).toBeInTheDocument();
         expect(actions.create).toHaveBeenCalledTimes(1);
@@ -310,7 +311,7 @@ describe("a new recurrence", () => {
         await events.type(screen.getByLabelText("Nombre"), "Cuotas");
         await events.selectOptions(screen.getByLabelText("Categoría"), "arriendo-type");
         await events.type(screen.getByLabelText("Monto predeterminado (CLP)"), "30000");
-        await events.click(screen.getByRole("button", { name: "Registrar recurrencia" }));
+        await events.click(screen.getByRole("button", { name: "Registrar pago recurrente" }));
 
         expect(actions.create).toHaveBeenCalledWith(
             expect.objectContaining({ totalRepetitions: 6, endDate: null }),
@@ -332,7 +333,7 @@ describe("a new recurrence", () => {
         await events.selectOptions(screen.getByLabelText("Categoría"), "arriendo-type");
         await events.type(screen.getByLabelText("Monto predeterminado (EUR)"), "12,50");
         await events.type(screen.getByLabelText(/Tipo de cambio/), "1050");
-        await events.click(screen.getByRole("button", { name: "Registrar recurrencia" }));
+        await events.click(screen.getByRole("button", { name: "Registrar pago recurrente" }));
 
         expect(actions.create).toHaveBeenCalledWith(
             expect.objectContaining({ accountId: "euros", amount: 12.5, referenceRate: 1050 }),
@@ -347,10 +348,10 @@ describe("a new recurrence", () => {
         await events.type(screen.getByLabelText("Nombre"), "Arriendo");
         await events.selectOptions(screen.getByLabelText("Categoría"), "arriendo-type");
         await events.type(screen.getByLabelText("Monto predeterminado (CLP)"), "450000");
-        await events.click(screen.getByRole("button", { name: "Registrar recurrencia" }));
+        await events.click(screen.getByRole("button", { name: "Registrar pago recurrente" }));
 
         expect(await screen.findByText("La cuenta está eliminada")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Registrar recurrencia" })).toBeEnabled();
+        expect(screen.getByRole("button", { name: "Registrar pago recurrente" })).toBeEnabled();
     });
 });
 
@@ -413,7 +414,7 @@ describe("splitting a recurrence", () => {
         await events.type(within(part).getByLabelText("Porcentaje"), "50");
         expect(screen.getByText(/Tu parte/)).toHaveTextContent("$225.000");
 
-        await events.click(screen.getByRole("button", { name: "Registrar recurrencia" }));
+        await events.click(screen.getByRole("button", { name: "Registrar pago recurrente" }));
         expect(actions.create).toHaveBeenCalledWith(
             expect.objectContaining({
                 splits: [{ contactId: "ana", mode: "PERCENT", value: 50 }],
@@ -477,6 +478,19 @@ describe("an existing recurrence", () => {
         expect(await screen.findByText("Lista de recurrencias")).toBeInTheDocument();
     });
 
+    it("goes back to the upcoming payments once saved, when it was opened from one of them", async () => {
+        const events = userEvent.setup();
+        renderAt("/recurrentes/arriendo?desde=proximos");
+
+        expect(screen.getByRole("link", { name: "Volver" })).toHaveAttribute(
+            "href",
+            "/recurrentes",
+        );
+        await events.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+        expect(await screen.findByText("Próximos pagos")).toBeInTheDocument();
+    });
+
     it("pauses an active one and resumes a paused one", async () => {
         const events = userEvent.setup();
         renderAt("/recurrentes/arriendo");
@@ -506,7 +520,7 @@ describe("an existing recurrence", () => {
         const events = userEvent.setup();
         renderAt("/recurrentes/arriendo");
 
-        await events.click(screen.getByRole("button", { name: "Eliminar recurrencia" }));
+        await events.click(screen.getByRole("button", { name: "Eliminar pago recurrente" }));
         expect(actions.remove).not.toHaveBeenCalled();
         await events.click(screen.getByRole("button", { name: "Eliminar" }));
 
@@ -517,6 +531,6 @@ describe("an existing recurrence", () => {
     it("tells when it does not exist or was deleted", () => {
         renderAt("/recurrentes/nada");
 
-        expect(screen.getByText(/no existe o fue eliminada/)).toBeInTheDocument();
+        expect(screen.getByText(/no existe o fue eliminado/)).toBeInTheDocument();
     });
 });

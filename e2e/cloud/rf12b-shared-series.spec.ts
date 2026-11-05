@@ -45,7 +45,7 @@ test("what another user splits with you weighs on your month before they pay it"
     await choose(bruno.page.getByLabel("Categoría"), "Otros");
     await bruno.page.getByLabel(/Monto predeterminado/).fill("3000");
     await bruno.page.getByLabel("Fecha de inicio").fill(today);
-    await bruno.page.getByRole("button", { name: "Registrar recurrencia" }).click();
+    await bruno.page.getByRole("button", { name: "Registrar pago recurrente" }).click();
     await expect(bruno.page).toHaveURL(/\/recurrentes\/todas$/);
 
     // Pauly pays Spotify and splits it half with him.
@@ -58,7 +58,7 @@ test("what another user splits with you weighs on your month before they pay it"
     const part = pauly.page.getByRole("group", { name: "Parte 1" });
     await choose(part.getByLabel("Persona"), "Bruno");
     await part.getByLabel("Porcentaje", { exact: true }).fill("50");
-    await pauly.page.getByRole("button", { name: "Registrar recurrencia" }).click();
+    await pauly.page.getByRole("button", { name: "Registrar pago recurrente" }).click();
     await expect(pauly.page).toHaveURL(/\/recurrentes\/todas$/);
 
     // It reaches Bruno before she pays anything, waiting for his answer.
