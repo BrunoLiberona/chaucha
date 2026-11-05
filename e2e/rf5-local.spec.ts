@@ -40,7 +40,8 @@ async function startWithTwoAccounts(page: Page): Promise<void> {
  */
 async function transfer(page: Page, amount: string): Promise<void> {
     await page.goto("/movimientos");
-    await page.getByRole("link", { name: "Nuevo traspaso" }).click();
+    await page.getByRole("link", { name: "Nuevo movimiento" }).click();
+    await page.getByText("Traspaso entre cuentas", { exact: true }).click();
     await expect(page.getByLabel("Desde")).toHaveValue(/.+/);
     await page.getByLabel("Nombre").fill("Al ahorro");
     await page.getByLabel("Monto (CLP)").fill(amount);

@@ -82,11 +82,11 @@ export default function Design(): JSX.Element {
                     <div className="flex flex-wrap gap-2">
                         <Button>
                             <PlusIcon />
-                            Nueva transacción
+                            Nuevo movimiento
                         </Button>
                         <Button variant="secondary">
                             <PlusIcon />
-                            Nuevo traspaso
+                            Nueva persona
                         </Button>
                         <Button variant="ghost">Limpiar filtros</Button>
                         <Button variant="danger">

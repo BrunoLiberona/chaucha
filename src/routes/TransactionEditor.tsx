@@ -65,6 +65,7 @@ import type {
     User,
 } from "../types";
 import { BackLink, PageHeader, Segmented, TrashIcon } from "../components/ui";
+import { MovementKind } from "../components/movementKind";
 
 /**
  * An occurrence about to be paid, with its recurrence and splits (RF7), or a
@@ -256,7 +257,7 @@ export default function TransactionEditor(): JSX.Element | null {
                                 ? debt?.direction === "RECEIVABLE"
                                     ? "Cobrar deuda"
                                     : "Pagar deuda"
-                                : "Nueva transacción"
+                                : "Nuevo movimiento"
                     }
                     back={
                         <BackLink
@@ -271,6 +272,8 @@ export default function TransactionEditor(): JSX.Element | null {
                         />
                     }
                 />
+
+                {!id && !occurrenceId && !debtId && <MovementKind selected="transaction" />}
 
                 {!ready && <p className="text-sm text-muted">Cargando…</p>}
 
