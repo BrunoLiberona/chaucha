@@ -8,14 +8,21 @@ import { useDebts } from "../stores/debts";
 import { useNotifications } from "../stores/notifications";
 import { useSession } from "../stores/session";
 
-/** Where each part of the app is, grouped as the sidebar shows it. */
-const SECTIONS: { group: string | null; items: { to: string; label: string }[] }[] = [
+/**
+ * Where each part of the app is, grouped as the sidebar shows it. `tabs` are
+ * the other paths of a section that is split in tabs, which are the section
+ * as well and keep its bar.
+ */
+const SECTIONS: {
+    group: string | null;
+    items: { to: string; label: string; tabs?: string[] }[];
+}[] = [
     {
         group: null,
         items: [
             { to: "/dashboard", label: "Inicio" },
             { to: "/movimientos", label: "Movimientos" },
-            { to: "/recurrentes", label: "Recurrentes" },
+            { to: "/recurrentes", label: "Pagos recurrentes", tabs: ["/recurrentes/todas"] },
             { to: "/cuentas", label: "Cuentas bancarias" },
             { to: "/facturaciones", label: "Facturaciones" },
         ],
@@ -55,7 +62,7 @@ const PINNED = ["/dashboard", "/movimientos", "/deudas"];
 export function Shell(): JSX.Element {
     const { pathname } = useLocation();
     const onSection = SECTIONS.some((section) =>
-        section.items.some((item) => item.to === pathname),
+        section.items.some((item) => isOn(item, pathname)),
     );
     const userId = useSession((s) => s.user?.id);
     const debts = useDebts((s) => s.debts);
@@ -83,6 +90,13 @@ export function Shell(): JSX.Element {
             {onSection && <BottomBar waiting={waiting} />}
         </div>
     );
+}
+
+/**
+ * Whether a path is the section itself or one of its tabs.
+ */
+function isOn(item: { to: string; tabs?: string[] }, pathname: string): boolean {
+    return item.to === pathname || (item.tabs ?? []).includes(pathname);
 }
 
 /**
@@ -200,7 +214,7 @@ function BottomBar({ waiting }: { waiting: number }): JSX.Element {
         ...section,
         items: section.items.filter((item) => !PINNED.includes(item.to)),
     })).filter((section) => section.items.length > 0);
-    const inOthers = others.some((section) => section.items.some((item) => item.to === pathname));
+    const inOthers = others.some((section) => section.items.some((item) => isOn(item, pathname)));
 
     // While it is open the page behind holds still: only the menu scrolls.
     useEffect(() => {

@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import { useEffect, useState } from "react";
 import { useForm, useWatch, type Control } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
     Alert,
     AmountInput,
@@ -17,8 +17,9 @@ import {
 import { isSaving } from "../lib/submit";
 import { SplitsFieldset, type SplitsForm } from "../components/splits";
 import { dayToText } from "../lib/dates";
+import { backTo } from "../lib/listSearch";
 import { amountToText, formatAmountInput } from "../lib/money";
-import { RECURRENCE_LABELS, SCHEDULE_STATUS_LABELS } from "../lib/recurrence";
+import { RECURRENCE_LABELS } from "../lib/recurrence";
 import { recurringSchema, type RecurringFormValues, type RecurringValues } from "../lib/schemas";
 import { latestRate, timestampToDay } from "../lib/transactions";
 import { TYPE_KIND_LABELS, selectableTypes, typeLabel } from "../lib/transactionTypes";
@@ -33,6 +34,7 @@ import type {
     Contact,
     Recurrence,
     RecurringSplit,
+    ScheduleStatus,
     RecurringTransaction,
     TransactionItem,
     TransactionType,
@@ -42,10 +44,15 @@ import { BackLink, MoreLink, PageHeader, Segmented, TrashIcon } from "../compone
 
 /**
  * RF7: registering a recurring transaction (`/recurrentes/nueva`), or
- * editing, pausing and deleting one (`/recurrentes/:id`).
+ * editing, pausing and deleting one (`/recurrentes/:id`). Opened from an
+ * upcoming payment (`?desde=proximos`), it goes back there; otherwise to the
+ * list of recurring payments.
  */
 export default function RecurringEditor(): JSX.Element | null {
     const { id } = useParams();
+    const [searchParams] = useSearchParams();
+    const home =
+        searchParams.get("desde") === "proximos" ? backTo("/recurrentes") : "/recurrentes/todas";
     const user = useSession((s) => s.user);
     const status = useRecurring((s) => s.status);
     const recurringList = useRecurring((s) => s.recurring);
@@ -87,27 +94,27 @@ export default function RecurringEditor(): JSX.Element | null {
         <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <PageHeader
-                    title={id ? "Editar recurrencia" : "Nueva recurrencia"}
-                    back={<BackLink to="/recurrentes/todas" />}
+                    title={id ? "Editar pago recurrente" : "Nuevo pago recurrente"}
+                    back={<BackLink to={home} />}
                 />
 
                 {!ready && <p className="text-sm text-muted">Cargando…</p>}
 
                 {ready && id && !recurring && (
                     <Alert tone="info">
-                        Esa recurrencia no existe o fue eliminada.{" "}
+                        Ese pago recurrente no existe o fue eliminado.{" "}
                         <Link
                             to="/recurrentes/todas"
                             className="font-medium underline underline-offset-2"
                         >
-                            Ver tus recurrencias
+                            Ver tus pagos recurrentes
                         </Link>
                     </Alert>
                 )}
 
                 {ready && !id && !hasAccounts && (
                     <Alert tone="info">
-                        Para registrar una recurrencia necesitas una cuenta bancaria.{" "}
+                        Para registrar un pago recurrente necesitas una cuenta bancaria.{" "}
                         <Link
                             to="/cuentas/nueva"
                             className="font-medium underline underline-offset-2"
@@ -132,8 +139,9 @@ export default function RecurringEditor(): JSX.Element | null {
                                 (split) => split.recurringTransactionId === recurring?.id,
                             )}
                             user={user}
+                            home={home}
                         />
-                        {recurring && <DeleteRecurring recurring={recurring} />}
+                        {recurring && <DeleteRecurring recurring={recurring} home={home} />}
                     </>
                 )}
             </div>
@@ -150,6 +158,13 @@ function RecurringStatus({ recurring }: { recurring: RecurringTransaction }): JS
     const resume = useRecurring((s) => s.resume);
     const [failure, setFailure] = useState<string | null>(null);
 
+    // In the masculine, as the user sees it: a recurring payment.
+    const statusLabels: Record<ScheduleStatus, string> = {
+        ACTIVE: "activo",
+        PAUSED: "pausado",
+        FINISHED: "terminado",
+    };
+
     /**
      * Pauses or resumes the recurrence, showing whatever the repository refuses.
      */
@@ -165,12 +180,12 @@ function RecurringStatus({ recurring }: { recurring: RecurringTransaction }): JS
 
     return (
         <Card
-            title={`Estado: ${SCHEDULE_STATUS_LABELS[recurring.status].toLowerCase()}`}
+            title={`Estado: ${statusLabels[recurring.status]}`}
             description={
                 recurring.status === "PAUSED"
-                    ? "No genera instancias mientras está pausada."
+                    ? "No genera próximos pagos mientras está pausado."
                     : recurring.status === "FINISHED"
-                      ? "Ya no quedan instancias por venir ni por pagar."
+                      ? "Ya no quedan pagos por venir ni por pagar."
                       : undefined
             }
         >
@@ -181,7 +196,7 @@ function RecurringStatus({ recurring }: { recurring: RecurringTransaction }): JS
                     </Button>
                 )}
                 <MoreLink to={`/recurrentes?recurrencia=${recurring.id}&estado=todas`}>
-                    Ver sus instancias
+                    Ver sus pagos
                 </MoreLink>
             </div>
             {failure && (
@@ -206,6 +221,7 @@ function RecurringForm({
     contacts,
     splits,
     user,
+    home,
 }: {
     recurring: RecurringTransaction | undefined;
     accounts: Account[];
@@ -214,6 +230,8 @@ function RecurringForm({
     contacts: Contact[];
     splits: RecurringSplit[];
     user: User;
+    /** Where saving goes back to. */
+    home: string;
 }): JSX.Element {
     const navigate = useNavigate();
     const create = useRecurring((s) => s.create);
@@ -260,14 +278,14 @@ function RecurringForm({
     }
 
     /**
-     * Stores the recurrence and goes back to the list.
+     * Stores the recurrence and goes back to where it was opened from.
      */
     async function onSubmit(values: RecurringValues): Promise<void> {
         setFailure(null);
         try {
             if (recurring) await update(recurring.id, values);
             else await create(values);
-            await navigate("/recurrentes/todas");
+            await navigate(home);
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo guardar");
         }
@@ -279,7 +297,14 @@ function RecurringForm({
     const known = currency === user.baseCurrency ? null : latestRate(items, currency);
 
     return (
-        <Card title="Datos de la recurrencia">
+        <Card
+            title="Datos del pago recurrente"
+            description={
+                recurring
+                    ? "Lo que cambies aquí se aplica a los próximos pagos. Los ya pagados, los omitidos y los que editaste uno por uno quedan como están."
+                    : "Con esto se arman sus próximos pagos, hasta 12 meses adelante."
+            }
+        >
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
                 <Field label="Nombre" error={errors.name?.message}>
                     <Input {...register("name")} maxLength={80} placeholder="Arriendo, sueldo…" />
@@ -365,8 +390,8 @@ function RecurringForm({
 
                 {recurring?.isInstallment && (
                     <Alert tone="info">
-                        Esta recurrencia es una compra en cuotas registrada antes de que existiera
-                        su sección. Sigue tomando el cupo de la tarjeta;{" "}
+                        Este pago recurrente es una compra en cuotas registrada antes de que
+                        existiera su sección. Sigue tomando el cupo de la tarjeta;{" "}
                         <Link
                             to="/cuotas/nueva"
                             className="font-medium underline underline-offset-2"
@@ -423,7 +448,7 @@ function RecurringForm({
                         splits={splits}
                         currency={currency}
                         amount={amount}
-                        description="La parte de cada instancia que es de otra persona. Solo tu parte cuenta en el presupuesto."
+                        description="La parte de cada pago que es de otra persona. Solo tu parte cuenta en el presupuesto."
                     />
                 )}
 
@@ -432,7 +457,7 @@ function RecurringForm({
                         <Field
                             label="Tipo de cambio"
                             error={errors.referenceRate?.message}
-                            hint={`Cuántos ${user.baseCurrency} vale 1 ${currency}, para proyectar las instancias.`}
+                            hint={`Cuántos ${user.baseCurrency} vale 1 ${currency}, para proyectar los próximos pagos.`}
                         >
                             <Input
                                 {...register("referenceRate")}
@@ -443,8 +468,8 @@ function RecurringForm({
                     ) : (
                         known !== null && (
                             <p className="text-sm text-ink-soft">
-                                Las instancias se proyectan con el último tipo de cambio que usaste
-                                en {currency}: {formatRate(known)} {user.baseCurrency}.
+                                Los próximos pagos se proyectan con el último tipo de cambio que
+                                usaste en {currency}: {formatRate(known)} {user.baseCurrency}.
                             </p>
                         )
                     ))}
@@ -457,7 +482,7 @@ function RecurringForm({
                             ? "Guardando…"
                             : recurring
                               ? "Guardar cambios"
-                              : "Registrar recurrencia"}
+                              : "Registrar pago recurrente"}
                     </Button>
                 </SaveBar>
             </form>
@@ -546,20 +571,26 @@ function toFormValues(
  * Deletion, behind a confirmation: it cannot be undone, and takes the pending
  * occurrences with it.
  */
-function DeleteRecurring({ recurring }: { recurring: RecurringTransaction }): JSX.Element {
+function DeleteRecurring({
+    recurring,
+    home,
+}: {
+    recurring: RecurringTransaction;
+    home: string;
+}): JSX.Element {
     const navigate = useNavigate();
     const remove = useRecurring((s) => s.remove);
     const [confirming, setConfirming] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
 
     /**
-     * Deletes the recurrence and goes back to the list.
+     * Deletes the recurrence and goes back to where it was opened from.
      */
     async function confirm(): Promise<void> {
         setFailure(null);
         try {
             await remove(recurring.id);
-            await navigate("/recurrentes/todas");
+            await navigate(home);
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo eliminar");
         }
@@ -567,8 +598,8 @@ function DeleteRecurring({ recurring }: { recurring: RecurringTransaction }): JS
 
     return (
         <Card
-            title="Eliminar recurrencia"
-            description="Se eliminan sus instancias pendientes. Las ya pagadas y sus transacciones se conservan."
+            title="Eliminar pago recurrente"
+            description="Se eliminan sus próximos pagos pendientes. Los ya pagados y sus transacciones se conservan."
         >
             {confirming ? (
                 <div className="space-y-3">
@@ -598,7 +629,7 @@ function DeleteRecurring({ recurring }: { recurring: RecurringTransaction }): JS
                     }}
                 >
                     <TrashIcon />
-                    Eliminar recurrencia
+                    Eliminar pago recurrente
                 </Button>
             )}
             {failure && (

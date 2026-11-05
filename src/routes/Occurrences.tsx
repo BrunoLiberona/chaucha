@@ -6,7 +6,7 @@ import { Link } from "react-router-dom";
 import { Alert, AmountInput, Button, DateInput, Field, Input, Select } from "../components/form";
 import { PeriodFilter } from "../components/periodFilter";
 import { dayToText } from "../lib/dates";
-import { useFilterSearch, useRememberSearch } from "../lib/listSearch";
+import { backTo, useFilterSearch, useRememberSearch } from "../lib/listSearch";
 import { NO_ACCOUNT } from "../lib/movementFilters";
 import { amountToText, formatMoney } from "../lib/money";
 import {
@@ -16,7 +16,7 @@ import {
     writeOccurrenceFilters,
     type OccurrenceFilters,
 } from "../lib/occurrenceFilters";
-import { OCCURRENCE_STATUS_LABELS, occurrenceShares } from "../lib/recurrence";
+import { occurrenceShares } from "../lib/recurrence";
 import { occurrenceSchema, type OccurrenceFormValues, type OccurrenceValues } from "../lib/schemas";
 import { timestampToDay } from "../lib/transactions";
 import { TYPE_KIND_LABELS, typeLabel } from "../lib/transactionTypes";
@@ -35,13 +35,13 @@ import type {
     User,
 } from "../types";
 import { buttonClass } from "../lib/styles";
-import { Badge, MoreLink, PageHeader, PencilIcon, PlusIcon } from "../components/ui";
+import { Badge, MoreLink, PageHeader, PencilIcon, PlusIcon, Tabs } from "../components/ui";
 
 /**
- * RF7: the occurrences of the user's recurrences, pending by default, the
- * overdue ones marked, and what the section opens on. This month stays in
- * view with whatever is overdue from before; earlier and later months are
- * folded away, unless a month or a range of days says which ones to see. Each
+ * RF7: the upcoming payments of the user's recurrences, pending by default, the
+ * overdue ones marked, and what the section opens on. It opens on the current
+ * month, with whatever is overdue from before (decision 151); every month at
+ * once keeps the current one in view and folds the others away. Each
  * pending one can be paid, skipped, or moved to another day or amount; a
  * skipped one can come back. The filters live in the URL, so the monthly
  * summary can link to what a category has committed.
@@ -81,12 +81,21 @@ export default function Occurrences(): JSX.Element | null {
     const ready = [status, accountsStatus, typesStatus, transactionsStatus].every(
         (s) => s === "ready",
     );
-    const filters = readOccurrenceFilters(searchParams);
-    const shown = filterOccurrences(occurrences, recurring, filters, types);
     const today = timestampToDay(new Date().toISOString(), user.timezone);
-
-    // An overdue pending one still asks for something, so it is not folded away.
     const month = today.slice(0, 7);
+    const filters = readOccurrenceFilters(searchParams, month);
+
+    // An overdue pending one still asks for something, so the current month
+    // keeps it in view, ahead of its own.
+    const thisMonth = filters.month === month && filters.from === null && filters.to === null;
+    const overdueBefore = thisMonth
+        ? filterOccurrences(occurrences, recurring, { ...filters, month: null }, types).filter(
+              (o) => o.status === "PENDING" && o.date < `${month}-01`,
+          )
+        : [];
+    const shown = [...overdueBefore, ...filterOccurrences(occurrences, recurring, filters, types)];
+
+    // Every month at once folds the others away, the overdue ones excepted.
     const grouped = filters.month === null && filters.from === null && filters.to === null;
     const past = grouped
         ? shown.filter((o) => o.date.slice(0, 7) < month && o.status !== "PENDING")
@@ -99,7 +108,7 @@ export default function Occurrences(): JSX.Element | null {
      */
     function change(changes: Partial<OccurrenceFilters>): void {
         replaceSearch((current) =>
-            writeOccurrenceFilters({ ...readOccurrenceFilters(current), ...changes }),
+            writeOccurrenceFilters({ ...readOccurrenceFilters(current, month), ...changes }, month),
         );
     }
 
@@ -151,16 +160,16 @@ export default function Occurrences(): JSX.Element | null {
         <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4 lg:max-w-3xl">
                 <PageHeader
-                    title="Recurrentes"
+                    title="Pagos recurrentes"
                     actions={
                         <Link to="/recurrentes/nueva" className={buttonClass()}>
                             <PlusIcon />
-                            Nueva recurrencia
+                            Nuevo pago recurrente
                         </Link>
                     }
                 />
 
-                <MoreLink to="/recurrentes/todas">Ver recurrencias</MoreLink>
+                <RecurringTabs current="upcoming" />
 
                 <Field label="Estado">
                     <Select
@@ -172,9 +181,9 @@ export default function Occurrences(): JSX.Element | null {
                         }}
                     >
                         <option value="PENDING">Pendientes</option>
-                        <option value="PAID">Pagadas</option>
-                        <option value="SKIPPED">Omitidas</option>
-                        <option value="">Todas</option>
+                        <option value="PAID">Pagados</option>
+                        <option value="SKIPPED">Omitidos</option>
+                        <option value="">Todos</option>
                     </Select>
                 </Field>
 
@@ -202,8 +211,8 @@ export default function Occurrences(): JSX.Element | null {
                     <section className="rounded-2xl border border-line bg-surface p-6">
                         <p className="text-sm text-ink-soft">
                             {recurring.length === 0
-                                ? "Todavía no registras transacciones recurrentes."
-                                : "Ninguna instancia coincide con los filtros."}
+                                ? "Todavía no registras pagos recurrentes, como el arriendo o el sueldo."
+                                : "Ningún pago coincide con los filtros."}
                         </p>
                     </section>
                 ) : (
@@ -238,6 +247,27 @@ export default function Occurrences(): JSX.Element | null {
                 )}
             </div>
         </div>
+    );
+}
+
+/**
+ * The two views of the section: the payments one by one, each with its date,
+ * and the recurring payments that generate them, which is where whatever all
+ * of them share is changed. The list of recurring payments shows it too.
+ */
+export function RecurringTabs({ current }: { current: "upcoming" | "setup" }): JSX.Element {
+    return (
+        <Tabs
+            label="Vista"
+            items={[
+                {
+                    to: backTo("/recurrentes"),
+                    label: "Próximos pagos",
+                    current: current === "upcoming",
+                },
+                { to: "/recurrentes/todas", label: "Configuración", current: current === "setup" },
+            ]}
+        />
     );
 }
 
@@ -310,14 +340,14 @@ function FilterPanel({
                         />
                     </Field>
 
-                    <Field label="Recurrencia">
+                    <Field label="Pago recurrente">
                         <Select
                             value={filters.recurringId ?? ""}
                             onChange={(event) => {
                                 onChange({ recurringId: event.target.value || null });
                             }}
                         >
-                            <option value="">Todas</option>
+                            <option value="">Todos</option>
                             {recurring.map((candidate) => (
                                 <option key={candidate.id} value={candidate.id}>
                                     {candidate.name}
@@ -382,7 +412,8 @@ function FilterPanel({
 
 /**
  * One occurrence: its recurrence, due date, amount and status, with what can
- * be done to it in that status.
+ * be done to it in that status. Changing it touches only this one; the way to
+ * its recurrence is beside it, for what should change in all that come.
  */
 function OccurrenceRow({
     occurrence,
@@ -410,6 +441,13 @@ function OccurrenceRow({
     const type = types.find((candidate) => candidate.id === recurring.typeId);
     const overdue = occurrence.status === "PENDING" && occurrence.date < today;
     const income = type?.kind === "INCOME";
+
+    // In the masculine: the user sees each one as a payment.
+    const statusLabels: Record<OccurrenceStatus, string> = {
+        PENDING: "Pendiente",
+        PAID: "Pagado",
+        SKIPPED: "Omitido",
+    };
 
     /**
      * Runs an action on the occurrence, showing whatever the repository refuses.
@@ -469,7 +507,7 @@ function OccurrenceRow({
                                     : "neutral"
                         }
                     >
-                        {overdue ? "Atrasada" : OCCURRENCE_STATUS_LABELS[occurrence.status]}
+                        {overdue ? "Atrasado" : statusLabels[occurrence.status]}
                     </Badge>
                 </div>
             </div>
@@ -494,7 +532,7 @@ function OccurrenceRow({
                         }}
                     >
                         <PencilIcon />
-                        Editar
+                        Editar solo este
                     </Button>
                 </div>
             )}
@@ -513,9 +551,14 @@ function OccurrenceRow({
                     Deshacer omisión
                 </Button>
             )}
-            {occurrence.status === "PAID" && paymentId && (
-                <MoreLink to={`/movimientos/${paymentId}`}>Ver transacción</MoreLink>
-            )}
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+                {occurrence.status === "PAID" && paymentId && (
+                    <MoreLink to={`/movimientos/${paymentId}`}>Ver transacción</MoreLink>
+                )}
+                <MoreLink to={`/recurrentes/${recurring.id}?desde=proximos`}>
+                    Configuración
+                </MoreLink>
+            </div>
             {failure && <Alert>{failure}</Alert>}
         </li>
     );
@@ -568,7 +611,7 @@ function OccurrenceForm({
     return (
         <form
             onSubmit={handleSubmit(onSubmit)}
-            aria-label="Editar instancia"
+            aria-label="Editar este pago"
             className="space-y-3 rounded-lg border border-line p-3"
         >
             <div className="grid gap-3 sm:grid-cols-2">
@@ -584,11 +627,11 @@ function OccurrenceForm({
                     <AmountInput {...register("amount")} currency={currency} />
                 </Field>
             </div>
-            {currency !== user.baseCurrency && (
-                <p className="text-xs text-muted">
-                    Se proyecta con el último tipo de cambio de {currency}.
-                </p>
-            )}
+            <p className="text-xs text-muted">
+                Cambia solo este pago; los demás siguen su configuración.
+                {currency !== user.baseCurrency &&
+                    ` Se proyecta con el último tipo de cambio de ${currency}.`}
+            </p>
             {failure && <Alert>{failure}</Alert>}
             <div className="flex gap-2">
                 <Button type="submit" disabled={isSubmitting}>

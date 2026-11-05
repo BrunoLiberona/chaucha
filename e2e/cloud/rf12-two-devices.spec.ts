@@ -158,7 +158,7 @@ test("an occurrence paid on one device and skipped later on the other stays paid
     await category.selectOption(value ?? "");
     await first.page.getByLabel(/Monto predeterminado/).fill("450000");
     await first.page.getByLabel("Fecha de inicio").fill(today());
-    await first.page.getByRole("button", { name: "Registrar recurrencia" }).click();
+    await first.page.getByRole("button", { name: "Registrar pago recurrente" }).click();
     await expect(first.page).toHaveURL(/\/recurrentes\/todas$/);
     await settled(first.page);
 
@@ -193,7 +193,7 @@ test("an occurrence paid on one device and skipped later on the other stays paid
         await eventually(device.page, async () => {
             await expect(
                 device.page.getByRole("listitem").filter({ hasText: today() }),
-            ).toContainText("Pagada", { timeout: 1500 });
+            ).toContainText("Pagado", { timeout: 1500 });
         });
     }
 });

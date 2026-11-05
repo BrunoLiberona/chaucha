@@ -89,7 +89,7 @@ test("shares a recurrence with the circle, committing only the user's own part",
     await second.getByLabel("Cómo").selectOption("FIXED");
     await second.getByLabel("Monto (CLP)", { exact: true }).fill("10000");
     await expect(page.getByText(/Tu parte/)).toContainText("$30.000");
-    await page.getByRole("button", { name: "Registrar recurrencia" }).click();
+    await page.getByRole("button", { name: "Registrar pago recurrente" }).click();
     await expect(page).toHaveURL(/\/recurrentes\/todas$/);
 
     // Only the user's part is committed, and each person sees what they will owe.

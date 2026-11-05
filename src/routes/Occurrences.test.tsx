@@ -285,9 +285,9 @@ describe("the recurrences", () => {
 
         const [arriendo, sueldo] = within(screen.getByRole("list")).getAllByRole("listitem");
         expect(arriendo).toHaveTextContent("Mensual · desde el 05/09/2026 · sin término");
-        expect(arriendo).toHaveTextContent("próxima el 05/11/2026");
-        expect(arriendo).toHaveTextContent("1 atrasada");
-        expect(sueldo).toHaveTextContent("Pausada");
+        expect(arriendo).toHaveTextContent("próximo el 05/11/2026");
+        expect(arriendo).toHaveTextContent("1 atrasado");
+        expect(sueldo).toHaveTextContent("Pausado");
         expect(sueldo).toHaveTextContent("Sin cuenta");
     });
 
@@ -304,32 +304,47 @@ describe("the recurrences", () => {
 });
 
 describe("the occurrences", () => {
-    it("keep their filters when coming back from every recurrence", async () => {
+    it("keep their filters when coming back from the configuration tab", async () => {
         const events = userEvent.setup();
         renderAt("/recurrentes?estado=todas&nombre=arriendo");
 
-        await events.click(screen.getByRole("link", { name: "Ver recurrencias" }));
-        await events.click(screen.getByRole("link", { name: "Volver" }));
+        const tabs = screen.getByRole("navigation", { name: "Vista" });
+        await events.click(within(tabs).getByRole("link", { name: "Configuración" }));
+        await events.click(screen.getByRole("link", { name: "Próximos pagos" }));
 
         expect(screen.getByLabelText("Estado")).toHaveValue("");
         expect(screen.getByLabelText("Nombre")).toHaveValue("arriendo");
     });
 
-    it("are what the section opens on, with the way to every recurrence", () => {
+    it("are what the section opens on, as one of two tabs, so the recurrences are one tap away", () => {
         renderAt("/recurrentes");
 
-        expect(screen.getByRole("link", { name: "Ver recurrencias" })).toHaveAttribute(
+        const tabs = screen.getByRole("navigation", { name: "Vista" });
+        expect(within(tabs).getByRole("link", { name: "Próximos pagos" })).toHaveAttribute(
+            "aria-current",
+            "page",
+        );
+        expect(within(tabs).getByRole("link", { name: "Configuración" })).toHaveAttribute(
             "href",
             "/recurrentes/todas",
         );
-        expect(screen.getByRole("link", { name: "Nueva recurrencia" })).toHaveAttribute(
+        expect(screen.getByRole("link", { name: "Nuevo pago recurrente" })).toHaveAttribute(
             "href",
             "/recurrentes/nueva",
         );
     });
 
+    it("lead each one to its recurrence, to change what all the coming ones share", () => {
+        renderAt("/recurrentes");
+
+        expect(within(rows()[1]).getByRole("link", { name: "Configuración" })).toHaveAttribute(
+            "href",
+            "/recurrentes/arriendo?desde=proximos",
+        );
+    });
+
     it("keep this month in view, the overdue ones with it, and fold the other months", () => {
-        renderAt("/recurrentes?estado=todas");
+        renderAt("/recurrentes?estado=todas&mes=todos");
 
         // September's salary is still pending, so it waits with October's rent.
         const month = screen.getByRole("region", { name: "Este mes" });
@@ -351,17 +366,28 @@ describe("the occurrences", () => {
         expect(future).toHaveTextContent("05/12/2026");
     });
 
-    it("list what is pending by date, the overdue ones marked", () => {
+    it("open on what is pending this month, with what is still overdue from before", () => {
         renderAt("/recurrentes");
 
+        expect(screen.getByRole("radio", { name: "Un mes" })).toBeChecked();
+        expect(screen.getByText("octubre de 2026")).toBeInTheDocument();
         const texts = rows().map((row) => row.textContent);
-        expect(texts).toHaveLength(3);
+        expect(texts).toHaveLength(2);
         expect(texts[0]).toContain("Sueldo");
-        expect(texts[0]).toContain("Atrasada");
+        expect(texts[0]).toContain("Atrasado");
         expect(texts[1]).toContain("05/10/2026");
-        expect(texts[1]).toContain("Atrasada");
-        expect(texts[2]).toContain("05/11/2026");
-        expect(texts[2]).toContain("Pendiente");
+        expect(texts[1]).toContain("Atrasado");
+    });
+
+    it("leave what is overdue out of another month, which shows only its own", async () => {
+        const events = userEvent.setup();
+        renderAt("/recurrentes");
+
+        await events.click(screen.getByRole("button", { name: "Mes siguiente" }));
+
+        expect(rows().map((row) => row.textContent)).toEqual([
+            expect.stringContaining("05/11/2026"),
+        ]);
     });
 
     it("show the user's part and each person's of a shared one", () => {
@@ -383,7 +409,7 @@ describe("the occurrences", () => {
 
     it("skip a pending one, and bring a skipped one back", async () => {
         const events = userEvent.setup();
-        renderAt("/recurrentes?estado=todas");
+        renderAt("/recurrentes?estado=todas&mes=todos");
 
         await events.click(within(rows()[2]).getByRole("button", { name: "Omitir" }));
         expect(actions.skip).toHaveBeenCalledWith("arriendo-2026-10-05");
@@ -396,10 +422,11 @@ describe("the occurrences", () => {
 
     it("change one's day and amount without touching its recurrence", async () => {
         const events = userEvent.setup();
-        renderAt("/recurrentes");
+        renderAt("/recurrentes?mes=todos");
 
-        await events.click(within(rows()[2]).getByRole("button", { name: "Editar" }));
-        const form = screen.getByRole("form", { name: "Editar instancia" });
+        await events.click(within(rows()[2]).getByRole("button", { name: "Editar solo este" }));
+        const form = screen.getByRole("form", { name: "Editar este pago" });
+
         const day = within(form).getByLabelText("Fecha");
         await events.clear(day);
         await events.type(day, "02112026");
@@ -415,7 +442,7 @@ describe("the occurrences", () => {
     });
 
     it("link a paid one to the transaction that paid it", () => {
-        renderAt("/recurrentes?estado=pagada");
+        renderAt("/recurrentes?estado=pagada&mes=2026-09");
 
         expect(screen.getByRole("link", { name: "Ver transacción" })).toHaveAttribute(
             "href",
@@ -438,7 +465,8 @@ describe("the occurrences", () => {
 
     it("show one month of due dates at a time once chosen, and every month folded again on asking", async () => {
         const events = userEvent.setup();
-        renderAt("/recurrentes?estado=todas");
+        renderAt("/recurrentes?estado=todas&mes=todos");
+
         expect(screen.getByRole("radio", { name: "Todas" })).toBeChecked();
 
         await events.click(screen.getByRole("radio", { name: "Un mes" }));
