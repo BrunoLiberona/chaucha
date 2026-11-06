@@ -83,7 +83,7 @@ Dónde va cada cosa:
 
 - **Unitarios y de integración:** junto al código, como `archivo.test.ts`. Vitest solo mira `src/**`.
 - **End-to-end:** `e2e/*.spec.ts`, con Playwright. Corre aparte (`npm run test:e2e`) porque es lento.
-- **End-to-end contra la nube:** `e2e/cloud/*.spec.ts`, con `playwright.cloud.config.ts`. Necesita el stack local levantado; `SUPABASE_URL` lo mueve a otros puertos. En CI corre después de pgTAP.
+- **End-to-end contra la nube:** `e2e/cloud/*.spec.ts`, con `playwright.cloud.config.ts`. Necesita el stack local levantado; `SUPABASE_URL` lo mueve a otros puertos. En CI corre después de pgTAP. Una página nueva de esas pruebas pasa por `waitsForTheCloud` (`e2e/cloud/stack.ts`): con cuenta, la app no deja tocar nada mientras trae lo nuevo (decisión 154), y lo escrito en ese rato no entra.
 - **Políticas RLS:** `supabase/tests/*.test.sql`, con pgTAP. Necesita Docker y `supabase start`; en CI corre siempre.
 
 Qué se reemplaza por un doble y qué no:
@@ -135,6 +135,14 @@ Las instancias de las recurrencias se materializan al cargar su store, hasta 12 
 
 Desde RF12 todo lo que se escribe sube a la nube mientras haya cuenta, y lo que escribe otro dispositivo baja solo: las pruebas manuales con cuenta ya sirven para usar dos dispositivos. Contra el stack local, `localhost:5174` y `127.0.0.1:5174` son dos orígenes y por lo tanto dos dispositivos, cada uno con su réplica y su sesión.
 
+La app de Android es el mismo build dentro de un APK de Capacitor (`android/`, decisión 153), y cómo se compila, cuándo hace falta uno nuevo y cómo va la versión está en `README.md`, sección "App de Android". Lo que importa al escribir código:
+
+- Adentro la página es `https://localhost`: un enlace que la app reparte (invitación, retorno de un correo) se arma con `publicOrigin()` de `src/lib/platform.ts`, nunca con `window.location.origin`.
+- El teléfono va atrás de la web, porque se actualiza solo con un APK nuevo: una migración sigue aceptando lo que sube la versión anterior del cliente.
+- Lo nativo se pregunta con `Capacitor.isNativePlatform()`, y en la web no corre. Las pruebas lo fuerzan con `vi.spyOn(Capacitor, "isNativePlatform")`, y los plugins se reemplazan por dobles porque jsdom no los tiene.
+- Las notificaciones push avisan exactamente los grupos de `/avisos` (decisión 152). Uno nuevo es un trigger en una migración nueva que llama a `public.push(usuario, título, texto)` con las palabras de la pantalla, más su caso en `supabase/tests/push_notifications.test.sql`; no toca el cliente. El registro del teléfono solo corre con `google-services.json` al compilar (`VITE_FCM_CONFIGURED`), porque sin Firebase el plugin cierra la app.
+- Al abrir la app, al tocar una notificación y al volver después de un minuto, `catchUp` del store de sincronización deja las pantallas `inert` hasta que `syncAndWait` termina, con la recarga de los stores incluida (decisión 154). Lo que deba esperar lo nuevo de la nube usa eso, no una espera propia.
+
 Cada escritura en una tabla sincronizada deja su fila en `db.outbox` por un middleware de Dexie (decisión 61), sin que el repositorio haga nada. Una tabla nueva que sincronice se agrega a `SYNCED_TABLES` en `src/lib/outbox.ts` y a `REMOTE_TABLES` en `src/services/rows.ts`, y su forma se fija en `rows.test.ts`. Un `.upgrade()` de Dexie no se anota en la cola, ni lo que se escribe dentro de `writeFromCloud` (`src/lib/db.ts`), que es como se escribe lo que baja: los repositorios llamados adentro, como los purgados que se repiten, tampoco se anotan.
 
 Cómo está organizado, en el orden en que fluye una escritura:
@@ -155,7 +163,7 @@ Cada pantalla nueva abre arriba; la que se retoma sin haber hecho nada queda don
 
 Las filas que más de un dispositivo puede crear por su cuenta (los tipos predeterminados, el presupuesto de un tipo en un mes) llevan un id de `derivedId` en `src/lib/id.ts`, no de `newId` (decisión 25). El hash es asíncrono y no es una petición de IndexedDB: dentro de una transacción de Dexie se envuelve en `Dexie.waitFor`, o se calcula antes de abrirla, porque si no la transacción se cierra antes de tiempo.
 
-Cada tabla nueva en Supabase lleva en su migración las políticas RLS contra `current_user_id()` y los `revoke`/`grant` explícitos (decisión 19), y su propio `supabase/tests/rls_<tabla>.test.sql`.
+Cada tabla nueva en Supabase lleva en su migración las políticas RLS contra `current_user_id()` y los `revoke`/`grant` explícitos (decisión 19), y su propio `supabase/tests/rls_<tabla>.test.sql`. Si una Edge Function la lee con la clave de servicio, también lleva su `grant` a `service_role`, y la prueba fija sus privilegios exactos: el stack local se los da solo a cada tabla nueva y el proyecto hospedado no, así que sin el `grant` funciona en local y en producción falla con "permission denied" (`0030_push_grants.sql`).
 
 ## Invariantes del modelo que no hay que romper
 

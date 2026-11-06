@@ -109,38 +109,68 @@ Las tres primeras capas están dentro de `npm run check`. Las otras dos se corre
 
 ## App de Android
 
-La app es el mismo build de la web empaquetado con Capacitor (decisión 153). Hace falta un JDK 21 y el SDK de Android (basta con el de Android Studio).
+La app es el mismo build de la web empaquetado con Capacitor en un APK (decisión 153). Para el resto del sistema es un dispositivo más, con su réplica y su sesión.
+
+### Compilar e instalar
+
+Hace falta un JDK 21 (por ejemplo `winget install EclipseAdoptium.Temurin.21.JDK`) y el SDK de Android (basta con el de Android Studio). Si `java` no está en el `PATH`, se apunta `JAVA_HOME` al JDK.
 
 ```bash
 npm run android:sync                  # build de la web y copia a android/
 cd android && ./gradlew assembleDebug # deja el APK en android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-El APK se instala en el teléfono copiándolo y abriéndolo (hay que permitir instalar apps de fuentes desconocidas), o con `adb install -r`. Va firmado con la clave de debug de este equipo (`~/.android/debug.keystore`): un APK nuevo se instala encima del anterior solo si lo firma la misma clave, así que esa clave no se borra.
+`android/local.properties` dice dónde está el SDK (`sdk.dir=C:/Users/<usuario>/AppData/Local/Android/Sdk`, con barras normales). No se versiona.
+
+El APK se instala copiándolo al teléfono y abriéndolo (hay que permitir instalar apps de fuentes desconocidas), o con `adb install -r` con el teléfono conectado por USB y la depuración activada. Se instala encima del anterior sin perder datos.
+
+- **Firma:** va firmado con la clave de debug del equipo que lo compila (`~/.android/debug.keystore`). Android acepta un APK encima de otro solo si los firma la misma clave, así que los APK salen siempre del mismo equipo y esa clave se respalda. Con otra clave habría que desinstalar la app, y con ella se perdería lo que no haya subido a la nube.
+- **Versión:** sale de git (`android/app/build.gradle`). `versionCode` es la cantidad de commits y `versionName` lleva el commit, por ejemplo `1.290 (cd219dc)`. En el teléfono se ve en *Ajustes → Apps → Chaucha*. Un APK de un commit más nuevo siempre se instala encima. Uno más viejo no, porque Android no deja bajar de versión.
+
+### Cuándo hace falta un APK nuevo
+
+El contenido va dentro del APK, así que **todo cambio en `src/`, `index.html` o `public/` llega al teléfono solo con un APK nuevo**. La web se actualiza sola con cada deploy de Vercel; el teléfono no.
+
+No hace falta un APK nuevo para:
+
+- **una migración**, una política RLS o un cambio en una Edge Function: corren en la nube;
+- **un texto de notificación push**: lo redacta la base (`0029_push.sql`).
+
+Lo que se compila no es `master` si no se compila desde `master`: antes de un APK para el teléfono, `git checkout master && git pull`.
+
+**El teléfono va a quedar atrás de la web.** Una migración tiene que aceptar lo que sube un dispositivo con la versión anterior, como ya se hace con las columnas nuevas, que un trigger conserva cuando llegan sin ellas (por ejemplo `Account.countsInSurplus`). Con la app, ese dispositivo viejo existe casi siempre.
+
+### Cambios que tocan lo nativo
+
+- **Un plugin de Capacitor nuevo** se instala con npm y entra al proyecto Android con `npm run android:sync`.
+- **Íconos y splash** salen de `assets/` con `npx @capacitor/assets generate --android`. El ícono de las notificaciones es aparte, `android/app/src/main/res/drawable/ic_stat_chaucha.xml`, en un solo color.
+- **`android/`** se versiona; lo generado (`app/src/main/assets/public`, `build/`) y `google-services.json` no.
 
 ### Notificaciones push
 
-Avisan en el teléfono lo mismo que muestra `/avisos` (decisión 152). Para activarlas:
+Avisan en el teléfono lo mismo que muestra `/avisos` (decisión 152). El camino es: un trigger redacta el mensaje en `push_messages` → `pg_net` llama a la Edge Function `push` → la función lo manda por Firebase Cloud Messaging a los teléfonos de `push_tokens`.
 
-1. En la [consola de Firebase](https://console.firebase.google.com), crear un proyecto y agregarle una app de Android con el paquete `app.chaucha`. Descargar `google-services.json` a `android/app/` (está en `.gitignore`).
-2. En *Configuración del proyecto → Cuentas de servicio*, generar una clave privada (un JSON).
-3. Desplegar la función y sus secretos, con un secreto aleatorio cualquiera:
+El APK solo se registra para recibirlas si se compiló con `android/app/google-services.json` (`VITE_FCM_CONFIGURED` en `vite.config.ts`). Sin él, el plugin cierra la app al iniciar sesión.
 
-    ```bash
-    npx supabase secrets set --remote PUSH_SECRET=<secreto> FCM_SERVICE_ACCOUNT="$(cat clave.json)"
-    npx supabase functions deploy push --remote --no-verify-jwt
-    ```
+Configuración, ya hecha en producción el 2026-11-05; se repite solo con un proyecto nuevo:
 
-4. En el SQL Editor de Supabase, decirle a la base dónde está la función:
+1. En la [consola de Firebase](https://console.firebase.google.com), crear un proyecto y agregarle una app de Android con el paquete `app.chaucha`. Descargar `google-services.json` a `android/app/`.
+2. En *Configuración del proyecto → Cuentas de servicio*, generar una clave privada (un JSON). Es una credencial: va fuera del repo.
+3. Aplicar las migraciones: `npx supabase db push --remote --yes`.
+4. En el dashboard de Supabase, *Edge Functions → Secrets*, agregar `PUSH_SECRET` (un valor aleatorio, por ejemplo de `[guid]::NewGuid().ToString("N")`) y `FCM_SERVICE_ACCOUNT` (el JSON completo, pegado tal cual; por la terminal se rompen las comillas).
+5. Desplegar la función: `npx supabase functions deploy push --project-ref <proyecto> --no-verify-jwt`. Se vuelve a desplegar solo si cambia `supabase/functions/push/`.
+6. En el SQL Editor, decirle a la base dónde está la función:
 
     ```sql
     select vault.create_secret('https://<proyecto>.supabase.co/functions/v1/push', 'push_url');
-    select vault.create_secret('<secreto>', 'push_secret');
+    select vault.create_secret('<el mismo PUSH_SECRET>', 'push_secret');
     ```
 
-5. Compilar el APK de nuevo, ya con `google-services.json`.
+7. Compilar el APK de nuevo, ya con `google-services.json`.
 
-Sin el Vault configurado, la base escribe los mensajes en `push_messages` y no envía nada.
+Sin el Vault configurado, como en el stack local, la base escribe los mensajes en `push_messages` y no envía nada.
+
+Si una notificación no llega, se revisa en este orden: `select * from push_messages order by id desc limit 5` (se redactó), `select status_code, content from net._http_response order by id desc limit 5` (la función respondió: un 401 es un secreto distinto entre el Vault y la función; `"sent":0` es que el teléfono no está en `push_tokens`), y los logs de la función `push` en el dashboard (lo que respondió FCM).
 
 ## Variables de entorno
 
