@@ -249,6 +249,8 @@ function renderAt(path: string): void {
                 <Route path="/recurrentes/todas" element={<p>Lista de recurrencias</p>} />
                 <Route path="/recurrentes/nueva" element={<RecurringEditor />} />
                 <Route path="/recurrentes/:id" element={<RecurringEditor />} />
+                <Route path="/movimientos/programar" element={<RecurringEditor once />} />
+                <Route path="/movimientos/nueva" element={<p>Nueva transacción</p>} />
             </Routes>
         </MemoryRouter>,
     );
@@ -448,6 +450,58 @@ describe("splitting a recurrence", () => {
                 splits: [{ contactId: "beto", mode: "PERCENT", value: 12.5 }],
             }),
         );
+    });
+});
+
+describe("a movement scheduled for one day (decision 156)", () => {
+    it("is stored as a single repetition, asking only for its day and not how it repeats", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/programar");
+
+        expect(screen.queryByLabelText("Se repite")).not.toBeInTheDocument();
+        expect(screen.queryByRole("radio", { name: "Nunca" })).not.toBeInTheDocument();
+        await events.type(screen.getByLabelText("Nombre"), "Matrícula");
+        await events.selectOptions(screen.getByLabelText("Categoría"), "arriendo-type");
+        await events.type(screen.getByLabelText("Monto (CLP)"), "300000");
+        const day = screen.getByLabelText(/^Fecha/);
+        await events.clear(day);
+        await events.type(day, "15032027");
+        await events.click(screen.getByRole("button", { name: "Programar movimiento" }));
+
+        expect(actions.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                name: "Matrícula",
+                amount: 300000,
+                startDate: "2027-03-15",
+                endDate: null,
+                totalRepetitions: 1,
+            }),
+        );
+        expect(await screen.findByText("Próximos pagos")).toBeInTheDocument();
+    });
+
+    it("is reached from the choice of a new movement, and leads back to the other kinds", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/programar");
+
+        expect(screen.getByRole("radio", { name: "Para más adelante" })).toBeChecked();
+        await events.click(screen.getByRole("radio", { name: "Gasto o ingreso" }));
+
+        expect(await screen.findByText("Nueva transacción")).toBeInTheDocument();
+    });
+
+    it("opens as a scheduled movement once stored, without pausing, whatever route reached it", () => {
+        useRecurring.setState({ recurring: [{ ...rent, totalRepetitions: 1 }] });
+        renderAt("/recurrentes/arriendo");
+
+        expect(
+            screen.getByRole("heading", { name: "Editar movimiento programado" }),
+        ).toBeInTheDocument();
+        expect(screen.queryByLabelText("Se repite")).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Pausar" })).not.toBeInTheDocument();
+        expect(
+            screen.getByRole("button", { name: "Eliminar movimiento programado" }),
+        ).toBeInTheDocument();
     });
 });
 

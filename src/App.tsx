@@ -285,6 +285,7 @@ function App(): JSX.Element {
                         <Route path="/movimientos/nueva" element={<TransactionEditor />} />
                         <Route path="/movimientos/traspasos/nuevo" element={<TransferEditor />} />
                         <Route path="/movimientos/traspasos/:id" element={<TransferEditor />} />
+                        <Route path="/movimientos/programar" element={<RecurringEditor once />} />
                         <Route path="/movimientos/:id" element={<TransactionEditor />} />
                         <Route path="/recurrentes" element={<Occurrences />} />
                         <Route path="/recurrentes/nueva" element={<RecurringEditor />} />

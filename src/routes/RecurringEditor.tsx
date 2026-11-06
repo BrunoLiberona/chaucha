@@ -19,7 +19,7 @@ import { SplitsFieldset, type SplitsForm } from "../components/splits";
 import { dayToText } from "../lib/dates";
 import { backTo } from "../lib/listSearch";
 import { amountToText, formatAmountInput } from "../lib/money";
-import { RECURRENCE_LABELS } from "../lib/recurrence";
+import { RECURRENCE_LABELS, isScheduledOnce } from "../lib/recurrence";
 import { recurringSchema, type RecurringFormValues, type RecurringValues } from "../lib/schemas";
 import { latestRate, timestampToDay } from "../lib/transactions";
 import { TYPE_KIND_LABELS, selectableTypes, typeLabel } from "../lib/transactionTypes";
@@ -41,18 +41,22 @@ import type {
     User,
 } from "../types";
 import { BackLink, MoreLink, PageHeader, Segmented, TrashIcon } from "../components/ui";
+import { MovementKind } from "../components/movementKind";
 
 /**
  * RF7: registering a recurring transaction (`/recurrentes/nueva`), or
  * editing, pausing and deleting one (`/recurrentes/:id`). Opened from an
  * upcoming payment (`?desde=proximos`), it goes back there; otherwise to the
  * list of recurring payments.
+ *
+ * `once` schedules a movement for one day instead (`/movimientos/programar`,
+ * decision 156): a recurrence of a single repetition, without the fields of
+ * how it repeats. Saving it goes to the upcoming payments, where it waits.
+ * An existing one opens in the same way, whatever route reached it.
  */
-export default function RecurringEditor(): JSX.Element | null {
+export default function RecurringEditor({ once = false }: { once?: boolean }): JSX.Element | null {
     const { id } = useParams();
     const [searchParams] = useSearchParams();
-    const home =
-        searchParams.get("desde") === "proximos" ? backTo("/recurrentes") : "/recurrentes/todas";
     const user = useSession((s) => s.user);
     const status = useRecurring((s) => s.status);
     const recurringList = useRecurring((s) => s.recurring);
@@ -87,6 +91,11 @@ export default function RecurringEditor(): JSX.Element | null {
         (s) => s === "ready",
     );
     const recurring = recurringList.find((candidate) => candidate.id === id);
+    const scheduled = recurring ? isScheduledOnce(recurring) : once;
+    const home =
+        searchParams.get("desde") === "proximos" || (scheduled && !recurring)
+            ? backTo("/recurrentes")
+            : "/recurrentes/todas";
     const hasAccounts = accounts.some((account) => !account.deletedAt);
     const items = transactions.flatMap((transaction) => transaction.items);
 
@@ -94,9 +103,19 @@ export default function RecurringEditor(): JSX.Element | null {
         <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
                 <PageHeader
-                    title={id ? "Editar pago recurrente" : "Nuevo pago recurrente"}
-                    back={<BackLink to={home} />}
+                    title={
+                        scheduled
+                            ? id
+                                ? "Editar movimiento programado"
+                                : "Nuevo movimiento"
+                            : id
+                              ? "Editar pago recurrente"
+                              : "Nuevo pago recurrente"
+                    }
+                    back={<BackLink to={once && !id ? backTo("/movimientos") : home} />}
                 />
+
+                {once && !id && <MovementKind selected="scheduled" />}
 
                 {!ready && <p className="text-sm text-muted">Cargando…</p>}
 
@@ -114,7 +133,9 @@ export default function RecurringEditor(): JSX.Element | null {
 
                 {ready && !id && !hasAccounts && (
                     <Alert tone="info">
-                        Para registrar un pago recurrente necesitas una cuenta bancaria.{" "}
+                        Para{" "}
+                        {scheduled ? "programar un movimiento" : "registrar un pago recurrente"}{" "}
+                        necesitas una cuenta bancaria.{" "}
                         <Link
                             to="/cuentas/nueva"
                             className="font-medium underline underline-offset-2"
@@ -126,7 +147,7 @@ export default function RecurringEditor(): JSX.Element | null {
 
                 {ready && (recurring ?? (!id && hasAccounts)) && (
                     <>
-                        {recurring && <RecurringStatus recurring={recurring} />}
+                        {recurring && !scheduled && <RecurringStatus recurring={recurring} />}
                         {/* Keyed so that moving between recurrences starts a fresh form. */}
                         <RecurringForm
                             key={recurring?.id ?? "new"}
@@ -140,8 +161,11 @@ export default function RecurringEditor(): JSX.Element | null {
                             )}
                             user={user}
                             home={home}
+                            once={scheduled}
                         />
-                        {recurring && <DeleteRecurring recurring={recurring} home={home} />}
+                        {recurring && (
+                            <DeleteRecurring recurring={recurring} home={home} once={scheduled} />
+                        )}
                     </>
                 )}
             </div>
@@ -211,7 +235,8 @@ function RecurringStatus({ recurring }: { recurring: RecurringTransaction }): JS
 /**
  * The recurrence's properties. The currency is the account's; the rate is
  * asked only when nothing else can project that currency (decision 44). An
- * expense can be split with people of the circle (RF7, RF8).
+ * expense can be split with people of the circle (RF7, RF8). A movement
+ * scheduled `once` asks only for its day.
  */
 function RecurringForm({
     recurring,
@@ -222,6 +247,7 @@ function RecurringForm({
     splits,
     user,
     home,
+    once,
 }: {
     recurring: RecurringTransaction | undefined;
     accounts: Account[];
@@ -232,6 +258,7 @@ function RecurringForm({
     user: User;
     /** Where saving goes back to. */
     home: string;
+    once: boolean;
 }): JSX.Element {
     const navigate = useNavigate();
     const create = useRecurring((s) => s.create);
@@ -247,7 +274,7 @@ function RecurringForm({
         formState: { errors, isSubmitting, isSubmitSuccessful },
     } = useForm<RecurringFormValues, unknown, RecurringValues>({
         resolver: zodResolver(recurringSchema),
-        defaultValues: toFormValues(recurring, accounts, types, items, splits, user),
+        defaultValues: toFormValues(recurring, accounts, types, items, splits, user, once),
     });
     const busy = isSaving(isSubmitting, isSubmitSuccessful, failure);
     const [currency, ending, askRate, shared, amount] = useWatch({
@@ -298,16 +325,22 @@ function RecurringForm({
 
     return (
         <Card
-            title="Datos del pago recurrente"
+            title={once ? "Datos del movimiento programado" : "Datos del pago recurrente"}
             description={
-                recurring
-                    ? "Lo que cambies aquí se aplica a los próximos pagos. Los ya pagados, los omitidos y los que editaste uno por uno quedan como están."
-                    : "Con esto se arman sus próximos pagos, hasta 12 meses adelante."
+                once
+                    ? "Queda en Próximos pagos y cuenta en el presupuesto del mes de su fecha. Ese día lo registras desde ahí, con el monto que haya sido."
+                    : recurring
+                      ? "Lo que cambies aquí se aplica a los próximos pagos. Los ya pagados, los omitidos y los que editaste uno por uno quedan como están."
+                      : "Con esto se arman sus próximos pagos, hasta 12 meses adelante."
             }
         >
             <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
                 <Field label="Nombre" error={errors.name?.message}>
-                    <Input {...register("name")} maxLength={80} placeholder="Arriendo, sueldo…" />
+                    <Input
+                        {...register("name")}
+                        maxLength={80}
+                        placeholder={once ? "Matrícula, bono…" : "Arriendo, sueldo…"}
+                    />
                 </Field>
 
                 <div className="grid gap-4 sm:grid-cols-2">
@@ -339,7 +372,10 @@ function RecurringForm({
                         </Select>
                     </Field>
 
-                    <Field label="Cuenta predeterminada" error={errors.accountId?.message}>
+                    <Field
+                        label={once ? "Cuenta" : "Cuenta predeterminada"}
+                        error={errors.accountId?.message}
+                    >
                         <Select
                             {...register("accountId", {
                                 onChange: (event: { target: { value: string } }) => {
@@ -362,24 +398,36 @@ function RecurringForm({
 
                 <div className="grid gap-4 sm:grid-cols-2">
                     <Field
-                        label={`Monto predeterminado (${currency})`}
+                        label={once ? `Monto (${currency})` : `Monto predeterminado (${currency})`}
                         error={errors.amount?.message}
                     >
                         <AmountInput {...register("amount")} currency={currency} placeholder="0" />
                     </Field>
 
-                    <Field label="Se repite" error={errors.recurrence?.message}>
-                        <Select {...register("recurrence")}>
-                            {(Object.keys(RECURRENCE_LABELS) as Recurrence[]).map((recurrence) => (
-                                <option key={recurrence} value={recurrence}>
-                                    {RECURRENCE_LABELS[recurrence]}
-                                </option>
-                            ))}
-                        </Select>
-                    </Field>
+                    {!once && (
+                        <Field label="Se repite" error={errors.recurrence?.message}>
+                            <Select {...register("recurrence")}>
+                                {(Object.keys(RECURRENCE_LABELS) as Recurrence[]).map(
+                                    (recurrence) => (
+                                        <option key={recurrence} value={recurrence}>
+                                            {RECURRENCE_LABELS[recurrence]}
+                                        </option>
+                                    ),
+                                )}
+                            </Select>
+                        </Field>
+                    )}
                 </div>
 
-                <Field label="Fecha de inicio" error={errors.startDate?.message}>
+                <Field
+                    label={once ? "Fecha" : "Fecha de inicio"}
+                    error={errors.startDate?.message}
+                    hint={
+                        once
+                            ? "El mes de esta fecha es el que cuenta en el presupuesto."
+                            : undefined
+                    }
+                >
                     <DateInput
                         {...register("startDate")}
                         onPick={(text) => {
@@ -402,20 +450,24 @@ function RecurringForm({
                     </Alert>
                 )}
 
-                <fieldset>
-                    <legend className="mb-1.5 text-sm font-medium text-ink-soft">Termina</legend>
-                    <Segmented
-                        options={[
-                            ["NEVER", "Nunca"],
-                            ["DATE", "En una fecha"],
-                            ["COUNT", "Tras N veces"],
-                        ]}
-                        selected={ending}
-                        input={register("ending")}
-                    />
-                </fieldset>
+                {!once && (
+                    <fieldset>
+                        <legend className="mb-1.5 text-sm font-medium text-ink-soft">
+                            Termina
+                        </legend>
+                        <Segmented
+                            options={[
+                                ["NEVER", "Nunca"],
+                                ["DATE", "En una fecha"],
+                                ["COUNT", "Tras N veces"],
+                            ]}
+                            selected={ending}
+                            input={register("ending")}
+                        />
+                    </fieldset>
+                )}
 
-                {ending === "DATE" && (
+                {!once && ending === "DATE" && (
                     <Field label="Fecha de término" error={errors.endDate?.message}>
                         <DateInput
                             {...register("endDate")}
@@ -426,7 +478,7 @@ function RecurringForm({
                     </Field>
                 )}
 
-                {ending === "COUNT" && (
+                {!once && ending === "COUNT" && (
                     <Field
                         label="Número de repeticiones"
                         error={errors.totalRepetitions?.message}
@@ -448,7 +500,11 @@ function RecurringForm({
                         splits={splits}
                         currency={currency}
                         amount={amount}
-                        description="La parte de cada pago que es de otra persona. Solo tu parte cuenta en el presupuesto."
+                        description={
+                            once
+                                ? "La parte que es de otra persona. Solo tu parte cuenta en el presupuesto."
+                                : "La parte de cada pago que es de otra persona. Solo tu parte cuenta en el presupuesto."
+                        }
                     />
                 )}
 
@@ -482,7 +538,9 @@ function RecurringForm({
                             ? "Guardando…"
                             : recurring
                               ? "Guardar cambios"
-                              : "Registrar pago recurrente"}
+                              : once
+                                ? "Programar movimiento"
+                                : "Registrar pago recurrente"}
                     </Button>
                 </SaveBar>
             </form>
@@ -512,6 +570,7 @@ function toFormValues(
     items: TransactionItem[],
     splits: RecurringSplit[],
     user: User,
+    once: boolean,
 ): RecurringFormValues {
     if (!recurring) {
         const account = accounts.find((candidate) => !candidate.deletedAt);
@@ -527,9 +586,9 @@ function toFormValues(
             amount: "",
             recurrence: "MONTHLY",
             startDate: dayToText(timestampToDay(new Date().toISOString(), user.timezone)),
-            ending: "NEVER",
+            ending: once ? "COUNT" : "NEVER",
             endDate: "",
-            totalRepetitions: "",
+            totalRepetitions: once ? "1" : "",
             shared: false,
             splits: [],
         };
@@ -574,9 +633,11 @@ function toFormValues(
 function DeleteRecurring({
     recurring,
     home,
+    once,
 }: {
     recurring: RecurringTransaction;
     home: string;
+    once: boolean;
 }): JSX.Element {
     const navigate = useNavigate();
     const remove = useRecurring((s) => s.remove);
@@ -598,8 +659,12 @@ function DeleteRecurring({
 
     return (
         <Card
-            title="Eliminar pago recurrente"
-            description="Se eliminan sus próximos pagos pendientes. Los ya pagados y sus transacciones se conservan."
+            title={once ? "Eliminar movimiento programado" : "Eliminar pago recurrente"}
+            description={
+                once
+                    ? "Si ya lo registraste, la transacción se conserva."
+                    : "Se eliminan sus próximos pagos pendientes. Los ya pagados y sus transacciones se conservan."
+            }
         >
             {confirming ? (
                 <div className="space-y-3">
@@ -629,7 +694,7 @@ function DeleteRecurring({
                     }}
                 >
                     <TrashIcon />
-                    Eliminar pago recurrente
+                    {once ? "Eliminar movimiento programado" : "Eliminar pago recurrente"}
                 </Button>
             )}
             {failure && (
