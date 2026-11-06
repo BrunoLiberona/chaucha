@@ -1,5 +1,18 @@
 apply plugin: 'com.android.application'
 
+// The version comes from the repository: the commit count always grows, so
+// every APK built from a newer master installs over the previous one, and the
+// short hash in the name says which commit the phone runs (Settings > Apps).
+def gitOutput = { String command ->
+    try {
+        return command.execute(null, rootDir).text.trim()
+    } catch (ignored) {
+        return ""
+    }
+}
+def commitCount = gitOutput("git rev-list --count HEAD") ?: "1"
+def commitHash = gitOutput("git rev-parse --short HEAD") ?: "local"
+
 android {
     namespace = "app.chaucha"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +20,8 @@ android {
         applicationId "app.chaucha"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode commitCount.toInteger()
+        versionName "1.${commitCount} (${commitHash})"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
