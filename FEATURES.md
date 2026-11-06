@@ -187,6 +187,7 @@ Tres notas sobre el orden:
     - [x] Toda transacción registra su origen: manual, pago de deuda (RF9), instancia de transacción recurrente (RF7), aporte a un ahorro (RF10), o pata de un traspaso (RF5).
     - [x] Una transacción puede tener como máximo un origen.
     - [x] En el teléfono, el + de la barra inferior abre lo que se puede registrar desde cualquier sección: un movimiento primero, y también una deuda, una persona, un pago recurrente, una compra en cuotas o un ahorro (decisión 157).
+    - [x] Mientras se escribe un movimiento nuevo, si se parece a algo que ya espera registrarse desde otro lado (una instancia de una recurrencia o un programado, una cuota, el pago de una deuda o un pago avisado por una persona conectada), se avisa con un enlace para registrarlo desde ahí, enlazado; el aviso no impide guardar el movimiento tal como está (decisión 158).
 
 - Verificación:
 
@@ -203,6 +204,8 @@ Tres notas sobre el orden:
     - [ ] **Fecha límite de una parte, en navegador:** falta adjudicar en la pasada manual una parte con fecha límite a una persona conectada y ver que la otra persona la tiene comprometida en ese mes.
     - [x] **El + del teléfono, suite automatizada** (2026-11-06, decisión 157): `shell.test.tsx` comprueba que el + abre las seis opciones con el movimiento primero, que elegir una lleva a su formulario y cierra el menú, y que Escape lo cierra sin salir de la pantalla; `Contacts.test.tsx`, que `/personas?nueva` abre con el campo del nombre. Las tres pruebas fallaban antes del cambio. Capturas en 360 px en tema claro y oscuro, sin observaciones.
     - [ ] **El + del teléfono, prueba manual:** falta abrirlo en el teléfono y registrar algo de cada tipo.
+    - [x] **Lo que ya esperaba registrarse, suite automatizada** (2026-11-06, decisión 158): `pendingMatches.test.ts` fija qué se ofrece (una instancia o una cuota cerca de su día por categoría o por monto parecido, una deuda que admite pagos por lo que le falta, un aviso sin anotar), en qué sentido y moneda, y en qué orden; se comprobó que quitar el sentido, la ventana de días, el bloqueo de pagos o el filtro de avisos anotados hace fallar sus pruebas. `TransactionEditor.test.tsx` comprueba que el aviso aparece al escribir el monto del arriendo pendiente, lleva al pago de esa instancia y no impide guardar el movimiento suelto; la primera fallaba antes del cambio.
+    - [ ] **Lo que ya esperaba registrarse, prueba manual:** falta verlo en el teléfono con un arriendo por pagar, una deuda abierta y un aviso de pago de una persona conectada.
 
 ## RF5: Registrar Traspasos entre Cuentas
 

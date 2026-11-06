@@ -23,7 +23,7 @@ import {
 } from "../components/form";
 import { isSaving } from "../lib/submit";
 import { COMMON_CURRENCIES } from "../lib/currencies";
-import { dayToText } from "../lib/dates";
+import { dayToText, parseDay } from "../lib/dates";
 import { paymentBlock, remaining } from "../lib/debts";
 import { backTo, rememberedSearch } from "../lib/listSearch";
 import {
@@ -67,6 +67,8 @@ import type {
 import { BackLink, PageHeader, Segmented, TrashIcon } from "../components/ui";
 import { ContactSelect } from "../components/contactSelect";
 import { MovementKind } from "../components/movementKind";
+import { PendingMatches } from "../components/pendingMatches";
+import type { MovementDraft } from "../lib/pendingMatches";
 
 /**
  * An occurrence about to be paid, with its recurrence and splits (RF7), or a
@@ -490,9 +492,9 @@ function TransactionForm({
     });
     const busy = isSaving(isSubmitting, isSubmitSuccessful, failure);
     const { fields, append, remove } = useFieldArray({ control, name: "items" });
-    const [split, currency, accountCurrency, direction, items, accountId] = useWatch({
+    const [split, currency, accountCurrency, direction, items, accountId, dayText] = useWatch({
         control,
-        name: ["split", "currency", "accountCurrency", "direction", "items", "accountId"],
+        name: ["split", "currency", "accountCurrency", "direction", "items", "accountId", "day"],
     });
 
     // On a card, the statement it goes in: by its date unless moved by hand
@@ -916,6 +918,10 @@ function TransactionForm({
                     </Field>
                 )}
 
+                {!transaction && !payable && !debt && (
+                    <PendingMatches draft={draftOf(direction, currency, items, dayText)} />
+                )}
+
                 {failure && <Alert>{failure}</Alert>}
 
                 <SaveBar>
@@ -1154,6 +1160,30 @@ function SharesFieldset({
             </div>
         </fieldset>
     );
+}
+
+/**
+ * What a new movement says so far, for what it may really be (decision 158):
+ * the lines that read as amounts added up, their categories, and its day.
+ */
+function draftOf(
+    direction: "OUT" | "IN",
+    currency: string,
+    items: TransactionFormValues["items"],
+    dayText: string,
+): MovementDraft {
+    const amounts = items
+        .map((item) => parseAmount(item.amount, currency))
+        .flatMap((parsed) => ("value" in parsed ? [parsed.value] : []));
+    const total = amounts.reduce((sum, amount) => sum + amount, 0);
+    const day = parseDay(dayText);
+    return {
+        direction,
+        amount: total > 0 ? total : null,
+        currency,
+        typeIds: items.map((item) => item.typeId).filter((typeId) => typeId !== ""),
+        day: "value" in day ? day.value : null,
+    };
 }
 
 /**
