@@ -1,0 +1,95 @@
+name: APK de Android
+
+# Builds the Android app on every change that reaches the phone (decision
+# 153), and leaves it as a GitHub Release to download from the phone. Only
+# what is bundled in the APK triggers it: a migration, an Edge Function or a
+# document runs in the cloud or nowhere, and needs no new APK.
+on:
+    push:
+        branches: [master]
+        paths:
+            - "src/**"
+            - "public/**"
+            - "assets/**"
+            - "android/**"
+            - "index.html"
+            - "package.json"
+            - "package-lock.json"
+            - "vite.config.ts"
+            - "capacitor.config.json"
+            - ".github/workflows/android.yml"
+    workflow_dispatch:
+
+# One release per commit, and a newer push does not cancel an older build.
+concurrency:
+    group: android-${{ github.sha }}
+
+permissions:
+    contents: write
+
+jobs:
+    apk:
+        name: compilar y publicar
+        runs-on: ubuntu-latest
+        steps:
+            # The whole history: the APK's versionCode is the commit count.
+            - uses: actions/checkout@v4
+              with:
+                  fetch-depth: 0
+
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+                  cache: npm
+
+            - uses: actions/setup-java@v4
+              with:
+                  distribution: temurin
+                  java-version: 21
+                  cache: gradle
+
+            - run: npm ci
+
+            # The cloud the app talks to, the Firebase config that turns push
+            # on, and the key every APK so far was signed with: without the
+            # same key, the phone refuses to install it over the last one.
+            - name: Configuración y firma
+              env:
+                  VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+                  VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+                  GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+                  ANDROID_DEBUG_KEYSTORE: ${{ secrets.ANDROID_DEBUG_KEYSTORE }}
+              run: |
+                  test -n "$VITE_SUPABASE_URL" && test -n "$VITE_SUPABASE_ANON_KEY"
+                  test -n "$GOOGLE_SERVICES_JSON" && test -n "$ANDROID_DEBUG_KEYSTORE"
+                  printf 'VITE_SUPABASE_URL=%s\nVITE_SUPABASE_ANON_KEY=%s\n' \
+                      "$VITE_SUPABASE_URL" "$VITE_SUPABASE_ANON_KEY" > .env
+                  echo "$GOOGLE_SERVICES_JSON" | base64 --decode > android/app/google-services.json
+                  mkdir -p ~/.android
+                  echo "$ANDROID_DEBUG_KEYSTORE" | base64 --decode > ~/.android/debug.keystore
+
+            - run: npm run android:sync
+
+            - name: Compilar el APK
+              working-directory: android
+              run: ./gradlew assembleDebug --no-daemon
+
+            # Named after its version, as the phone shows it in Settings > Apps.
+            - name: Publicar el release
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  count=$(git rev-list --count HEAD)
+                  hash=$(git rev-parse --short HEAD)
+                  apk="chaucha-1.${count}-${hash}.apk"
+                  mv android/app/build/outputs/apk/debug/app-debug.apk "$apk"
+                  # Running the same commit again replaces its APK.
+                  if gh release view "android-${count}" > /dev/null 2>&1; then
+                      gh release upload "android-${count}" "$apk" --clobber
+                      exit 0
+                  fi
+                  gh release create "android-${count}" "$apk" \
+                      --target "$GITHUB_SHA" \
+                      --title "Chaucha 1.${count} (${hash})" \
+                      --notes "$(git log -1 --format=%s)" \
+                      --latest

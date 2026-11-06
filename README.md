@@ -111,6 +111,20 @@ Las tres primeras capas están dentro de `npm run check`. Las otras dos se corre
 
 La app es el mismo build de la web empaquetado con Capacitor en un APK (decisión 153). Para el resto del sistema es un dispositivo más, con su réplica y su sesión.
 
+### Desde GitHub
+
+Cada merge a `master` que cambia lo que va dentro del APK (`src/`, `public/`, `assets/`, `android/`, `index.html`, las dependencias o la configuración de Vite y Capacitor) lo compila el workflow [`android.yml`](.github/workflows/android.yml), y lo deja como un release `android-<versión>` con el APK `chaucha-1.<versión>-<commit>.apk`. Desde el teléfono, con la sesión de GitHub iniciada (el repo es privado), se abre la pestaña *Releases* del repo y se descarga el último. También se puede lanzar a mano desde *Actions → APK de Android → Run workflow*.
+
+El workflow usa lo mismo que una compilación local:
+
+| En GitHub | Qué es |
+|---|---|
+| Variable `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | El proyecto de Supabase, como en `.env` (son públicas: van en la web) |
+| Secreto `GOOGLE_SERVICES_JSON` | `android/app/google-services.json` en base64 |
+| Secreto `ANDROID_DEBUG_KEYSTORE` | `~/.android/debug.keystore` en base64: la clave con que se firmaron todos los APK |
+
+Si la clave o la config de Firebase cambian, se cargan de nuevo con `base64 -w0 <archivo> | gh secret set <NOMBRE>`.
+
 ### Compilar e instalar
 
 Hace falta un JDK 21 (por ejemplo `winget install EclipseAdoptium.Temurin.21.JDK`) y el SDK de Android (basta con el de Android Studio). Si `java` no está en el `PATH`, se apunta `JAVA_HOME` al JDK.
@@ -124,7 +138,7 @@ cd android && ./gradlew assembleDebug # deja el APK en android/app/build/outputs
 
 El APK se instala copiándolo al teléfono y abriéndolo (hay que permitir instalar apps de fuentes desconocidas), o con `adb install -r` con el teléfono conectado por USB y la depuración activada. Se instala encima del anterior sin perder datos.
 
-- **Firma:** va firmado con la clave de debug del equipo que lo compila (`~/.android/debug.keystore`). Android acepta un APK encima de otro solo si los firma la misma clave, así que los APK salen siempre del mismo equipo y esa clave se respalda. Con otra clave habría que desinstalar la app, y con ella se perdería lo que no haya subido a la nube.
+- **Firma:** va firmado con la clave de debug (`~/.android/debug.keystore`), la misma en este equipo y en el secreto del workflow. Android acepta un APK encima de otro solo si los firma la misma clave, así que esa clave se respalda y no se regenera. Con otra clave habría que desinstalar la app, y con ella se perdería lo que no haya subido a la nube.
 - **Versión:** sale de git (`android/app/build.gradle`). `versionCode` es la cantidad de commits y `versionName` lleva el commit, por ejemplo `1.290 (cd219dc)`. En el teléfono se ve en *Ajustes → Apps → Chaucha*. Un APK de un commit más nuevo siempre se instala encima. Uno más viejo no, porque Android no deja bajar de versión.
 
 ### Cuándo hace falta un APK nuevo
@@ -136,7 +150,7 @@ No hace falta un APK nuevo para:
 - **una migración**, una política RLS o un cambio en una Edge Function: corren en la nube;
 - **un texto de notificación push**: lo redacta la base (`0029_push.sql`).
 
-Lo que se compila no es `master` si no se compila desde `master`: antes de un APK para el teléfono, `git checkout master && git pull`.
+El workflow compila solo lo que llega a `master`. Uno compilado a mano sale de lo que haya en el equipo: para el teléfono, desde `master` actualizado.
 
 **El teléfono va a quedar atrás de la web.** Una migración tiene que aceptar lo que sube un dispositivo con la versión anterior, como ya se hace con las columnas nuevas, que un trigger conserva cuando llegan sin ellas (por ejemplo `Account.countsInSurplus`). Con la app, ese dispositivo viejo existe casi siempre.
 

@@ -42,6 +42,7 @@ npm run format        # prettier --write .
 npm run check         # tipos + lint + formato + tests; esto es lo que tiene que pasar
 npm run preview       # preview del build
 npm run android:sync  # build y copia al proyecto de Android; el APK sale de `cd android && ./gradlew assembleDebug`
+# cada merge a master que toca lo empaquetado publica el APK como release (.github/workflows/android.yml)
 ```
 
 Requiere `.env` con `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` (ver `.env.example`).
