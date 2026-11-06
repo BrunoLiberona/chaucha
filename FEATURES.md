@@ -421,6 +421,7 @@ Tres notas sobre el orden:
     - [x] Lo que espera al usuario de sus personas está en una sola bandeja (`/avisos`): lo que debe responder, que se responde ahí mismo; los pagos del otro lado por anotar, que se anotan en una cuenta o se dejan sin anotar; los anotados que el otro lado eliminó; sus deudas rechazadas; y las novedades. El Dashboard y Deudas lo resumen en una banda y el menú lleva la cuenta (decisión 145).
     - [x] Cada paso del otro lado de una deuda compartida se avisa: una deuda que llega aceptada sola, aceptarla o rechazarla, cambiar su monto, moneda, dirección o fecha límite, anularla, eliminarla y saldarla con un pago (decisión 145).
     - [x] El pago de una deuda se edita como parte de ella: su dirección queda fija, y volver, guardar y eliminar regresan a la deuda (decisión 147).
+    - [x] Al registrar una deuda que el usuario debe, se explica que lo mejor es que la persona que prestó la anote desde su app, con un enlace para invitarla a la App; si ya está conectada, se advierte que quizás ya la anotó y llega a Avisos, para no registrarla dos veces (decisión 160).
 
 - Verificación:
 
@@ -448,6 +449,8 @@ Tres notas sobre el orden:
     - [x] **Bandeja con dos usuarios** (2026-11-03): en `e2e/cloud`, Ana ve en el Dashboard "1 pago por anotar" cuando Beto paga y lo anota desde `/avisos`; la deuda por responder y la serie compartida se abren desde la banda. Los 16 casos pasan contra el stack local, y los 42 locales también.
     - [x] **Avisos nuevos contra el proyecto real** (2026-11-03): `0028_debt_notices.sql` aplicada en producción con `supabase db push --remote`, antes de publicar el cliente, porque la versión anterior la tolera; `supabase test db --remote` pasa `sync_debt_notices` 12 de 12, y las 23 suites 493 de 493.
     - [ ] **Bandeja con dos personas:** falta repasar en producción, con una persona conectada, que cada aviso llegue y se entienda, que anotar o dejar sin anotar un pago lo saque de la bandeja, y que el contador del menú se lea bien en un teléfono.
+    - [x] **Deuda que debo, aviso de quién la anota** (2026-11-06, decisión 160): `Debts.test.tsx` comprueba que "Debo yo" pide que la anote quien prestó, con el nombre de la persona elegida y un enlace a su ficha para invitarla; que con una persona conectada advierte que quizás ya llegó a Avisos, sin ofrecer invitarla; y que "Me deben" no dice nada de esto. Las dos primeras fallaban antes del cambio.
+    - [ ] **Deuda que debo, prueba manual:** falta verlo en el teléfono con una persona sin conectar y otra conectada.
 
 ## RF10: Gestionar Ahorros
 
