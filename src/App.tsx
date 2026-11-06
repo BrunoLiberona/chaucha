@@ -7,6 +7,7 @@ import { Shell } from "./components/shell";
 import { onAuthChange } from "./services/auth";
 import { readPendingInvite } from "./lib/pendingInvite";
 import { onOtherTabs, startOver } from "./lib/tabs";
+import { startAppLinks } from "./services/appLinks";
 import { startPush } from "./services/pushNotifications";
 import { startSync } from "./services/sync";
 import AccountEditor from "./routes/AccountEditor";
@@ -169,6 +170,24 @@ function PushReceiver(): null {
 }
 
 /**
+ * RF12b. In the Android app, opens inside it the links of the site that
+ * Android hands over, such as an invitation (decision 159).
+ */
+function AppLinkReceiver(): null {
+    const navigate = useNavigate();
+
+    useEffect(
+        () =>
+            startAppLinks((route) => {
+                void navigate(route);
+            }),
+        [navigate],
+    );
+
+    return null;
+}
+
+/**
  * Application root: boots the session and defines the route map.
  */
 function App(): JSX.Element {
@@ -226,6 +245,7 @@ function App(): JSX.Element {
             <ScrollKeeper />
             <ResumeInvite />
             <PushReceiver />
+            <AppLinkReceiver />
             <CatchUpGate>
                 <Routes>
                     <Route path="/" element={<Navigate to="/dashboard" replace />} />

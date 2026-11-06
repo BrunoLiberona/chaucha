@@ -353,6 +353,7 @@ Tres notas sobre el orden:
     - [x] Abrir un enlace de invitación sin sesión pregunta si se tiene cuenta, lleva a iniciar sesión o a crearla, y vuelve sola a la invitación al tener sesión (decisión 121).
     - [x] En la app de Android, lo que espera al usuario en `/avisos` le llega también como notificación push, una vez por cosa, y tocarla abre `/avisos` (decisión 152).
     - [x] Donde un formulario pide una persona (adjudicar parte de un movimiento, repartir una recurrencia o una compra en cuotas, una deuda), la última opción del selector agrega una persona nueva ahí mismo, con solo su nombre, y la deja elegida sin salir del formulario (decisión 155).
+    - [x] Al invitar, el enlace sale por el menú de compartir del sistema (WhatsApp, Telegram, correo…) con un mensaje que el usuario puede cambiar antes; donde no hay menú de compartir, el mensaje se copia. En el teléfono con la app instalada, el enlace abre la invitación dentro de la app (decisión 159).
 
 - Verificación:
 
@@ -376,6 +377,8 @@ Tres notas sobre el orden:
     - [x] **Notificaciones push de punta a punta** (2026-11-05): con el proyecto de Firebase, la función `push` desplegada con sus secretos, el Vault y `0029` y `0030` aplicadas en producción, una deuda creada desde otra cuenta llega como notificación al teléfono y tocarla abre `/avisos`.
     - [x] **Persona nueva desde el selector, suite automatizada** (2026-11-06): `TransactionEditor.test.tsx` comprueba que agregar a alguien desde el selector de una parte llama al store con su nombre, deja la parte en esa persona sin perder lo escrito en el formulario y la manda al guardar, y que "Adjudicar a alguien" aparece aunque el usuario no tenga personas todavía. Las dos pruebas fallaban antes del cambio.
     - [ ] **Persona nueva desde el selector, prueba manual:** falta probarlo en el teléfono, en un movimiento, una deuda y una recurrencia.
+    - [x] **Invitación compartida, suite automatizada** (2026-11-06, decisión 159): `share.test.ts` comprueba que en la app se comparte con el plugin nativo, en un navegador con su menú, y que sin menú se copia, sin copiar cuando el usuario cierra el menú; `appLinks.test.ts`, que la app abre adentro una invitación del sitio con su token, ignora otros sitios y sigue una sola vez el enlace que la abrió; `Contacts.test.tsx`, que la invitación propone un mensaje con el nombre de la persona, se puede cambiar y sale con el enlace al final (fallaba antes del cambio). El APK de debug compila con el plugin y el filtro del enlace.
+    - [ ] **Invitación compartida, en el teléfono:** falta, una vez desplegado `assetlinks.json` e instalado el APK nuevo, compartir una invitación por WhatsApp y abrirla en un teléfono con la app (debe abrir la app) y en uno sin ella (debe abrir el sitio). `adb shell pm get-app-links app.chaucha` dice si Android verificó el dominio.
     - [x] **Sincronización:** personas y repartos suben y bajan desde RF12, y purgar a una persona se repite en los demás dispositivos; una deuda abierta que este tenía sin subir para ella queda sin persona (decisión 47, 2026-10-15, `pull.test.ts`). La que llega a la nube después del purgado también queda sin persona, y un reparto para ella no se escribe (2026-10-16, `sync_conflicts.test.sql`).
 
 ## RF9: Gestionar Deudas

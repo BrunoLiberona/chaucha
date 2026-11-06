@@ -1,0 +1,12 @@
+[
+    {
+        "relation": ["delegate_permission/common.handle_all_urls"],
+        "target": {
+            "namespace": "android_app",
+            "package_name": "app.chaucha",
+            "sha256_cert_fingerprints": [
+                "AD:73:B0:77:0E:5B:F1:98:EE:67:EB:28:91:CB:07:0F:7D:0E:EC:03:31:A6:6B:06:C7:0D:10:15:5A:84:AF:94"
+            ]
+        }
+    }
+]

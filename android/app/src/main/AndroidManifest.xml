@@ -18,6 +18,18 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+
+            <!-- App Links (decision 159): an invitation to the site opens in
+                 the app when it is installed. Android checks the site's
+                 /.well-known/assetlinks.json against the signing key. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="chaucha.vercel.app" />
+                <data android:pathPrefix="/conectar" />
+            </intent-filter>
         </activity>
 
         <!-- Push notifications (decision 152): the icon and channel when the
