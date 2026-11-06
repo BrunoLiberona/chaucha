@@ -1053,6 +1053,51 @@ describe("adjudicating part of a line", () => {
         );
     });
 
+    it("adds a new person from the picker and leaves the part on them, without leaving the form", async () => {
+        const events = userEvent.setup();
+        const bea = { ...ana, id: "bea", name: "Bea" };
+        const create = vi.fn().mockImplementation(() => {
+            useContacts.setState({ contacts: [ana, bea] });
+            return Promise.resolve(bea);
+        });
+        useContacts.setState({ create });
+        renderAt("/movimientos/nueva");
+
+        await events.type(screen.getByLabelText("Nombre"), "Líder");
+        await events.selectOptions(screen.getByLabelText("Categoría"), "super");
+        await events.type(screen.getAllByLabelText("Monto (CLP)")[0], "30000");
+        await events.click(screen.getByRole("button", { name: "Adjudicar a alguien" }));
+        const part = screen.getByRole("group", { name: "Parte 1" });
+        await events.selectOptions(within(part).getByLabelText("Persona"), "+ Nueva persona…");
+        await events.type(within(part).getByLabelText("Nueva persona"), "Bea{Enter}");
+
+        expect(create).toHaveBeenCalledWith({ name: "Bea" });
+        expect(await within(part).findByLabelText("Persona")).toHaveValue("bea");
+        expect(screen.getByLabelText("Nombre")).toHaveValue("Líder");
+
+        await events.type(within(part).getByLabelText("Monto (CLP)"), "10000");
+        await events.click(screen.getByRole("button", { name: "Registrar transacción" }));
+        expect(actions.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                items: [
+                    expect.objectContaining({
+                        shares: [{ id: undefined, contactId: "bea", amount: 10000, dueDate: null }],
+                    }),
+                ],
+            }),
+        );
+    });
+
+    it("offers adjudicating even before the user has any person, since the picker adds one", async () => {
+        const events = userEvent.setup();
+        useContacts.setState({ contacts: [] });
+        renderAt("/movimientos/nueva");
+
+        await events.selectOptions(screen.getByLabelText("Categoría"), "super");
+
+        expect(screen.getByRole("button", { name: "Adjudicar a alguien" })).toBeInTheDocument();
+    });
+
     it("starts from the debts already born from each line", () => {
         useDebts.setState({
             debts: [

@@ -65,6 +65,7 @@ import type {
     User,
 } from "../types";
 import { BackLink, PageHeader, Segmented, TrashIcon } from "../components/ui";
+import { ContactSelect } from "../components/contactSelect";
 import { MovementKind } from "../components/movementKind";
 
 /**
@@ -1055,20 +1056,18 @@ function SharesFieldset({
                     aria-label={`Parte ${String(position + 1)}`}
                     className="grid gap-3 rounded-lg border border-line p-3 sm:grid-cols-3"
                 >
-                    <Field
-                        label="Persona"
+                    <ContactSelect
+                        field={control.register(shareField(position, "contactId"))}
                         error={errors.items?.[index]?.shares?.[position]?.contactId?.message}
                     >
-                        <Select {...control.register(shareField(position, "contactId"))}>
-                            <option value="">Elige una persona</option>
-                            {options.map((contact) => (
-                                <option key={contact.id} value={contact.id}>
-                                    {contact.name}
-                                    {contact.deletedAt ? " (eliminada)" : ""}
-                                </option>
-                            ))}
-                        </Select>
-                    </Field>
+                        <option value="">Elige una persona</option>
+                        {options.map((contact) => (
+                            <option key={contact.id} value={contact.id}>
+                                {contact.name}
+                                {contact.deletedAt ? " (eliminada)" : ""}
+                            </option>
+                        ))}
+                    </ContactSelect>
                     <Field label="Cómo">
                         <Select {...control.register(shareField(position, "mode"))}>
                             <option value="FIXED">Monto fijo</option>
@@ -1129,31 +1128,21 @@ function SharesFieldset({
                 <p className="text-sm text-danger">{errors.items[index].shares.message}</p>
             )}
             <div className="flex flex-wrap items-center justify-between gap-2">
-                {options.some((contact) => !contact.deletedAt) ? (
-                    <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={() => {
-                            append({
-                                id: "",
-                                contactId: "",
-                                mode: "FIXED",
-                                value: "",
-                                dueDate: "",
-                            });
-                        }}
-                    >
-                        Adjudicar a alguien
-                    </Button>
-                ) : (
-                    <p className="text-sm text-ink-soft">
-                        Para adjudicar parte de un gasto, agrega primero a alguien a{" "}
-                        <Link to="/personas" className="font-medium underline underline-offset-2">
-                            tus personas
-                        </Link>
-                        .
-                    </p>
-                )}
+                <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => {
+                        append({
+                            id: "",
+                            contactId: "",
+                            mode: "FIXED",
+                            value: "",
+                            dueDate: "",
+                        });
+                    }}
+                >
+                    Adjudicar a alguien
+                </Button>
                 {fields.length > 0 && own !== null && (
                     <p className="text-sm text-ink-soft">
                         Tu parte{" "}

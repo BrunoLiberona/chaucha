@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import { useFieldArray, useWatch, type Control, type FieldErrors } from "react-hook-form";
-import { Link } from "react-router-dom";
+import { ContactSelect } from "./contactSelect";
 import { AmountInput, Button, Field, Input, Select } from "./form";
 import { formatMoney, parseAmount, parsePercent } from "../lib/money";
 import { occurrenceShares } from "../lib/recurrence";
@@ -81,21 +81,20 @@ export function SplitsFieldset({
                     aria-label={`Parte ${String(index + 1)}`}
                     className="grid gap-3 rounded-lg border border-line p-3 sm:grid-cols-3"
                 >
-                    <Field label="Persona" error={errors.splits?.[index]?.contactId?.message}>
-                        <Select
-                            {...control.register(
-                                `splits.${String(index)}.contactId` as `splits.${number}.contactId`,
-                            )}
-                        >
-                            <option value="">Elige una persona</option>
-                            {options.map((contact) => (
-                                <option key={contact.id} value={contact.id}>
-                                    {contact.name}
-                                    {contact.deletedAt ? " (eliminada)" : ""}
-                                </option>
-                            ))}
-                        </Select>
-                    </Field>
+                    <ContactSelect
+                        field={control.register(
+                            `splits.${String(index)}.contactId` as `splits.${number}.contactId`,
+                        )}
+                        error={errors.splits?.[index]?.contactId?.message}
+                    >
+                        <option value="">Elige una persona</option>
+                        {options.map((contact) => (
+                            <option key={contact.id} value={contact.id}>
+                                {contact.name}
+                                {contact.deletedAt ? " (eliminada)" : ""}
+                            </option>
+                        ))}
+                    </ContactSelect>
                     <Field label="Cómo">
                         <Select
                             {...control.register(
@@ -141,25 +140,15 @@ export function SplitsFieldset({
                 </div>
             ))}
             <div className="flex flex-wrap items-center justify-between gap-2">
-                {options.some((contact) => !contact.deletedAt) ? (
-                    <Button
-                        type="button"
-                        variant="secondary"
-                        onClick={() => {
-                            append({ contactId: "", mode: "PERCENT", value: "" });
-                        }}
-                    >
-                        Repartir con alguien
-                    </Button>
-                ) : (
-                    <p className="text-sm text-ink-soft">
-                        Para repartir, agrega primero a alguien a{" "}
-                        <Link to="/personas" className="font-medium underline underline-offset-2">
-                            tus personas
-                        </Link>
-                        .
-                    </p>
-                )}
+                <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => {
+                        append({ contactId: "", mode: "PERCENT", value: "" });
+                    }}
+                >
+                    Repartir con alguien
+                </Button>
                 {fields.length > 0 && own !== null && (
                     <p className="text-sm text-ink-soft">
                         Tu parte{" "}
