@@ -22,7 +22,9 @@ Aplicación personal de finanzas: gastos, ingresos, deudas entre personas, trans
 - **Router:** React Router v7
 - **Fechas:** date-fns
 
-Mobile (Capacitor) y desktop (Tauri) están planificados, no implementados.
+- **Android:** Capacitor 8, que empaqueta el mismo build en un APK (decisión 153), con notificaciones push por Firebase Cloud Messaging (decisión 152)
+
+Desktop (Tauri) está planificado, no implementado.
 
 ## Comandos
 
@@ -39,6 +41,7 @@ npm run test:e2e:cloud # playwright, dos dispositivos contra el stack local (nec
 npm run format        # prettier --write .
 npm run check         # tipos + lint + formato + tests; esto es lo que tiene que pasar
 npm run preview       # preview del build
+npm run android:sync  # build y copia al proyecto de Android; el APK sale de `cd android && ./gradlew assembleDebug`
 ```
 
 Requiere `.env` con `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` (ver `.env.example`).

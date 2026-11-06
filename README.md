@@ -29,12 +29,13 @@ Estos archivos son la fuente de verdad. Léelos antes de implementar cualquier f
 - **Router:** React Router v7
 - **Fechas:** date-fns
 - **Backend / Auth / Realtime:** Supabase (Postgres)
+- **Android:** Capacitor 8, con notificaciones push por Firebase Cloud Messaging
 
 ### Planificado
 
 - **Local-first:** réplica en IndexedDB y sincronización propia contra Supabase (RF12). No se usa un motor de sync de terceros: el volumen de datos de un usuario cabe entero en el cliente, y las reglas de resolución de conflictos son específicas del dominio (ver `MODEL.md`).
 - **Instalable:** PWA, para no depender de las tiendas de aplicaciones.
-- **Mobile (Capacitor) y desktop (Tauri):** solo si aparece una necesidad nativa concreta. No son requisito de ningún RF.
+- **Desktop (Tauri):** solo si aparece una necesidad nativa concreta. No es requisito de ningún RF.
 
 ## Requisitos funcionales
 
@@ -85,6 +86,7 @@ npm run test:e2e      # playwright: RF1 en un navegador real
 npm run format        # prettier --write .
 npm run check         # tipos + lint + formato + tests
 npm run preview       # preview del build
+npm run android:sync  # build de la web y copia al proyecto de Android
 ```
 
 El estilo lo define Prettier (4 espacios, comillas dobles, punto y coma) y las reglas de corrección, seguridad y documentación las define ESLint con tipos. `npm run check` es lo que tiene que pasar antes de dar por terminado un cambio; las convenciones están en [`CLAUDE.md`](CLAUDE.md).
@@ -105,11 +107,48 @@ Los tests viven junto al código que cubren (`src/**/*.test.ts`), el end-to-end 
 
 Las tres primeras capas están dentro de `npm run check`. Las otras dos se corren aparte porque son lentas y necesitan algo instalado: Playwright levanta el servidor de Vite en modo `test` (lee [`.env.test`](.env.test), sin credenciales, para que el camino local no dependa del `.env` de nadie) y `supabase test db` necesita Docker. Ambas corren en CI en cada push y pull request, junto con `npm run check` ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
 
+## App de Android
+
+La app es el mismo build de la web empaquetado con Capacitor (decisión 153). Hace falta un JDK 21 y el SDK de Android (basta con el de Android Studio).
+
+```bash
+npm run android:sync                  # build de la web y copia a android/
+cd android && ./gradlew assembleDebug # deja el APK en android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+El APK se instala en el teléfono copiándolo y abriéndolo (hay que permitir instalar apps de fuentes desconocidas), o con `adb install -r`. Va firmado con la clave de debug de este equipo (`~/.android/debug.keystore`): un APK nuevo se instala encima del anterior solo si lo firma la misma clave, así que esa clave no se borra.
+
+### Notificaciones push
+
+Avisan en el teléfono lo mismo que muestra `/avisos` (decisión 152). Para activarlas:
+
+1. En la [consola de Firebase](https://console.firebase.google.com), crear un proyecto y agregarle una app de Android con el paquete `app.chaucha`. Descargar `google-services.json` a `android/app/` (está en `.gitignore`).
+2. En *Configuración del proyecto → Cuentas de servicio*, generar una clave privada (un JSON).
+3. Desplegar la función y sus secretos, con un secreto aleatorio cualquiera:
+
+    ```bash
+    npx supabase secrets set --remote PUSH_SECRET=<secreto> FCM_SERVICE_ACCOUNT="$(cat clave.json)"
+    npx supabase functions deploy push --remote --no-verify-jwt
+    ```
+
+4. En el SQL Editor de Supabase, decirle a la base dónde está la función:
+
+    ```sql
+    select vault.create_secret('https://<proyecto>.supabase.co/functions/v1/push', 'push_url');
+    select vault.create_secret('<secreto>', 'push_secret');
+    ```
+
+5. Compilar el APK de nuevo, ya con `google-services.json`.
+
+Sin el Vault configurado, la base escribe los mensajes en `push_messages` y no envía nada.
+
 ## Variables de entorno
 
 ```
 VITE_SUPABASE_URL=https://your-project.supabase.co
 VITE_SUPABASE_ANON_KEY=your-anon-key-here
+# Opcional: el sitio al que apuntan los enlaces hechos desde la app de Android
+VITE_PUBLIC_URL=https://chaucha.vercel.app
 ```
 
 Obtén estos valores desde el dashboard de tu proyecto en [supabase.com](https://supabase.com).
