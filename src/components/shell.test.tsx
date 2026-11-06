@@ -25,6 +25,7 @@ function renderAt(path: string): void {
                     <Route path="/movimientos/nueva" element={<p>Formulario</p>} />
                     <Route path="/categorias" element={<p>Pantalla de categorías</p>} />
                     <Route path="/recurrentes/todas" element={<p>Configuración</p>} />
+                    <Route path="/deudas/nueva" element={<p>Nueva deuda</p>} />
                 </Route>
             </Routes>
         </MemoryRouter>,
@@ -32,6 +33,40 @@ function renderAt(path: string): void {
 }
 
 describe("the phone's bottom bar", () => {
+    it("registers more than a movement from the plus, a movement first, and closes on choosing one", async () => {
+        const events = userEvent.setup();
+        renderAt("/dashboard");
+
+        await events.click(screen.getByRole("button", { name: "Registrar" }));
+        const menu = screen.getByRole("navigation", { name: "Registrar" });
+        const choices = within(menu)
+            .getAllByRole("link")
+            .map((link) => link.getAttribute("href"));
+        expect(choices).toEqual([
+            "/movimientos/nueva",
+            "/deudas/nueva",
+            "/personas?nueva",
+            "/recurrentes/nueva",
+            "/cuotas/nueva",
+            "/ahorros/nuevo",
+        ]);
+
+        await events.click(within(menu).getByRole("link", { name: /Deuda/ }));
+        expect(screen.getByText("Nueva deuda")).toBeInTheDocument();
+        expect(screen.queryByRole("navigation", { name: "Registrar" })).toBeNull();
+    });
+
+    it("closes the plus's choices on Escape, without leaving the screen", async () => {
+        const events = userEvent.setup();
+        renderAt("/dashboard");
+
+        await events.click(screen.getByRole("button", { name: "Registrar" }));
+        await events.keyboard("{Escape}");
+
+        expect(screen.queryByRole("navigation", { name: "Registrar" })).toBeNull();
+        expect(screen.getByText("Pantalla de inicio")).toBeInTheDocument();
+    });
+
     it("keeps under Más what does not fit, and closes it on going to one", async () => {
         const events = userEvent.setup();
         renderAt("/dashboard");

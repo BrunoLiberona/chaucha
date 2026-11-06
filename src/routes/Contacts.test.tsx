@@ -272,6 +272,15 @@ describe("the circle", () => {
         expect(screen.getByLabelText("Nombre de la persona")).toHaveValue("");
     });
 
+    it("opens with the name field when the phone's plus asks for a new person", async () => {
+        const events = userEvent.setup();
+        renderAt("/personas?nueva");
+
+        expect(screen.getByLabelText("Nombre de la persona")).toHaveFocus();
+        await events.click(screen.getByRole("button", { name: "Cerrar" }));
+        expect(screen.queryByLabelText("Nombre de la persona")).not.toBeInTheDocument();
+    });
+
     it("keep the name field closed until asked for, so the list leads", () => {
         renderAt("/personas");
 
