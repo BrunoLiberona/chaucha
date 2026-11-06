@@ -309,6 +309,7 @@ Tres notas sobre el orden:
     - [x] Las instancias pendientes de una recurrencia con reparto cuentan como comprometido solo por la parte no adjudicada.
     - [x] Ver lo que las instancias futuras van a generar de deuda por persona, sin que esas deudas existan todavía como registros.
     - [x] Editar o eliminar un reparto afecta solo a las instancias que se paguen desde entonces; las deudas ya generadas no se modifican.
+    - [x] Programar un movimiento para un día puntual desde el formulario de un movimiento nuevo ("Para más adelante"): es una recurrencia de una sola repetición, que cuenta en el presupuesto del mes de su fecha, espera en Próximos pagos para registrarse como cualquier instancia y se lista aparte, como "Programados", en Configuración (decisión 156).
 
 - Verificación:
 
@@ -322,6 +323,8 @@ Tres notas sobre el orden:
     - [x] **Vencimientos por mes** (2026-11-03, decisión 142): la lista de instancias tiene arriba el control de período, "Vencimiento", que parte en "Todas" con la vista agrupada de siempre y ofrece un mes o un rango personalizado; con cualquiera de los dos no se pliega nada. El mes viaja en la URL (`?mes=`). Lo cubren `occurrenceFilters.test.ts` y `Occurrences.test.tsx`, que fallaban antes del cambio.
     - [x] **Próximos pagos y configuración** (2026-11-05, decisión 151): la sección se llama "Pagos recurrentes" y tiene dos pestañas, "Próximos pagos" y "Configuración"; la interfaz ya no dice instancia ni recurrencia. Cada pago edita solo su fecha y monto ("Editar solo este") y enlaza a su configuración, que al guardar vuelve a los próximos pagos. Los próximos pagos abren en el mes actual, con los atrasados de meses anteriores delante, y "Todas" queda en la URL como `mes=todos`. Lo cubren `occurrenceFilters.test.ts`, `Occurrences.test.tsx`, `RecurringEditor.test.tsx` y `shell.test.tsx`, que fallaban antes del cambio, y los 42 casos locales de Playwright.
     - [ ] **Prueba en el teléfono:** ver las dos pestañas y la barra inferior en la pestaña de configuración en un teléfono real.
+    - [x] **Movimientos programados, suite automatizada** (2026-11-06, decisión 156): `RecurringEditor.test.tsx` comprueba que "Para más adelante" guarda una recurrencia de una repetición pidiendo solo el día, sin la frecuencia ni el término, y vuelve a Próximos pagos; que el selector de tipo lleva a los otros formularios; y que uno guardado se abre como programado, sin pausar. `Recurring.test.tsx` comprueba que se listan aparte, con su día y si ya se registraron. Las cuatro pruebas fallaban antes del cambio.
+    - [ ] **Movimientos programados, prueba manual:** falta programar uno en el teléfono para el mes siguiente, verlo comprometido en el resumen de ese mes y registrarlo desde Próximos pagos.
     - [x] **Sincronización:** recurrencias e instancias suben y bajan desde RF12, y el choque del `UNIQUE (recurringTransactionId, scheduledDate)` se descarta sin error en `push_changes` (2026-10-14). `PAID` se deriva del pago y le gana a `SKIPPED` y a `PENDING`, en la nube y en cada dispositivo; sin pago vuelve a pendiente (2026-10-16, `sync_conflicts.test.sql`, `pull.test.ts`).
 
 ## RF8: Gestionar Personas

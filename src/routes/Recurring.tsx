@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { Alert, Button } from "../components/form";
 import { dayToText } from "../lib/dates";
 import { formatMoney } from "../lib/money";
-import { RECURRENCE_LABELS } from "../lib/recurrence";
+import { RECURRENCE_LABELS, isScheduledOnce } from "../lib/recurrence";
 import { timestampToDay } from "../lib/transactions";
 import { typeLabel } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
@@ -26,7 +26,8 @@ import { RecurringTabs } from "./Occurrences";
  * RF7: every recurring transaction of the user, each with its next due date
  * and how it repeats, and the way to pause or resume it without opening it.
  * The section opens on the upcoming payments; this is its other tab, where
- * what all the coming ones share is changed.
+ * what all the coming ones share is changed. Movements scheduled for one day
+ * (decision 156) are listed apart, below.
  */
 export default function Recurring(): JSX.Element | null {
     const user = useSession((s) => s.user);
@@ -52,6 +53,26 @@ export default function Recurring(): JSX.Element | null {
 
     const ready = [status, accountsStatus, typesStatus].every((s) => s === "ready");
     const today = timestampToDay(new Date().toISOString(), user.timezone);
+    const repeating = recurring.filter((candidate) => !isScheduledOnce(candidate));
+    const scheduled = recurring.filter(isScheduledOnce);
+
+    /**
+     * The row of one recurrence or scheduled movement, with its occurrences.
+     */
+    function row(candidate: RecurringTransaction): JSX.Element {
+        return (
+            <RecurringRow
+                key={candidate.id}
+                recurring={candidate}
+                occurrences={occurrences.filter(
+                    (occurrence) => occurrence.recurringTransactionId === candidate.id,
+                )}
+                accounts={accounts}
+                types={types}
+                today={today}
+            />
+        );
+    }
 
     return (
         <div className="p-4 sm:p-8">
@@ -70,35 +91,37 @@ export default function Recurring(): JSX.Element | null {
 
                 {!ready ? (
                     <p className="text-sm text-muted">Cargando…</p>
-                ) : recurring.length === 0 ? (
-                    <section className="rounded-2xl border border-line bg-surface p-6">
-                        <p className="text-sm text-ink-soft">
-                            Todavía no registras pagos recurrentes, como el arriendo o el sueldo.
-                        </p>
-                    </section>
                 ) : (
-                    <section className="rounded-2xl border border-line bg-surface">
-                        <p className="border-b border-line px-4 py-3 text-sm text-ink-soft">
-                            Cada uno arma sus próximos pagos. Si lo cambias, cambian los que vienen;
-                            los ya pagados, los omitidos y los que editaste uno por uno quedan como
-                            están.
-                        </p>
-                        <ul className="divide-y divide-line">
-                            {recurring.map((candidate) => (
-                                <RecurringRow
-                                    key={candidate.id}
-                                    recurring={candidate}
-                                    occurrences={occurrences.filter(
-                                        (occurrence) =>
-                                            occurrence.recurringTransactionId === candidate.id,
-                                    )}
-                                    accounts={accounts}
-                                    types={types}
-                                    today={today}
-                                />
-                            ))}
-                        </ul>
-                    </section>
+                    <>
+                        {repeating.length === 0 ? (
+                            <section className="rounded-2xl border border-line bg-surface p-6">
+                                <p className="text-sm text-ink-soft">
+                                    Todavía no registras pagos recurrentes, como el arriendo o el
+                                    sueldo.
+                                </p>
+                            </section>
+                        ) : (
+                            <section className="rounded-2xl border border-line bg-surface">
+                                <p className="border-b border-line px-4 py-3 text-sm text-ink-soft">
+                                    Cada uno arma sus próximos pagos. Si lo cambias, cambian los que
+                                    vienen; los ya pagados, los omitidos y los que editaste uno por
+                                    uno quedan como están.
+                                </p>
+                                <ul className="divide-y divide-line">{repeating.map(row)}</ul>
+                            </section>
+                        )}
+                        {scheduled.length > 0 && (
+                            <section
+                                aria-label="Programados"
+                                className="rounded-2xl border border-line bg-surface"
+                            >
+                                <h2 className="border-b border-line px-4 py-3 font-medium text-ink">
+                                    Programados
+                                </h2>
+                                <ul className="divide-y divide-line">{scheduled.map(row)}</ul>
+                            </section>
+                        )}
+                    </>
                 )}
             </div>
         </div>
@@ -128,6 +151,7 @@ function RecurringRow({
 
     const type = types.find((candidate) => candidate.id === recurring.typeId);
     const account = accounts.find((candidate) => candidate.id === recurring.accountId);
+    const once = isScheduledOnce(recurring);
     const pending = occurrences.filter((occurrence) => occurrence.status === "PENDING");
     const overdue = pending.filter((occurrence) => occurrence.date < today).length;
     const next = pending.find((occurrence) => occurrence.date >= today);
@@ -172,8 +196,9 @@ function RecurringRow({
                         <span className="truncate">{recurring.name}</span>
                     </p>
                     <p className="text-sm text-ink-soft">
-                        {RECURRENCE_LABELS[recurring.recurrence]} · desde el{" "}
-                        {dayToText(recurring.startDate)} · {ending}
+                        {once
+                            ? `Para el ${dayToText(recurring.startDate)}`
+                            : `${RECURRENCE_LABELS[recurring.recurrence]} · desde el ${dayToText(recurring.startDate)} · ${ending}`}
                     </p>
                     <p className="text-xs text-muted">
                         {type ? typeLabel(type, types) : ""}
@@ -187,9 +212,13 @@ function RecurringRow({
                         {formatMoney(recurring.amount, recurring.currency)}
                     </p>
                     <p className="text-xs text-muted">
-                        {recurring.status === "ACTIVE" && next
-                            ? `próximo el ${dayToText(next.date)}`
-                            : statusLabels[recurring.status]}
+                        {once
+                            ? pending.length > 0
+                                ? "Por registrar"
+                                : "Registrado"
+                            : recurring.status === "ACTIVE" && next
+                              ? `próximo el ${dayToText(next.date)}`
+                              : statusLabels[recurring.status]}
                     </p>
                     {overdue > 0 && (
                         <p className="text-xs font-medium text-pending">
@@ -198,7 +227,7 @@ function RecurringRow({
                     )}
                 </div>
             </div>
-            {recurring.status !== "FINISHED" && (
+            {!once && recurring.status !== "FINISHED" && (
                 <Button type="button" variant="ghost" onClick={() => void toggle()}>
                     {recurring.status === "PAUSED" ? "Reanudar" : "Pausar"}
                 </Button>

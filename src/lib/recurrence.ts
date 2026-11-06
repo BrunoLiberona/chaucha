@@ -30,6 +30,17 @@ export const OCCURRENCE_STATUS_LABELS: Record<OccurrenceStatus, string> = {
 };
 
 /**
+ * Whether a recurrence is a movement scheduled for one day (decision 156):
+ * a single repetition, which the user sees as scheduled rather than as a
+ * recurring payment.
+ */
+export function isScheduledOnce(
+    recurring: Pick<RecurringTransaction, "totalRepetitions">,
+): boolean {
+    return recurring.totalRepetitions === 1;
+}
+
+/**
  * How far ahead occurrences are materialized (decision 9): 12 months, the
  * least that shows a yearly recurrence before it is due.
  */
