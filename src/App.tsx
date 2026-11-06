@@ -1,11 +1,13 @@
 import type { JSX } from "react";
 import { lazy, Suspense, useEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { CatchUpGate } from "./components/catchUp";
 import { ScrollKeeper } from "./components/scroll";
 import { Shell } from "./components/shell";
 import { onAuthChange } from "./services/auth";
 import { readPendingInvite } from "./lib/pendingInvite";
 import { onOtherTabs, startOver } from "./lib/tabs";
+import { startPush } from "./services/pushNotifications";
 import { startSync } from "./services/sync";
 import AccountEditor from "./routes/AccountEditor";
 import Accounts from "./routes/Accounts";
@@ -144,6 +146,29 @@ function ResumeInvite(): null {
 }
 
 /**
+ * RF12b. In the Android app, receives the push notifications of the account
+ * signed in (decision 152), opening `/avisos` from the one the user taps.
+ */
+function PushReceiver(): null {
+    const isSignedIn = useSession((s) => s.isSignedIn);
+    const navigate = useNavigate();
+
+    // What was tapped is shown once its row came down, not before.
+    useEffect(
+        () =>
+            isSignedIn
+                ? startPush((route) => {
+                      void useSync.getState().catchUp();
+                      void navigate(route);
+                  })
+                : undefined,
+        [isSignedIn, navigate],
+    );
+
+    return null;
+}
+
+/**
  * Application root: boots the session and defines the route map.
  */
 function App(): JSX.Element {
@@ -161,16 +186,30 @@ function App(): JSX.Element {
     // RF12: while an account backs the device, its changes keep going up. Not
     // `isSignedIn`: opened offline, the session cannot be confirmed and the
     // app starts as local, but its writes still have to go up on reconnecting.
-    useEffect(
-        () =>
-            accountUid
-                ? startSync({
-                      pulled: reloadAfterPull,
-                      status: (status) => void useSync.getState().update(status),
-                  })
-                : undefined,
-        [accountUid],
-    );
+    useEffect(() => {
+        if (!accountUid) return undefined;
+        const stop = startSync({
+            pulled: reloadAfterPull,
+            status: (status) => void useSync.getState().update(status),
+        });
+
+        // The screens wait for the first turn (decision 154), and again when
+        // the app comes back after a while away, which is when others wrote.
+        void useSync.getState().catchUp();
+        let hiddenAt = 0;
+        const onVisibility = (): void => {
+            if (document.visibilityState === "hidden") hiddenAt = Date.now();
+            else if (hiddenAt > 0 && Date.now() - hiddenAt > 60_000) {
+                void useSync.getState().catchUp();
+            }
+        };
+        document.addEventListener("visibilitychange", onVisibility);
+
+        return () => {
+            stop();
+            document.removeEventListener("visibilitychange", onVisibility);
+        };
+    }, [accountUid]);
 
     // Signing out in another tab wiped the replica this one still holds in
     // memory: starting over is the only way back to what is on the device.
@@ -186,104 +225,107 @@ function App(): JSX.Element {
         <BrowserRouter>
             <ScrollKeeper />
             <ResumeInvite />
-            <Routes>
-                <Route path="/" element={<Navigate to="/dashboard" replace />} />
-                <Route
-                    path="/bienvenida"
-                    element={
-                        <RequireNoUser>
-                            <Onboarding />
-                        </RequireNoUser>
-                    }
-                />
-                <Route
-                    path="/confirmar"
-                    element={
-                        <RequireLockedSignUp>
-                            <ConfirmEmail />
-                        </RequireLockedSignUp>
-                    }
-                />
-                <Route
-                    path="/entrar"
-                    element={
-                        <RequireSignedOut>
-                            <SignIn />
-                        </RequireSignedOut>
-                    }
-                />
-                <Route
-                    path="/recuperar"
-                    element={
-                        <RequireSignedOut>
-                            <ForgotPassword />
-                        </RequireSignedOut>
-                    }
-                />
-                {/* Unguarded: the recovery link may open on a device with no user yet,
-                    and the screen itself tells a valid link from an expired one. */}
-                <Route path="/restablecer" element={<ResetPassword />} />
-                <Route
-                    element={
-                        <RequireUser>
-                            <Shell />
-                        </RequireUser>
-                    }
-                >
-                    <Route path="/dashboard" element={<Dashboard />} />
-                    <Route path="/cuentas" element={<Accounts />} />
-                    <Route path="/cuentas/nueva" element={<AccountEditor />} />
-                    <Route path="/cuentas/:id" element={<AccountEditor />} />
-                    <Route path="/cuentas/:id/facturaciones" element={<Statements />} />
-                    <Route path="/facturaciones" element={<StatementCards />} />
-                    <Route path="/facturaciones/:id" element={<StatementDetail />} />
-                    <Route path="/categorias" element={<TransactionTypes />} />
-                    <Route path="/categorias/nueva" element={<TransactionTypeEditor />} />
-                    <Route path="/categorias/:id" element={<TransactionTypeEditor />} />
-                    <Route path="/movimientos" element={<Transactions />} />
-                    <Route path="/movimientos/nueva" element={<TransactionEditor />} />
-                    <Route path="/movimientos/traspasos/nuevo" element={<TransferEditor />} />
-                    <Route path="/movimientos/traspasos/:id" element={<TransferEditor />} />
-                    <Route path="/movimientos/:id" element={<TransactionEditor />} />
-                    <Route path="/recurrentes" element={<Occurrences />} />
-                    <Route path="/recurrentes/nueva" element={<RecurringEditor />} />
-                    <Route path="/recurrentes/todas" element={<Recurring />} />
-                    <Route path="/recurrentes/:id" element={<RecurringEditor />} />
-                    <Route path="/deudas" element={<Debts />} />
-                    <Route path="/deudas/nueva" element={<DebtEditor />} />
-                    <Route path="/deudas/:id" element={<DebtEditor />} />
-                    <Route path="/ahorros" element={<Savings />} />
-                    <Route path="/ahorros/nuevo" element={<SavingEditor />} />
-                    <Route path="/ahorros/:id" element={<SavingEditor />} />
-                    <Route path="/cuotas" element={<Installments />} />
-                    <Route path="/cuotas/nueva" element={<InstallmentEditor />} />
-                    <Route path="/cuotas/:id" element={<InstallmentEditor />} />
-                    <Route path="/personas" element={<Contacts />} />
-                    <Route path="/personas/:id" element={<ContactEditor />} />
-                    <Route path="/ajustes" element={<Settings />} />
-                    <Route path="/sincronizacion" element={<Sync />} />
-                    <Route path="/avisos" element={<Notifications />} />
-                </Route>
-                <Route
-                    path="/conectar"
-                    element={
-                        // Open without a user too: it asks for an account first
-                        // and keeps the invitation meanwhile (decision 121).
-                        <Connect />
-                    }
-                />
-                {Design && (
+            <PushReceiver />
+            <CatchUpGate>
+                <Routes>
+                    <Route path="/" element={<Navigate to="/dashboard" replace />} />
                     <Route
-                        path="/diseno"
+                        path="/bienvenida"
                         element={
-                            <Suspense fallback={<Loading />}>
-                                <Design />
-                            </Suspense>
+                            <RequireNoUser>
+                                <Onboarding />
+                            </RequireNoUser>
                         }
                     />
-                )}
-                <Route path="*" element={<Navigate to="/dashboard" replace />} />
-            </Routes>
+                    <Route
+                        path="/confirmar"
+                        element={
+                            <RequireLockedSignUp>
+                                <ConfirmEmail />
+                            </RequireLockedSignUp>
+                        }
+                    />
+                    <Route
+                        path="/entrar"
+                        element={
+                            <RequireSignedOut>
+                                <SignIn />
+                            </RequireSignedOut>
+                        }
+                    />
+                    <Route
+                        path="/recuperar"
+                        element={
+                            <RequireSignedOut>
+                                <ForgotPassword />
+                            </RequireSignedOut>
+                        }
+                    />
+                    {/* Unguarded: the recovery link may open on a device with no user yet,
+                        and the screen itself tells a valid link from an expired one. */}
+                    <Route path="/restablecer" element={<ResetPassword />} />
+                    <Route
+                        element={
+                            <RequireUser>
+                                <Shell />
+                            </RequireUser>
+                        }
+                    >
+                        <Route path="/dashboard" element={<Dashboard />} />
+                        <Route path="/cuentas" element={<Accounts />} />
+                        <Route path="/cuentas/nueva" element={<AccountEditor />} />
+                        <Route path="/cuentas/:id" element={<AccountEditor />} />
+                        <Route path="/cuentas/:id/facturaciones" element={<Statements />} />
+                        <Route path="/facturaciones" element={<StatementCards />} />
+                        <Route path="/facturaciones/:id" element={<StatementDetail />} />
+                        <Route path="/categorias" element={<TransactionTypes />} />
+                        <Route path="/categorias/nueva" element={<TransactionTypeEditor />} />
+                        <Route path="/categorias/:id" element={<TransactionTypeEditor />} />
+                        <Route path="/movimientos" element={<Transactions />} />
+                        <Route path="/movimientos/nueva" element={<TransactionEditor />} />
+                        <Route path="/movimientos/traspasos/nuevo" element={<TransferEditor />} />
+                        <Route path="/movimientos/traspasos/:id" element={<TransferEditor />} />
+                        <Route path="/movimientos/:id" element={<TransactionEditor />} />
+                        <Route path="/recurrentes" element={<Occurrences />} />
+                        <Route path="/recurrentes/nueva" element={<RecurringEditor />} />
+                        <Route path="/recurrentes/todas" element={<Recurring />} />
+                        <Route path="/recurrentes/:id" element={<RecurringEditor />} />
+                        <Route path="/deudas" element={<Debts />} />
+                        <Route path="/deudas/nueva" element={<DebtEditor />} />
+                        <Route path="/deudas/:id" element={<DebtEditor />} />
+                        <Route path="/ahorros" element={<Savings />} />
+                        <Route path="/ahorros/nuevo" element={<SavingEditor />} />
+                        <Route path="/ahorros/:id" element={<SavingEditor />} />
+                        <Route path="/cuotas" element={<Installments />} />
+                        <Route path="/cuotas/nueva" element={<InstallmentEditor />} />
+                        <Route path="/cuotas/:id" element={<InstallmentEditor />} />
+                        <Route path="/personas" element={<Contacts />} />
+                        <Route path="/personas/:id" element={<ContactEditor />} />
+                        <Route path="/ajustes" element={<Settings />} />
+                        <Route path="/sincronizacion" element={<Sync />} />
+                        <Route path="/avisos" element={<Notifications />} />
+                    </Route>
+                    <Route
+                        path="/conectar"
+                        element={
+                            // Open without a user too: it asks for an account first
+                            // and keeps the invitation meanwhile (decision 121).
+                            <Connect />
+                        }
+                    />
+                    {Design && (
+                        <Route
+                            path="/diseno"
+                            element={
+                                <Suspense fallback={<Loading />}>
+                                    <Design />
+                                </Suspense>
+                            }
+                        />
+                    )}
+                    <Route path="*" element={<Navigate to="/dashboard" replace />} />
+                </Routes>
+            </CatchUpGate>
         </BrowserRouter>
     );
 }
@@ -297,8 +339,8 @@ function App(): JSX.Element {
  * wrote it, and would finish with what was there before: it loads again once
  * that load is done.
  */
-function reloadAfterPull(): void {
-    void useSession.getState().reloadUser();
+async function reloadAfterPull(): Promise<void> {
+    const reloads: Promise<void>[] = [useSession.getState().reloadUser()];
     const stores: ReloadableStore[] = [
         useAccounts,
         useTransactionTypes,
@@ -313,14 +355,23 @@ function reloadAfterPull(): void {
     ];
     for (const store of stores) {
         const { status, load } = store.getState();
-        if (status === "ready") void load();
+        if (status === "ready") reloads.push(load());
         if (status !== "loading") continue;
-        const stop = store.subscribe((state) => {
-            if (state.status !== "ready") return;
-            stop();
-            void state.load();
-        });
+        reloads.push(
+            new Promise((resolve) => {
+                const stop = store.subscribe((state) => {
+                    if (state.status === "loading") return;
+                    stop();
+                    // A first load that failed leaves nothing to bring up to date.
+                    if (state.status === "ready") void state.load().finally(resolve);
+                    else resolve();
+                });
+            }),
+        );
     }
+
+    // Whoever waits for the turn sees the screens once they caught up.
+    await Promise.allSettled(reloads);
 }
 
 /** What `reloadAfterPull` needs of a list's store. */

@@ -194,6 +194,11 @@ export function startSync(handlers: SyncHandlers): () => void {
     let again = false;
     let retryRefused = true;
     let current: SyncStatus = navigator.onLine ? "idle" : "offline";
+    // Who waits for a turn to end: those of the turn running, while it has
+    // not pulled yet, and those of the next one.
+    let waitingThis: (() => void)[] = [];
+    let waitingNext: (() => void)[] = [];
+    let pulling = false;
 
     /** Records and tells how the loop is doing. */
     function report(status: SyncStatus): void {
@@ -210,6 +215,9 @@ export function startSync(handlers: SyncHandlers): () => void {
             again = true;
             return;
         }
+        waitingThis = waitingNext;
+        waitingNext = [];
+        pulling = true;
         running = exclusive(async () => {
             const user = await getCurrentUser();
             if (!user?.uid || !(await getSession())) return;
@@ -217,9 +225,11 @@ export function startSync(handlers: SyncHandlers): () => void {
             await restoreClockOffset();
             await enqueueReplica(user.id);
             if ((await pullChanges()).applied > 0) {
-                handlers.pulled();
+                // The screens show what came down before anyone waiting is let go.
+                await handlers.pulled();
                 tellOtherTabs("pulled");
             }
+            pulling = false;
             await pushPending(retryRefused);
             retryRefused = false;
             await db.syncState.put({ key: "lastSynced", value: new Date().toISOString() });
@@ -231,6 +241,9 @@ export function startSync(handlers: SyncHandlers): () => void {
             })
             .finally(() => {
                 running = null;
+                pulling = false;
+                for (const done of waitingThis) done();
+                waitingThis = [];
                 if (again) {
                     again = false;
                     run();
@@ -264,7 +277,7 @@ export function startSync(handlers: SyncHandlers): () => void {
 
     const stopWrites = onSyncedWrite(soon);
     const stopTabs = onOtherTabs((message) => {
-        if (message === "pulled") handlers.pulled();
+        if (message === "pulled") void handlers.pulled();
     });
     const every = setInterval(run, 60_000);
     window.addEventListener("online", run);
@@ -274,6 +287,15 @@ export function startSync(handlers: SyncHandlers): () => void {
     requestTurn = () => {
         retryRefused = true;
         run();
+    };
+    awaitTurn = (done) => {
+        // A turn that has not pulled yet brings down what is new; one past
+        // its pull does not, so the next one does.
+        if (running && pulling) waitingThis.push(done);
+        else {
+            waitingNext.push(done);
+            run();
+        }
     };
     report(current);
     run();
@@ -288,13 +310,15 @@ export function startSync(handlers: SyncHandlers): () => void {
         window.removeEventListener("focus", run);
         document.removeEventListener("visibilitychange", onVisible);
         requestTurn = null;
+        awaitTurn = null;
+        for (const done of [...waitingThis, ...waitingNext]) done();
     };
 }
 
 /** What the sync loop tells the app. */
 export interface SyncHandlers {
     /** A pull changed the replica, in this tab or another: reload the screens. */
-    pulled: () => void;
+    pulled: () => void | Promise<void>;
     /** How the loop is doing; also after each write, since what is pending changed. */
     status: (status: SyncStatus) => void;
 }
@@ -306,6 +330,7 @@ export interface SyncHandlers {
 export type SyncStatus = "offline" | "syncing" | "idle";
 
 let requestTurn: (() => void) | null = null;
+let awaitTurn: ((done: () => void) => void) | null = null;
 
 /**
  * Runs a turn now, also retrying what the cloud refused before: what the
@@ -313,6 +338,18 @@ let requestTurn: (() => void) | null = null;
  */
 export function syncNow(): void {
     requestTurn?.();
+}
+
+/**
+ * Runs a turn that brings down what is new, and settles once it ended and the
+ * screens show what came down, or failed. Settles at once when no loop runs,
+ * as in local mode.
+ */
+export function syncAndWait(): Promise<void> {
+    return new Promise((resolve) => {
+        if (awaitTurn) awaitTurn(resolve);
+        else resolve();
+    });
 }
 
 /**

@@ -15,7 +15,7 @@ import { defineConfig, globalIgnores } from "eslint/config";
  */
 export default defineConfig([
     // `coverage` is the report `npm run test:coverage` generates, not source.
-    globalIgnores(["dist", "node_modules", "supabase/**", "coverage"]),
+    globalIgnores(["dist", "node_modules", "supabase/**", "coverage", "android"]),
 
     {
         files: ["src/**/*.{ts,tsx}"],

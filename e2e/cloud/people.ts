@@ -1,5 +1,5 @@
 import { expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { createAccountInCloud } from "./stack";
+import { createAccountInCloud, waitsForTheCloud } from "./stack";
 
 /**
  * RF12b. Two users of the App in real browsers against the local stack, each
@@ -22,6 +22,7 @@ export async function aUser(browser: Browser, origin: string, name: string): Pro
     const { email, password } = await createAccountInCloud();
     const context = await browser.newContext({ baseURL: origin });
     const page = await context.newPage();
+    await waitsForTheCloud(page);
 
     await page.goto("/");
     await page.getByRole("button", { name: /Usar sin cuenta/ }).click();

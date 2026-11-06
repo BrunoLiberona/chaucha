@@ -50,8 +50,12 @@
         color-scheme: light;
     }
 
+    /* The Android app draws behind the status bar and the gesture bar, so
+       the page keeps its own color there and its content out of them. On
+       the web both insets are 0 but on an iPhone's notch. */
     body {
         @apply bg-canvas text-ink antialiased;
+        padding-top: env(safe-area-inset-top);
     }
 
     /* Every collapsible block opens the same way: its title on the left and

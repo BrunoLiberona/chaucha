@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { Capacitor } from "@capacitor/core";
 import {
     acceptInvite,
     cancelInvite,
@@ -63,6 +64,17 @@ describe("createInvite", () => {
         });
         expect(link).toBe(`${window.location.origin}/conectar#abc123`);
         expect(syncNow).toHaveBeenCalled();
+    });
+
+    it("points the link to the deployed site from the Android app, whose own origin leads nowhere", async () => {
+        // Inside the app the page is https://localhost: a link with that origin
+        // would open nothing on the other person's phone.
+        vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+        rpc.mockResolvedValue({ data: "abc123", error: null });
+
+        const link = await createInvite(pauly);
+
+        expect(link).toBe("https://chaucha.vercel.app/conectar#abc123");
     });
 });
 

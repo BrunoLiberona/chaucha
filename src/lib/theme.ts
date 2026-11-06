@@ -1,3 +1,5 @@
+import { Capacitor, SystemBars, SystemBarsStyle } from "@capacitor/core";
+
 /**
  * Light or dark (decision 123). By default the app follows the device, and
  * the user can fix either one in Settings. The choice belongs to the device,
@@ -40,7 +42,8 @@ export function chooseTheme(choice: ThemeChoice): void {
 
 /**
  * Paints the page in the theme `choice` resolves to, and gives the browser's
- * bar the page's own background.
+ * bar the page's own background. In the Android app, which draws behind the
+ * system bars, their icons turn dark on the light theme and light on the dark.
  */
 export function applyTheme(choice: ThemeChoice = readTheme()): void {
     const dark = choice === "dark" || (choice === "system" && matchMedia(DARK_QUERY).matches);
@@ -50,6 +53,12 @@ export function applyTheme(choice: ThemeChoice = readTheme()): void {
         .getPropertyValue("--color-canvas")
         .trim();
     if (canvas) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", canvas);
+
+    if (Capacitor.isNativePlatform()) {
+        void SystemBars.setStyle({
+            style: dark ? SystemBarsStyle.Dark : SystemBarsStyle.Light,
+        }).catch(() => undefined);
+    }
 }
 
 /**

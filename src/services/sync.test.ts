@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { PostgrestError, type Session, type SupabaseClient } from "@supabase/supabase-js";
-import { AccountWithoutUserError, adoptSession, pushUser, startSync, syncNow } from "./sync";
+import {
+    AccountWithoutUserError,
+    adoptSession,
+    pushUser,
+    startSync,
+    syncAndWait,
+    syncNow,
+} from "./sync";
 import { getSupabase, requireSupabase } from "../lib/supabase";
 import { db } from "../lib/db";
 import { createAccount } from "../repositories/accounts";
@@ -550,6 +557,71 @@ describe("startSync", () => {
         });
         otherTab.close();
         expect(onPulled).toHaveBeenCalledTimes(1);
+    });
+
+    it("lets whoever waits for a turn in only once what came down is on the screens", async () => {
+        // Decision 154: a notification opens /avisos once its row is there,
+        // not with what the screens held before.
+        const cloud = fakeCloud(
+            {
+                accounts: [
+                    {
+                        id: "cloud-account",
+                        user_id: user.id,
+                        name: "Cuenta en la nube",
+                        institution: "BancoEstado",
+                        type: "SIGHT",
+                        currency: "CLP",
+                        initial_balance: 0,
+                        credit_limit: null,
+                        statement_closing_day: null,
+                        payment_due_day: null,
+                        payment_account_id: null,
+                        created_at: "2026-09-01T10:00:00+00:00",
+                        updated_at: "2026-09-01T10:00:00+00:00",
+                        deleted_at: null,
+                        synced_at: "2026-09-01T10:00:01+00:00",
+                    },
+                ],
+            },
+            rpc,
+        );
+        vi.mocked(requireSupabase).mockReturnValue(cloud.client);
+        let reloaded: () => void = () => undefined;
+        onPulled.mockReturnValue(
+            new Promise<void>((resolve) => {
+                reloaded = resolve;
+            }),
+        );
+        let settled = false;
+
+        stop = startSync({ pulled: onPulled, status: onStatus });
+        void syncAndWait().then(() => {
+            settled = true;
+        });
+
+        await vi.waitFor(() => {
+            expect(onPulled).toHaveBeenCalled();
+        });
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(settled).toBe(false);
+
+        reloaded();
+        await vi.waitFor(() => {
+            expect(settled).toBe(true);
+        });
+        expect(await db.accounts.get("cloud-account")).toBeDefined();
+    });
+
+    it("lets whoever waits in at once without a loop, as in local mode", async () => {
+        await expect(syncAndWait()).resolves.toBeUndefined();
+    });
+
+    it("lets whoever waits in when the cloud does not answer, rather than holding them", async () => {
+        rpc.mockRejectedValue(new Error("Failed to fetch"));
+        stop = startSync({ pulled: onPulled, status: onStatus });
+
+        await expect(syncAndWait()).resolves.toBeUndefined();
     });
 
     it("uploads nothing without a session, rather than having every row refused", async () => {

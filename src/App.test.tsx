@@ -31,7 +31,11 @@ vi.mock("./services/auth", () => ({
 }));
 
 // The sync loop has its own tests; here only what the app hands it matters.
-vi.mock("./services/sync", () => ({ startSync: vi.fn(() => () => undefined) }));
+vi.mock("./services/sync", () => ({
+    startSync: vi.fn(() => () => undefined),
+    syncAndWait: vi.fn(() => Promise.resolve()),
+    syncNow: vi.fn(),
+}));
 
 // jsdom cannot navigate; what matters is that the app starts over.
 vi.mock("./lib/tabs", async (original) => ({
@@ -268,7 +272,7 @@ describe("with an account signed in", () => {
         useInstallments.setState({ load: idle });
 
         const [handlers] = vi.mocked(startSync).mock.lastCall ?? [];
-        handlers?.pulled();
+        void handlers?.pulled();
 
         expect(reloadUser).toHaveBeenCalled();
         expect(reloadTransactions).toHaveBeenCalled();
@@ -297,7 +301,7 @@ describe("with an account signed in", () => {
         useRecurring.setState({ status: "loading", load: loadRecurring });
 
         const [handlers] = vi.mocked(startSync).mock.lastCall ?? [];
-        handlers?.pulled();
+        void handlers?.pulled();
         expect(loadRecurring).not.toHaveBeenCalled();
 
         useRecurring.setState({ status: "ready" });

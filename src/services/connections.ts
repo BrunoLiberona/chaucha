@@ -1,4 +1,5 @@
 import { requireSupabase } from "../lib/supabase";
+import { publicOrigin } from "../lib/platform";
 import type { Contact } from "../types";
 import { toRemoteRow } from "./rows";
 import { syncNow } from "./sync";
@@ -26,7 +27,7 @@ export interface InvitePreview {
  */
 export async function createInvite(contact: Contact): Promise<string> {
     const token = await call<string>("create_invite", { contact: toRemoteRow(contact) });
-    return `${window.location.origin}/conectar#${token}`;
+    return `${publicOrigin()}/conectar#${token}`;
 }
 
 /**

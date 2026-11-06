@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The primary of src/index.css, for the notification icon's tint. -->
+    <color name="chaucha_primary">#1F5C4D</color>
+</resources>

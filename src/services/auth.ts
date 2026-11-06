@@ -1,4 +1,5 @@
 import { getSupabase, requireSupabase } from "../lib/supabase";
+import { publicOrigin } from "../lib/platform";
 import { isAuthApiError, isAuthSessionMissingError, type Session } from "@supabase/supabase-js";
 
 /**
@@ -85,7 +86,7 @@ export async function signIn(email: string, password: string): Promise<Session> 
 export async function requestPasswordReset(email: string): Promise<void> {
     const supabase = requireSupabase();
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: `${window.location.origin}/restablecer`,
+        redirectTo: `${publicOrigin()}/restablecer`,
     });
     if (error) throw explainRateLimit(error);
 }

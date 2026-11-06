@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { confirmationLink, emailsTo, signUpInCloud } from "./stack";
+import { confirmationLink, emailsTo, signUpInCloud, waitsForTheCloud } from "./stack";
 
 /**
  * RF1's sign-up confirmation in real browsers against the local stack, with
@@ -16,7 +16,9 @@ const ORIGIN = "http://localhost:5176";
  */
 async function newBrowser(browser: Browser): Promise<Page> {
     const context = await browser.newContext({ baseURL: ORIGIN });
-    return context.newPage();
+    const page = await context.newPage();
+    await waitsForTheCloud(page);
+    return page;
 }
 
 /**
