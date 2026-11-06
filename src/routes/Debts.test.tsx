@@ -376,6 +376,50 @@ describe("going back to the list", () => {
     });
 });
 
+describe("a new debt the user owes (decision 160)", () => {
+    it("says the one who lent should register it from their app, with a way to invite them", async () => {
+        const events = userEvent.setup();
+        renderAt("/deudas/nueva");
+
+        await events.click(screen.getByText("Debo yo"));
+        expect(screen.getByText(/Lo mejor es que quien te prestó la anote/)).toBeInTheDocument();
+        await events.selectOptions(screen.getByLabelText("Persona"), "ana");
+
+        expect(screen.getByText(/la anote desde su app/)).toHaveTextContent(
+            "Lo mejor es que Ana la anote desde su app",
+        );
+        expect(screen.getByRole("link", { name: "Invitar a Ana a la App" })).toHaveAttribute(
+            "href",
+            "/personas/ana",
+        );
+    });
+
+    it("warns that a connected person may have registered it already, so it is not counted twice", async () => {
+        const events = userEvent.setup();
+        useContacts.setState({
+            contacts: [aContact("ana", "Ana", { status: "ACCEPTED", linkedUserId: "user-ana" })],
+        });
+        renderAt("/deudas/nueva");
+
+        await events.click(screen.getByText("Debo yo"));
+        await events.selectOptions(screen.getByLabelText("Persona"), "ana");
+
+        expect(screen.getByText(/está conectada contigo/)).toHaveTextContent(
+            "No la anotes de nuevo, o quedaría dos veces.",
+        );
+        expect(screen.queryByRole("link", { name: /Invitar/ })).not.toBeInTheDocument();
+    });
+
+    it("says nothing of it for a debt owed to the user, which is theirs to register", async () => {
+        const events = userEvent.setup();
+        renderAt("/deudas/nueva");
+
+        await events.click(screen.getByText("Me deben"));
+
+        expect(screen.queryByText(/la anote desde su app/)).not.toBeInTheDocument();
+    });
+});
+
 describe("a new debt", () => {
     it("is registered with what the user typed, and goes back to the list", async () => {
         const events = userEvent.setup();

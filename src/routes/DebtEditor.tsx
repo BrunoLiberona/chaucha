@@ -41,7 +41,15 @@ import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, Contact, Debt, DebtPaymentNotice, TransactionType, User } from "../types";
 import { ContactSelect } from "../components/contactSelect";
-import { BackLink, Badge, PageHeader, PencilIcon, Segmented, TrashIcon } from "../components/ui";
+import {
+    BackLink,
+    Badge,
+    MoreLink,
+    PageHeader,
+    PencilIcon,
+    Segmented,
+    TrashIcon,
+} from "../components/ui";
 import { buttonClass } from "../lib/styles";
 
 /**
@@ -827,7 +835,10 @@ function DebtForm({
         defaultValues: initial,
     });
     const busy = isSaving(isSubmitting, isSubmitSuccessful, message);
-    const [direction, currency] = useWatch({ control, name: ["direction", "currency"] });
+    const [direction, currency, chosenId] = useWatch({
+        control,
+        name: ["direction", "currency", "contactId"],
+    });
     const cancelled = debt?.status === "CANCELLED";
 
     // Active people, plus the debt's own if they were deleted since.
@@ -933,6 +944,10 @@ function DebtForm({
                             </Select>
                         </Field>
                     </div>
+
+                    {!debt && direction === "PAYABLE" && (
+                        <PayableHint contact={people.find((contact) => contact.id === chosenId)} />
+                    )}
 
                     <div className="grid gap-4 sm:grid-cols-2">
                         <Field label={`Monto (${currency})`} error={errors.amount?.message}>
@@ -1102,6 +1117,41 @@ function formatRate(rate: number): string {
         maximumFractionDigits: 6,
         useGrouping: false,
     }).format(rate);
+}
+
+/**
+ * What a new debt the user owes should say first (decision 160): the one who
+ * lent is the one who should register it, from their own app, so it reaches
+ * the user to accept and both see every payment. A connected person may have
+ * done so already, and registering it again would count it twice; anyone
+ * else can be invited from their page.
+ */
+function PayableHint({ contact }: { contact: Contact | undefined }): JSX.Element {
+    if (contact?.status === "ACCEPTED") {
+        return (
+            <Alert tone="info">
+                <strong>{contact.name}</strong> está conectada contigo: si ya la anotó, te llega a
+                Avisos para aceptarla. No la anotes de nuevo, o quedaría dos veces.
+            </Alert>
+        );
+    }
+
+    return (
+        <Alert tone="info">
+            <p>
+                Lo mejor es que {contact ? <strong>{contact.name}</strong> : "quien te prestó"} la
+                anote desde su app: te llega a ti para aceptarla, y lo que pague cada uno lo ve el
+                otro.
+            </p>
+            {contact && (
+                <p className="mt-2">
+                    <MoreLink to={`/personas/${contact.id}`}>
+                        Invitar a {contact.name} a la App
+                    </MoreLink>
+                </p>
+            )}
+        </Alert>
+    );
 }
 
 /**
