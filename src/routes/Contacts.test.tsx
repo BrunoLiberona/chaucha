@@ -520,6 +520,27 @@ describe("a person's account in the App", () => {
         expect(screen.getByText("http://localhost/conectar#abc")).toBeInTheDocument();
     });
 
+    it("sends the link with a message of the user's, which they can change first", async () => {
+        const events = userEvent.setup();
+        useContacts.setState({
+            invite: vi.fn().mockResolvedValue("http://localhost/conectar#abc"),
+        });
+        renderAt("/personas/ana");
+
+        await events.click(screen.getByRole("button", { name: "Invitar a la App" }));
+        const note = screen.getByLabelText(/^Mensaje/);
+        expect((note as HTMLTextAreaElement).value).toMatch(/^Hola Ana, te invito a Chaucha/);
+        await events.clear(note);
+        await events.type(note, "Bájate esta app");
+        await events.click(screen.getByRole("button", { name: "Compartir" }));
+
+        // jsdom has no share sheet, so it is copied, as in such a browser.
+        expect(await navigator.clipboard.readText()).toBe(
+            "Bájate esta app\nhttp://localhost/conectar#abc",
+        );
+        expect(screen.getByRole("status")).toHaveTextContent(/Mensaje copiado/);
+    });
+
     it("says why the invitation could not be made", async () => {
         const events = userEvent.setup();
         useContacts.setState({

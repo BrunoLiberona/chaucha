@@ -139,6 +139,7 @@ cd android && ./gradlew assembleDebug # deja el APK en android/app/build/outputs
 El APK se instala copiándolo al teléfono y abriéndolo (hay que permitir instalar apps de fuentes desconocidas), o con `adb install -r` con el teléfono conectado por USB y la depuración activada. Se instala encima del anterior sin perder datos.
 
 - **Firma:** va firmado con la clave de debug (`~/.android/debug.keystore`), la misma en este equipo y en el secreto del workflow. Android acepta un APK encima de otro solo si los firma la misma clave, así que esa clave se respalda y no se regenera. Con otra clave habría que desinstalar la app, y con ella se perdería lo que no haya subido a la nube.
+- **Enlaces de la app (App Links):** un enlace de invitación (`https://chaucha.vercel.app/conectar#…`) se abre en la app si está instalada (decisión 159). Android lo verifica contra `public/.well-known/assetlinks.json`, que lleva la huella SHA-256 de esa misma clave (`keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android`). Si la clave cambiara, la huella también: sin actualizarla, los enlaces siguen abriendo el navegador.
 - **Versión:** sale de git (`android/app/build.gradle`). `versionCode` es la cantidad de commits y `versionName` lleva el commit, por ejemplo `1.290 (cd219dc)`. En el teléfono se ve en *Ajustes → Apps → Chaucha*. Un APK de un commit más nuevo siempre se instala encima. Uno más viejo no, porque Android no deja bajar de versión.
 
 ### Cuándo hace falta un APK nuevo

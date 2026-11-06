@@ -23,6 +23,7 @@ import {
     type User,
 } from "../types";
 import { BackLink, PageHeader, TrashIcon } from "../components/ui";
+import { shareMessage } from "../lib/share";
 
 /**
  * RF8: one person of the circle (`/personas/:id`). Their name, their
@@ -467,7 +468,9 @@ function ContactDebts({
 
 /**
  * The person's connection to an account of the App (RF8, RF12b): inviting
- * them with a one-time link (decision 110), the invitation waiting for an
+ * them with a one-time link (decision 110), sent with a message of the
+ * user's through the system's share sheet (decision 159), the invitation
+ * waiting for an
  * answer, what they may do to the user once linked, and unlinking them. All of
  * it needs the cloud; the link comes back down with the next pull.
  */
@@ -487,6 +490,9 @@ function ContactConnection({
     );
     const [link, setLink] = useState<string | null>(null);
     const [copied, setCopied] = useState(false);
+    const [note, setNote] = useState(
+        `Hola ${contact.name}, te invito a Chaucha para que llevemos juntos lo que nos debemos: lo que anote uno le llega al otro. Ábrelo desde este enlace, que sirve una vez y vence en 7 días:`,
+    );
     const [confirming, setConfirming] = useState(false);
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(
@@ -562,19 +568,47 @@ function ContactConnection({
                 </Field>
 
                 {link && (
-                    <div className="space-y-2 rounded-lg border border-line bg-subtle p-3 text-sm">
-                        <p className="text-ink-soft">Mándale este enlace:</p>
+                    <div className="space-y-3 rounded-lg border border-line bg-subtle p-3 text-sm">
+                        <Field label="Mensaje" hint="El enlace va al final.">
+                            <textarea
+                                value={note}
+                                rows={4}
+                                maxLength={500}
+                                className="w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-ink outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/15"
+                                onChange={(event) => {
+                                    setNote(event.target.value);
+                                }}
+                            />
+                        </Field>
                         <p className="font-mono text-xs break-all text-ink">{link}</p>
-                        <Button
-                            variant="secondary"
-                            onClick={() =>
-                                void navigator.clipboard.writeText(link).then(() => {
-                                    setCopied(true);
-                                })
-                            }
-                        >
-                            {copied ? "Copiado" : "Copiar enlace"}
-                        </Button>
+                        <div className="flex flex-wrap gap-2">
+                            <Button
+                                onClick={() =>
+                                    void shareMessage(
+                                        `${note.trim()}\n${link}`,
+                                        "Invitar a Chaucha",
+                                    ).then((outcome) => {
+                                        if (outcome !== "copied") return;
+                                        setMessage({
+                                            tone: "success",
+                                            text: "Mensaje copiado, con el enlace: pégalo donde quieras mandárselo.",
+                                        });
+                                    })
+                                }
+                            >
+                                Compartir
+                            </Button>
+                            <Button
+                                variant="secondary"
+                                onClick={() =>
+                                    void navigator.clipboard.writeText(link).then(() => {
+                                        setCopied(true);
+                                    })
+                                }
+                            >
+                                {copied ? "Copiado" : "Copiar enlace"}
+                            </Button>
+                        </div>
                     </div>
                 )}
 
