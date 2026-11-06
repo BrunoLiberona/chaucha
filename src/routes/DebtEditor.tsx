@@ -40,6 +40,7 @@ import { useSession } from "../stores/session";
 import { useTransactions } from "../stores/transactions";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { Account, Contact, Debt, DebtPaymentNotice, TransactionType, User } from "../types";
+import { ContactSelect } from "../components/contactSelect";
 import { BackLink, Badge, PageHeader, PencilIcon, Segmented, TrashIcon } from "../components/ui";
 import { buttonClass } from "../lib/styles";
 
@@ -905,20 +906,21 @@ function DebtForm({
                     </Field>
 
                     <div className="grid gap-4 sm:grid-cols-2">
-                        <Field label="Persona" error={errors.contactId?.message}>
-                            <Select {...register("contactId")}>
-                                {debt?.contactId === null ? (
-                                    <option value="">Sin persona (purgada)</option>
-                                ) : (
-                                    <option value="">Elige una persona</option>
-                                )}
-                                {people.map((contact) => (
-                                    <option key={contact.id} value={contact.id}>
-                                        {contactName(contact.id, contacts)}
-                                    </option>
-                                ))}
-                            </Select>
-                        </Field>
+                        <ContactSelect
+                            field={register("contactId")}
+                            error={errors.contactId?.message}
+                        >
+                            {debt?.contactId === null ? (
+                                <option value="">Sin persona (purgada)</option>
+                            ) : (
+                                <option value="">Elige una persona</option>
+                            )}
+                            {people.map((contact) => (
+                                <option key={contact.id} value={contact.id}>
+                                    {contactName(contact.id, contacts)}
+                                </option>
+                            ))}
+                        </ContactSelect>
                         <Field label="Categoría" error={errors.typeId?.message}>
                             <Select {...register("typeId")}>
                                 <option value="">Elige una categoría</option>

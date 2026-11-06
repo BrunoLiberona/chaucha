@@ -343,6 +343,7 @@ Tres notas sobre el orden:
     - [x] Si el usuario ya tenía como recurrencia propia algo que ahora le comparten, se le avisa para que la quite o lo deje, sin descontarla sola (decisión 120).
     - [x] Abrir un enlace de invitación sin sesión pregunta si se tiene cuenta, lleva a iniciar sesión o a crearla, y vuelve sola a la invitación al tener sesión (decisión 121).
     - [x] En la app de Android, lo que espera al usuario en `/avisos` le llega también como notificación push, una vez por cosa, y tocarla abre `/avisos` (decisión 152).
+    - [x] Donde un formulario pide una persona (adjudicar parte de un movimiento, repartir una recurrencia o una compra en cuotas, una deuda), la última opción del selector agrega una persona nueva ahí mismo, con solo su nombre, y la deja elegida sin salir del formulario (decisión 155).
 
 - Verificación:
 
@@ -364,6 +365,8 @@ Tres notas sobre el orden:
     - [x] **App de Android en el emulador** (2026-11-05): el APK de debug se instala y abre en Android 16, con el ícono propio, la bienvenida y el formulario de inicio bien dibujados, los íconos de la barra de estado oscuros en el tema claro y el fondo de la página bajo la barra de gestos.
     - [x] **App de Android en un teléfono** (2026-11-05): el APK instalado en el teléfono del usuario se ve bien en su recorrido, sin observaciones.
     - [x] **Notificaciones push de punta a punta** (2026-11-05): con el proyecto de Firebase, la función `push` desplegada con sus secretos, el Vault y `0029` y `0030` aplicadas en producción, una deuda creada desde otra cuenta llega como notificación al teléfono y tocarla abre `/avisos`.
+    - [x] **Persona nueva desde el selector, suite automatizada** (2026-11-06): `TransactionEditor.test.tsx` comprueba que agregar a alguien desde el selector de una parte llama al store con su nombre, deja la parte en esa persona sin perder lo escrito en el formulario y la manda al guardar, y que "Adjudicar a alguien" aparece aunque el usuario no tenga personas todavía. Las dos pruebas fallaban antes del cambio.
+    - [ ] **Persona nueva desde el selector, prueba manual:** falta probarlo en el teléfono, en un movimiento, una deuda y una recurrencia.
     - [x] **Sincronización:** personas y repartos suben y bajan desde RF12, y purgar a una persona se repite en los demás dispositivos; una deuda abierta que este tenía sin subir para ella queda sin persona (decisión 47, 2026-10-15, `pull.test.ts`). La que llega a la nube después del purgado también queda sin persona, y un reparto para ella no se escribe (2026-10-16, `sync_conflicts.test.sql`).
 
 ## RF9: Gestionar Deudas

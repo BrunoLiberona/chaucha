@@ -409,7 +409,7 @@ describe("splitting a recurrence", () => {
         const people = within(within(part).getByLabelText("Persona"))
             .getAllByRole("option")
             .map((option) => option.textContent);
-        expect(people).toEqual(["Elige una persona", "Ana"]);
+        expect(people).toEqual(["Elige una persona", "Ana", "+ Nueva persona…"]);
         await events.selectOptions(within(part).getByLabelText("Persona"), "ana");
         await events.type(within(part).getByLabelText("Porcentaje"), "50");
         expect(screen.getByText(/Tu parte/)).toHaveTextContent("$225.000");
