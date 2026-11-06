@@ -1,6 +1,11 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { existsSync } from "node:fs";
+
+// The Android app registers for push notifications only when built with its
+// Firebase config (decision 152): without it, the native plugin crashes the app.
+process.env.VITE_FCM_CONFIGURED = existsSync("android/app/google-services.json") ? "true" : "";
 
 export default defineConfig({
     plugins: [react(), tailwindcss()],

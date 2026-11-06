@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Chaucha</string>
+    <string name="title_activity_main">Chaucha</string>
+    <string name="package_name">app.chaucha</string>
+    <string name="custom_url_scheme">app.chaucha</string>
+</resources>

@@ -8,6 +8,7 @@ import { isSupabaseConfigured } from "../lib/supabase";
 import { listPending } from "../repositories/outbox";
 import { createUser, getCurrentUser, updateUser, type UserPatch } from "../repositories/users";
 import { pushPending } from "../services/push";
+import { stopPushForUser } from "../services/pushNotifications";
 import { AccountWithoutUserError, adoptSession, pushUser } from "../services/sync";
 import * as auth from "../services/auth";
 import type { Currency, User } from "../types";
@@ -211,6 +212,8 @@ export const useSession = create<SessionState>((set, get) => ({
             if (unsent.pending + unsent.refused > 0) return unsent;
         }
 
+        // The next account on this phone must not get this one's notifications.
+        await stopPushForUser();
         await auth.signOut();
         await clearLocalData();
         forgetSearches();

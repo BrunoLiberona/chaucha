@@ -31,9 +31,6 @@ dist-ssr
 # Tauri
 src-tauri/target/
 
-# Capacitor
-android/
-ios/
 
 # Testing
 supabase/.temp/

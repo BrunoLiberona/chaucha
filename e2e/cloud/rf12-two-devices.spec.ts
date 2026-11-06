@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { createAccountInCloud } from "./stack";
+import { createAccountInCloud, waitsForTheCloud } from "./stack";
 
 /**
  * RF12 in real browsers against the local stack: two devices of the same
@@ -25,7 +25,9 @@ interface Device {
  */
 async function open(browser: Browser, origin: string): Promise<Device> {
     const context = await browser.newContext({ baseURL: origin });
-    return { context, page: await context.newPage() };
+    const page = await context.newPage();
+    await waitsForTheCloud(page);
+    return { context, page };
 }
 
 /**

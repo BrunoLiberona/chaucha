@@ -1,3 +1,5 @@
+import type { Page } from "@playwright/test";
+
 /**
  * The local Supabase stack the cloud suite runs against. The keys are the
  * demo ones every local stack signs with, not secrets; the environment moves
@@ -80,4 +82,16 @@ export async function confirmationLink(email: string, origin: string): Promise<s
     const url = new URL(link);
     url.searchParams.set("redirect_to", origin);
     return url.toString();
+}
+
+/**
+ * Waits, as a person would, for the screens the app holds while it brings
+ * down what is new (decision 154) before typing or clicking on them: held,
+ * they take neither.
+ */
+export async function waitsForTheCloud(page: Page): Promise<void> {
+    const cover = page.locator("[data-catch-up]");
+    await page.addLocatorHandler(cover, async () => {
+        await cover.waitFor({ state: "detached" });
+    });
 }

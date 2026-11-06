@@ -6,3 +6,6 @@ package-lock.json
 # are `    - [ ] ` with exactly 4 spaces, and reformatting them would break the
 # convention described in CLAUDE.md.
 *.md
+
+# The native Android project: Gradle and Android Studio own its formatting.
+android
