@@ -54,8 +54,8 @@ const PINNED = ["/dashboard", "/movimientos", "/deudas"];
 
 /**
  * The frame around every screen of a user: a sidebar on wide screens, and on
- * a phone a bottom bar with the most used sections, registering a movement in
- * the middle, and the rest under "Más". The phone's bar shows only on the
+ * a phone a bottom bar with the most used sections, the plus that registers
+ * anything in the middle, and the rest under "Más". The phone's bar shows only on the
  * sections themselves: a form or a detail keeps the whole screen, and its
  * "Volver" is the way out.
  */
@@ -197,16 +197,26 @@ function pending(count: number): string {
 
 /**
  * The phone's navigation, at the bottom where the thumb reaches. "Más" opens
- * the sections that do not fit, and closes on choosing one, on Escape, or on
- * tapping outside.
+ * the sections that do not fit, and the plus what can be registered from
+ * anywhere (decision 157), a movement first. Either closes on choosing
+ * something, on Escape, or on tapping outside.
  */
 function BottomBar({ waiting }: { waiting: number }): JSX.Element {
     // Open on the screen it was opened from. Leaving that screen forgets it,
     // so coming back finds it closed.
     const { pathname } = useLocation();
-    const [openOn, setOpenOn] = useState<string | null>(null);
-    if (openOn !== null && openOn !== pathname) setOpenOn(null);
-    const open = openOn === pathname;
+    const [openOn, setOpenOn] = useState<{ menu: "more" | "create"; path: string } | null>(null);
+    if (openOn !== null && openOn.path !== pathname) setOpenOn(null);
+    const open = openOn?.menu === "more";
+    const creating = openOn?.menu === "create";
+    const creatable = [
+        { to: "/movimientos/nueva", label: "Movimiento", hint: "Gasto, ingreso o traspaso" },
+        { to: "/deudas/nueva", label: "Deuda", hint: "Lo que te deben o debes" },
+        { to: "/personas?nueva", label: "Persona", hint: "Alguien de tu círculo" },
+        { to: "/recurrentes/nueva", label: "Pago recurrente", hint: "Arriendo, sueldo…" },
+        { to: "/cuotas/nueva", label: "Compra en cuotas", hint: "Con tarjeta de crédito" },
+        { to: "/ahorros/nuevo", label: "Ahorro", hint: "Lo que apartas cada mes" },
+    ];
     const pinned = SECTIONS.flatMap((section) => section.items).filter((item) =>
         PINNED.includes(item.to),
     );
@@ -216,18 +226,19 @@ function BottomBar({ waiting }: { waiting: number }): JSX.Element {
     })).filter((section) => section.items.length > 0);
     const inOthers = others.some((section) => section.items.some((item) => isOn(item, pathname)));
 
-    // While it is open the page behind holds still: only the menu scrolls.
+    // While one is open the page behind holds still: only the menu scrolls.
+    const anyOpen = openOn !== null;
     useEffect(() => {
-        if (!open) return;
+        if (!anyOpen) return;
         document.body.style.overflow = "hidden";
         return () => {
             document.body.style.overflow = "";
         };
-    }, [open]);
+    }, [anyOpen]);
 
     // Escape closes it as well.
     useEffect(() => {
-        if (!open) return;
+        if (!anyOpen) return;
         const close = (event: KeyboardEvent): void => {
             if (event.key === "Escape") setOpenOn(null);
         };
@@ -235,10 +246,55 @@ function BottomBar({ waiting }: { waiting: number }): JSX.Element {
         return () => {
             window.removeEventListener("keydown", close);
         };
-    }, [open]);
+    }, [anyOpen]);
 
     return (
         <>
+            {creating && (
+                <div
+                    className="fixed inset-0 z-20 bg-ink/30 lg:hidden"
+                    onClick={() => {
+                        setOpenOn(null);
+                    }}
+                >
+                    <nav
+                        id="create-menu"
+                        aria-label="Registrar"
+                        className="absolute inset-x-3 bottom-20 max-h-[calc(100dvh-7rem)] overflow-y-auto overscroll-contain rounded-2xl bg-surface p-3 shadow-lg"
+                        onClick={(event) => {
+                            event.stopPropagation();
+                        }}
+                    >
+                        <ul className="grid grid-cols-2 gap-2">
+                            {creatable.map((item, index) => (
+                                <li key={item.to} className={index === 0 ? "col-span-2" : ""}>
+                                    <Link
+                                        to={item.to}
+                                        className={`block rounded-xl px-3 py-2.5 transition focus-visible:outline-2 focus-visible:outline-primary ${
+                                            index === 0
+                                                ? "bg-primary text-on-primary hover:bg-primary-hover"
+                                                : "bg-subtle text-ink hover:bg-sunken"
+                                        }`}
+                                        onClick={() => {
+                                            // The same screen does not close it on its own.
+                                            setOpenOn(null);
+                                        }}
+                                    >
+                                        <span className="block text-sm font-medium">
+                                            {item.label}
+                                        </span>
+                                        <span
+                                            className={`block text-xs ${index === 0 ? "text-on-primary/80" : "text-muted"}`}
+                                        >
+                                            {item.hint}
+                                        </span>
+                                    </Link>
+                                </li>
+                            ))}
+                        </ul>
+                    </nav>
+                </div>
+            )}
             {open && (
                 <div
                     className="fixed inset-0 z-20 bg-ink/30 lg:hidden"
@@ -288,13 +344,20 @@ function BottomBar({ waiting }: { waiting: number }): JSX.Element {
                         </li>
                     ))}
                     <li className="flex justify-center">
-                        <Link
-                            to="/movimientos/nueva"
+                        <button
+                            type="button"
                             aria-label="Registrar"
+                            aria-expanded={creating}
+                            aria-controls="create-menu"
                             className="flex size-12 items-center justify-center rounded-full bg-primary text-on-primary shadow-md transition hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+                            onClick={() => {
+                                setOpenOn(creating ? null : { menu: "create", path: pathname });
+                            }}
                         >
-                            <Plus />
-                        </Link>
+                            <span className={`transition ${creating ? "rotate-45" : ""}`}>
+                                <Plus />
+                            </span>
+                        </button>
                     </li>
                     {pinned.slice(2).map((item) => (
                         <li key={item.to}>
@@ -311,7 +374,7 @@ function BottomBar({ waiting }: { waiting: number }): JSX.Element {
                                 open || inOthers ? "text-ink" : "text-muted hover:text-ink"
                             }`}
                             onClick={() => {
-                                setOpenOn(open ? null : pathname);
+                                setOpenOn(open ? null : { menu: "more", path: pathname });
                             }}
                         >
                             <span

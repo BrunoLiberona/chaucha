@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Alert, Button, Card, Field, Input } from "../components/form";
 import { projectedCuotaShares } from "../lib/installments";
 import { formatMoney } from "../lib/money";
@@ -16,11 +16,14 @@ import { PageHeader, PlusIcon } from "../components/ui";
 /**
  * RF8: the people of the user's circle, each with what the shared recurrences
  * and purchases in installments will owe them, a way to add someone, and the
- * deleted ones apart, where they can be restored or purged.
+ * deleted ones apart, where they can be restored or purged. `?nueva` opens
+ * with someone being added, as the phone's plus does (decision 157).
  */
 export default function Contacts(): JSX.Element | null {
     const user = useSession((s) => s.user);
-    const [adding, setAdding] = useState(false);
+    const [searchParams, setSearchParams] = useSearchParams();
+    const [added, setAdding] = useState(false);
+    const adding = added || searchParams.has("nueva");
     const status = useContacts((s) => s.status);
     const contacts = useContacts((s) => s.contacts);
     const load = useContacts((s) => s.load);
@@ -78,6 +81,7 @@ export default function Contacts(): JSX.Element | null {
                             <NewContact
                                 onClose={() => {
                                     setAdding(false);
+                                    setSearchParams({}, { replace: true });
                                 }}
                             />
                         )}

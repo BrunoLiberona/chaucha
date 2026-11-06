@@ -186,6 +186,7 @@ Tres notas sobre el orden:
     - [x] Eliminar una transacción, eliminando en cascada el desglose y deudas asociadas.
     - [x] Toda transacción registra su origen: manual, pago de deuda (RF9), instancia de transacción recurrente (RF7), aporte a un ahorro (RF10), o pata de un traspaso (RF5).
     - [x] Una transacción puede tener como máximo un origen.
+    - [x] En el teléfono, el + de la barra inferior abre lo que se puede registrar desde cualquier sección: un movimiento primero, y también una deuda, una persona, un pago recurrente, una compra en cuotas o un ahorro (decisión 157).
 
 - Verificación:
 
@@ -200,6 +201,8 @@ Tres notas sobre el orden:
     - [x] **Bajada como unidad** (2026-10-15, con RF12): una transacción que este dispositivo también cambió se queda con la versión más nueva completa, y si gana la de la nube reemplaza el desglose local, ítems sin subir incluidos. Lo cubre `pull.test.ts`, y en navegador la compra editada sin conexión llegó con su monto nuevo al segundo dispositivo.
     - [x] **Fecha límite de cada parte adjudicada** (2026-11-03, decisión 143): cada parte del editor de transacciones tiene su "Fecha límite", vacía por omisión, que llega a su deuda al crearla y al editarla; al pagar una instancia con reparto viene precargada con la fecha de la instancia. Lo cubren `debts.test.ts`, `schemas.test.ts` y `TransactionEditor.test.tsx`, que fallaban antes del cambio.
     - [ ] **Fecha límite de una parte, en navegador:** falta adjudicar en la pasada manual una parte con fecha límite a una persona conectada y ver que la otra persona la tiene comprometida en ese mes.
+    - [x] **El + del teléfono, suite automatizada** (2026-11-06, decisión 157): `shell.test.tsx` comprueba que el + abre las seis opciones con el movimiento primero, que elegir una lleva a su formulario y cierra el menú, y que Escape lo cierra sin salir de la pantalla; `Contacts.test.tsx`, que `/personas?nueva` abre con el campo del nombre. Las tres pruebas fallaban antes del cambio. Capturas en 360 px en tema claro y oscuro, sin observaciones.
+    - [ ] **El + del teléfono, prueba manual:** falta abrirlo en el teléfono y registrar algo de cada tipo.
 
 ## RF5: Registrar Traspasos entre Cuentas
 
