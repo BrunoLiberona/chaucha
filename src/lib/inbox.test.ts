@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { inboxFor, inboxSummary } from "./inbox";
-import type { Debt, DebtPaymentNotice, Notification, SharedSeries } from "../types";
+import type {
+    Debt,
+    DebtPaymentNotice,
+    Notification,
+    SharedSeries,
+    TransactionType,
+} from "../types";
 
 /**
  * What waits for the user from the people they are connected with (decision
@@ -13,6 +19,35 @@ const stamps = {
     updatedAt: "2026-10-01T12:00:00.000Z",
     deletedAt: null,
 };
+
+/**
+ * The user's categories: the expense wildcard a mirror arrives in, and one of
+ * their own.
+ */
+const types: TransactionType[] = [
+    {
+        ...stamps,
+        id: "otros",
+        userId: "user-1",
+        parentId: null,
+        name: "Otros",
+        icon: "📦",
+        color: "#64748b",
+        kind: "EXPENSE",
+        isSystem: true,
+    },
+    {
+        ...stamps,
+        id: "salud",
+        userId: "user-1",
+        parentId: null,
+        name: "Salud",
+        icon: "💊",
+        color: "#ef4444",
+        kind: "EXPENSE",
+        isSystem: false,
+    },
+];
 
 /**
  * A CLP debt of the user's with Ana, open and not shared, unless told
@@ -125,7 +160,7 @@ describe("inboxFor", () => {
         ];
         const series = [aSeries("spotify"), aSeries("answered", { approvalStatus: "ACCEPTED" })];
 
-        const inbox = inboxFor(debts, [], series, []);
+        const inbox = inboxFor(debts, [], series, [], types);
 
         expect(inbox.toAnswer.map((debt) => debt.id)).toEqual(["cena"]);
         expect(inbox.seriesToAnswer.map((one) => one.id)).toEqual(["spotify"]);
@@ -141,9 +176,9 @@ describe("inboxFor", () => {
             aNotice("of-a-gone-debt", { debtId: "gone" }),
         ];
 
-        expect(inboxFor(debts, notices, [], []).toRecord.map((notice) => notice.id)).toEqual([
-            "waiting",
-        ]);
+        expect(inboxFor(debts, notices, [], [], types).toRecord.map((notice) => notice.id)).toEqual(
+            ["waiting"],
+        );
     });
 
     it("tells of a payment the other side deleted after the user recorded it, until seen", () => {
@@ -157,9 +192,9 @@ describe("inboxFor", () => {
             }),
         ];
 
-        expect(inboxFor(debts, notices, [], []).orphaned.map((notice) => notice.id)).toEqual([
-            "orphan",
-        ]);
+        expect(inboxFor(debts, notices, [], [], types).orphaned.map((notice) => notice.id)).toEqual(
+            ["orphan"],
+        );
     });
 
     it("keeps a rejected debt of the user's in view while it still weighs on them (decision 124)", () => {
@@ -173,20 +208,46 @@ describe("inboxFor", () => {
             aMirror("theirs", { approvalStatus: "REJECTED" }),
         ];
 
-        expect(inboxFor(debts, [], [], []).rejected.map((debt) => debt.id)).toEqual(["uber"]);
+        expect(inboxFor(debts, [], [], [], types).rejected.map((debt) => debt.id)).toEqual([
+            "uber",
+        ]);
+    });
+
+    it("keeps asking for a category while a debt someone else shared stays in the wildcard", () => {
+        const debts = [
+            aMirror("cena", { typeId: "otros", approvalStatus: "AUTO" }),
+            aMirror("accepted", { typeId: "otros", approvalStatus: "ACCEPTED" }),
+            aMirror("classified", { typeId: "salud", approvalStatus: "ACCEPTED" }),
+            aMirror("to-answer", { typeId: "otros" }),
+            aMirror("rejected", { typeId: "otros", approvalStatus: "REJECTED" }),
+            aMirror("settled", { typeId: "otros", approvalStatus: "AUTO", status: "PAID" }),
+            aDebt("mine", { typeId: "otros", sharedId: "mine" }),
+        ];
+
+        expect(inboxFor(debts, [], [], [], types).toClassify.map((debt) => debt.id)).toEqual([
+            "cena",
+            "accepted",
+        ]);
     });
 });
 
 describe("inboxSummary", () => {
     it("says what waits in a few words, leaving out what is empty", () => {
         const inbox = inboxFor(
-            [aMirror("cena"), aDebt("asado", { sharedId: "asado" })],
+            [
+                aMirror("cena"),
+                aMirror("uber", { typeId: "otros", approvalStatus: "AUTO" }),
+                aDebt("asado", { sharedId: "asado" }),
+            ],
             [aNotice("one"), aNotice("two")],
             [aSeries("spotify")],
             [aNotification("new")],
+            types,
         );
 
-        expect(inboxSummary(inbox)).toBe("2 por responder · 2 pagos por anotar · 1 novedad");
-        expect(inboxSummary(inboxFor([], [], [], []))).toBeNull();
+        expect(inboxSummary(inbox)).toBe(
+            "2 por responder · 1 sin categoría · 2 pagos por anotar · 1 novedad",
+        );
+        expect(inboxSummary(inboxFor([], [], [], [], types))).toBeNull();
     });
 });

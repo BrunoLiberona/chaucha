@@ -79,7 +79,7 @@ export default function Debts(): JSX.Element | null {
 
     // What waits from the user's people, such as a payment of the other side
     // to record, which the list would hide once it settles a debt.
-    const waiting = inboxSummary(inboxFor(debts, notices, series, notifications));
+    const waiting = inboxSummary(inboxFor(debts, notices, series, notifications, types));
 
     // What is left of the debts shown each way, in the base currency.
     const shownReceivable = outstanding(shown, "RECEIVABLE");

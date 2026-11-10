@@ -270,14 +270,17 @@ export async function setDebtType(id: string, typeId: string): Promise<Debt> {
  * another currency than the user's base one takes the user's rate here, which
  * its creator's, in their own base currency, could not give. Stamped by
  * `decisionAt`, which the cloud compares with the terms it answers: an answer
- * given before the creator changed them does not accept the new ones.
+ * given before the creator changed them does not accept the new ones. A
+ * category given with it moves the debt out of the wildcard in the same
+ * write (decision 161).
  */
 export async function answerDebt(
     id: string,
     answer: "ACCEPTED" | "REJECTED",
     exchangeRate: number,
+    typeId?: string,
 ): Promise<Debt> {
-    return db.transaction("rw", [db.debts, db.users], async () => {
+    return db.transaction("rw", [db.debts, db.users, db.transactionTypes], async () => {
         const current = await requireDebt(id);
         if (!isMirror(current) && current.approvalStatus !== "PENDING") {
             throw new Error("Esta deuda no espera tu respuesta");
@@ -288,10 +291,12 @@ export async function answerDebt(
         if (!Number.isFinite(rate) || rate <= 0) {
             throw new Error("El tipo de cambio tiene que ser mayor que cero");
         }
+        if (typeId !== undefined) await checkType(current.userId, typeId, current.typeId);
 
         const timestamp = now();
         const answered: Debt = {
             ...current,
+            typeId: typeId ?? current.typeId,
             approvalStatus: answer,
             decisionAt: timestamp,
             exchangeRate: rate,
