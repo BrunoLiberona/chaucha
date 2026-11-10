@@ -40,7 +40,12 @@ interface DebtsState {
     remove: (id: string) => Promise<void>;
     createInverse: (id: string) => Promise<Debt>;
     /** Accepts or rejects a debt the other side adjudicated, with the user's rate. */
-    answer: (id: string, answer: "ACCEPTED" | "REJECTED", exchangeRate: number) => Promise<void>;
+    answer: (
+        id: string,
+        answer: "ACCEPTED" | "REJECTED",
+        exchangeRate: number,
+        typeId?: string,
+    ) => Promise<void>;
     /** Moves a debt to another category of the user's, also a mirror. */
     setType: (id: string, typeId: string) => Promise<void>;
     /** Shares a debt from before its person was linked; the mirror comes with the next pull. */
@@ -140,8 +145,8 @@ export const useDebts = create<DebtsState>((set, get) => {
             return inverse;
         },
 
-        async answer(id, answer, exchangeRate) {
-            await repository.answerDebt(id, answer, exchangeRate);
+        async answer(id, answer, exchangeRate, typeId) {
+            await repository.answerDebt(id, answer, exchangeRate, typeId);
             await refresh();
         },
 

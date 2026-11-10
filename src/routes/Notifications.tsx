@@ -7,11 +7,13 @@ import { contactName, remaining } from "../lib/debts";
 import { inboxCount, inboxFor } from "../lib/inbox";
 import { formatMoney } from "../lib/money";
 import { timestampToDay } from "../lib/transactions";
+import { selectableTypes, typeLabel } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
 import { useContacts } from "../stores/contacts";
 import { useDebts } from "../stores/debts";
 import { useNotifications } from "../stores/notifications";
 import { useSession } from "../stores/session";
+import { useTransactionTypes } from "../stores/transactionTypes";
 import type {
     Account,
     Contact,
@@ -19,6 +21,7 @@ import type {
     DebtPaymentNotice,
     Notification,
     SharedSeries,
+    TransactionType,
     User,
 } from "../types";
 import { MoreLink, PageHeader } from "../components/ui";
@@ -27,9 +30,10 @@ import { MoreLink, PageHeader } from "../components/ui";
  * RF12b: everything that waits for the user from the people they are
  * connected with (`/avisos`, decision 145), so nothing gets lost and nothing
  * has to be looked for: the debts and shares to answer, answered right here
- * when no rate is needed; the payments of the other side to record in an
- * account or set aside; the user's debts the other side rejected; and what
- * happened, until read.
+ * when no rate is needed; the debts the other side shared that still sit in
+ * the wildcard, until the user gives them a category (decision 161); the
+ * payments of the other side to record in an account or set aside; the
+ * user's debts the other side rejected; and what happened, until read.
  */
 export default function Notifications(): JSX.Element | null {
     const user = useSession((s) => s.user);
@@ -47,18 +51,24 @@ export default function Notifications(): JSX.Element | null {
     const accountsStatus = useAccounts((s) => s.status);
     const accounts = useAccounts((s) => s.accounts);
     const loadAccounts = useAccounts((s) => s.load);
+    const typesStatus = useTransactionTypes((s) => s.status);
+    const types = useTransactionTypes((s) => s.types);
+    const loadTypes = useTransactionTypes((s) => s.load);
 
     useEffect(() => {
         void load();
         void loadDebts();
         void loadContacts();
         void loadAccounts();
-    }, [load, loadDebts, loadContacts, loadAccounts]);
+        void loadTypes();
+    }, [load, loadDebts, loadContacts, loadAccounts, loadTypes]);
 
     if (!user) return null;
 
-    const ready = [status, debtsStatus, contactsStatus, accountsStatus].every((s) => s === "ready");
-    const inbox = inboxFor(debts, notices, series, notifications);
+    const ready = [status, debtsStatus, contactsStatus, accountsStatus, typesStatus].every(
+        (s) => s === "ready",
+    );
+    const inbox = inboxFor(debts, notices, series, notifications, types);
     const debtOf = (id: string | null | undefined): Debt | undefined =>
         debts.find((debt) => debt.id === id && !debt.deletedAt);
 
@@ -88,11 +98,30 @@ export default function Notifications(): JSX.Element | null {
                                     key={debt.id}
                                     debt={debt}
                                     who={contactName(debt.contactId, contacts)}
+                                    types={types}
                                     user={user}
                                 />
                             ))}
                             {inbox.seriesToAnswer.map((one) => (
                                 <SeriesToAnswer key={one.id} series={one} contacts={contacts} />
+                            ))}
+                        </ul>
+                    </Card>
+                )}
+
+                {ready && inbox.toClassify.length > 0 && (
+                    <Card
+                        title="Sin categoría"
+                        description="Te llegaron en Otros. Elige en qué categoría tuya cuentan, y sus pagos irán ahí también."
+                    >
+                        <ul aria-label="Sin categoría" className="divide-y divide-line">
+                            {inbox.toClassify.map((debt) => (
+                                <ToClassify
+                                    key={debt.id}
+                                    debt={debt}
+                                    who={contactName(debt.contactId, contacts)}
+                                    types={types}
+                                />
                             ))}
                         </ul>
                     </Card>
@@ -168,10 +197,23 @@ function rejectedEffect(debt: Debt): string {
 
 /**
  * A debt the other side shared and the user has not answered, answered right
- * here unless it needs the user's rate, which its page asks for.
+ * here unless it needs the user's rate, which its page asks for. Accepting
+ * it takes the category chosen with it, so it does not stay in the wildcard
+ * it arrived in (decision 161).
  */
-function ToAnswer({ debt, who, user }: { debt: Debt; who: string; user: User }): JSX.Element {
+function ToAnswer({
+    debt,
+    who,
+    types,
+    user,
+}: {
+    debt: Debt;
+    who: string;
+    types: TransactionType[];
+    user: User;
+}): JSX.Element {
     const answer = useDebts((s) => s.answer);
+    const [typeId, setTypeId] = useState("");
     const [busy, setBusy] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
     const needsRate = debt.currency !== user.baseCurrency;
@@ -183,7 +225,7 @@ function ToAnswer({ debt, who, user }: { debt: Debt; who: string; user: User }):
         setBusy(true);
         setFailure(null);
         try {
-            await answer(debt.id, value, 1);
+            await answer(debt.id, value, 1, value === "ACCEPTED" && typeId ? typeId : undefined);
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo responder");
         } finally {
@@ -212,22 +254,136 @@ function ToAnswer({ debt, who, user }: { debt: Debt; who: string; user: User }):
             {needsRate ? (
                 <MoreLink to={`/deudas/${debt.id}`}>Responder con tu tipo de cambio</MoreLink>
             ) : (
-                <div className="flex flex-wrap gap-2">
-                    <Button size="sm" disabled={busy} onClick={() => void reply("ACCEPTED")}>
-                        Aceptar
-                    </Button>
-                    <Button
-                        size="sm"
-                        variant="secondary"
-                        disabled={busy}
-                        onClick={() => void reply("REJECTED")}
-                    >
-                        Rechazar
-                    </Button>
-                </div>
+                <>
+                    <CategorySelect
+                        debt={debt}
+                        types={types}
+                        value={typeId}
+                        onChange={setTypeId}
+                        empty="Sin categoría (queda en Otros)"
+                    />
+                    <div className="flex flex-wrap gap-2">
+                        <Button size="sm" disabled={busy} onClick={() => void reply("ACCEPTED")}>
+                            Aceptar
+                        </Button>
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            disabled={busy}
+                            onClick={() => void reply("REJECTED")}
+                        >
+                            Rechazar
+                        </Button>
+                    </div>
+                </>
             )}
             {failure && <Alert>{failure}</Alert>}
         </li>
+    );
+}
+
+/**
+ * A debt the other side shared that the user counts and that still sits in
+ * the wildcard it arrived in, given a category of the user's right here
+ * (decision 161). It waits here until it has one, since its payments take
+ * its category and in the wildcard nobody finds them later.
+ */
+function ToClassify({
+    debt,
+    who,
+    types,
+}: {
+    debt: Debt;
+    who: string;
+    types: TransactionType[];
+}): JSX.Element {
+    const setType = useDebts((s) => s.setType);
+    const [typeId, setTypeId] = useState("");
+    const [busy, setBusy] = useState(false);
+    const [failure, setFailure] = useState<string | null>(null);
+
+    /**
+     * Stores the category chosen, saying why it failed.
+     */
+    async function save(): Promise<void> {
+        setBusy(true);
+        setFailure(null);
+        try {
+            await setType(debt.id, typeId);
+        } catch (error) {
+            setFailure(error instanceof Error ? error.message : "No se pudo guardar");
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    return (
+        <li className="space-y-2 py-3 text-sm">
+            <div className="flex items-start justify-between gap-3">
+                <p className="text-ink">
+                    <Link to={`/deudas/${debt.id}`} className="font-medium hover:underline">
+                        {debt.name}
+                    </Link>
+                    <span className="block text-ink-soft">
+                        {debt.direction === "PAYABLE" ? `Le debes a ${who}` : `${who} te debe`}
+                    </span>
+                </p>
+                <p className="shrink-0 font-medium text-ink tabular-nums">
+                    {formatMoney(remaining(debt), debt.currency)}
+                </p>
+            </div>
+            <CategorySelect
+                debt={debt}
+                types={types}
+                value={typeId}
+                onChange={setTypeId}
+                empty="Elige una categoría"
+            />
+            <Button size="sm" disabled={busy || !typeId} onClick={() => void save()}>
+                Guardar categoría
+            </Button>
+            {failure && <Alert>{failure}</Alert>}
+        </li>
+    );
+}
+
+/**
+ * The categories a shared debt can go to from the inbox: the user's expense
+ * leaves, without the wildcard it already sits in, since choosing that one
+ * leaves it where it was.
+ */
+function CategorySelect({
+    debt,
+    types,
+    value,
+    onChange,
+    empty,
+}: {
+    debt: Debt;
+    types: TransactionType[];
+    value: string;
+    onChange: (typeId: string) => void;
+    empty: string;
+}): JSX.Element {
+    const categories = selectableTypes(types).filter(
+        (type) => type.kind === "EXPENSE" && !type.isSystem,
+    );
+
+    return (
+        <Select
+            aria-label={`Categoría de ${debt.name}`}
+            value={value}
+            onChange={(event) => {
+                onChange(event.target.value);
+            }}
+        >
+            <option value="">{empty}</option>
+            {categories.map((type) => (
+                <option key={type.id} value={type.id}>
+                    {type.icon} {typeLabel(type, types)}
+                </option>
+            ))}
+        </Select>
     );
 }
 

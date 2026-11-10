@@ -1034,6 +1034,24 @@ describe("shared debts", () => {
         await expect(answerDebt(mirror.id, "REJECTED", 0)).rejects.toThrow("mayor que cero");
     });
 
+    it("accepts a mirror straight into a category of the user's, so it never lands in the wildcard (decision 161)", async () => {
+        const mirror = await mirrorOfPauly();
+
+        const answered = await answerDebt(mirror.id, "ACCEPTED", 1, supermercado.id);
+
+        expect(answered).toMatchObject({ approvalStatus: "ACCEPTED", typeId: supermercado.id });
+        expect((await stored(mirror.id)).typeId).toBe(supermercado.id);
+    });
+
+    it("leaves the category alone on a failed answer, and checks the one chosen", async () => {
+        const mirror = await mirrorOfPauly();
+
+        await expect(answerDebt(mirror.id, "ACCEPTED", 1, "nope")).rejects.toThrow(
+            "La categoría no existe",
+        );
+        expect(await stored(mirror.id)).toEqual(mirror);
+    });
+
     it("lets the user move a mirror to a category of theirs", async () => {
         const mirror = await mirrorOfPauly();
 

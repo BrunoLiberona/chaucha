@@ -74,7 +74,9 @@ export default function Dashboard(): JSX.Element | null {
     // What waits from the user's people, in one band to the inbox (decision
     // 145): debts and shares to answer, payments to record, rejected debts of
     // the user's that weigh on them again (decision 124), and the news.
-    const waiting = inboxSummary(inboxFor(debts, paymentNotices, sharedSeries, notifications));
+    const waiting = inboxSummary(
+        inboxFor(debts, paymentNotices, sharedSeries, notifications, types),
+    );
     const loadDebts = useDebts((s) => s.load);
     const savingsStatus = useSavings((s) => s.status);
     const savings = useSavings((s) => s.savings);

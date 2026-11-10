@@ -421,6 +421,7 @@ Tres notas sobre el orden:
     - [x] Lo que espera al usuario de sus personas está en una sola bandeja (`/avisos`): lo que debe responder, que se responde ahí mismo; los pagos del otro lado por anotar, que se anotan en una cuenta o se dejan sin anotar; los anotados que el otro lado eliminó; sus deudas rechazadas; y las novedades. El Dashboard y Deudas lo resumen en una banda y el menú lleva la cuenta (decisión 145).
     - [x] Cada paso del otro lado de una deuda compartida se avisa: una deuda que llega aceptada sola, aceptarla o rechazarla, cambiar su monto, moneda, dirección o fecha límite, anularla, eliminarla y saldarla con un pago (decisión 145).
     - [x] El pago de una deuda se edita como parte de ella: su dirección queda fija, y volver, guardar y eliminar regresan a la deuda (decisión 147).
+    - [x] Una deuda que otra persona comparte se categoriza al aceptarla desde `/avisos`, y la que cuenta y sigue en Otros espera en la bandeja, en "Sin categoría", hasta que el usuario le da una categoría propia (decisión 161).
     - [x] Al registrar una deuda que el usuario debe, se explica que lo mejor es que la persona que prestó la anote desde su app, con un enlace para invitarla a la App; si ya está conectada, se advierte que quizás ya la anotó y llega a Avisos, para no registrarla dos veces (decisión 160).
 
 - Verificación:
@@ -451,6 +452,8 @@ Tres notas sobre el orden:
     - [ ] **Bandeja con dos personas:** falta repasar en producción, con una persona conectada, que cada aviso llegue y se entienda, que anotar o dejar sin anotar un pago lo saque de la bandeja, y que el contador del menú se lea bien en un teléfono.
     - [x] **Deuda que debo, aviso de quién la anota** (2026-11-06, decisión 160): `Debts.test.tsx` comprueba que "Debo yo" pide que la anote quien prestó, con el nombre de la persona elegida y un enlace a su ficha para invitarla; que con una persona conectada advierte que quizás ya llegó a Avisos, sin ofrecer invitarla; y que "Me deben" no dice nada de esto. Las dos primeras fallaban antes del cambio.
     - [x] **Deuda que debo, en el teléfono** (2026-11-06): con el APK 1.306, "Debo yo" con una persona sin conectar pide que la anote ella y su enlace lleva a su ficha para invitarla; con una conectada advierte que quizás ya llegó a Avisos. Sin observaciones.
+    - [x] **Categoría de una deuda compartida, suite automatizada** (2026-11-10, decisión 161): `inbox.test.ts` comprueba que "Sin categoría" junta solo los espejos abiertos que cuentan y siguen en el comodín, y no los por responder, rechazados, saldados, propios ni ya categorizados, y que la banda lo dice; `debts.test.ts` acepta un espejo directo en la categoría elegida y no toca nada si la categoría no existe; `Notifications.test.tsx` acepta con la categoría elegida, sin ofrecer Otros, y guarda la de una deuda que llegó aceptada sola.
+    - [ ] **Categoría de una deuda compartida, con dos personas:** falta que alguien conectado registre una deuda con permiso automático y otra con revisión manual, y ver en el teléfono que la primera espera en "Sin categoría" y la segunda se acepta con su categoría, y que su pago queda en ella.
 
 ## RF10: Gestionar Ahorros
 

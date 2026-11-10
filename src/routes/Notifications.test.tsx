@@ -8,7 +8,16 @@ import { useContacts } from "../stores/contacts";
 import { useDebts } from "../stores/debts";
 import { useNotifications } from "../stores/notifications";
 import { useSession } from "../stores/session";
-import type { Account, Contact, Debt, DebtPaymentNotice, Notification, User } from "../types";
+import { useTransactionTypes } from "../stores/transactionTypes";
+import type {
+    Account,
+    Contact,
+    Debt,
+    DebtPaymentNotice,
+    Notification,
+    TransactionType,
+    User,
+} from "../types";
 
 /**
  * RF12b on screen (decision 145): what waits for the user from their
@@ -21,6 +30,7 @@ const initialDebts = useDebts.getState();
 const initialContacts = useContacts.getState();
 const initialAccounts = useAccounts.getState();
 const initialSession = useSession.getState();
+const initialTypes = useTransactionTypes.getState();
 
 const stamps = {
     createdAt: "2026-10-20T12:00:00.000Z",
@@ -47,6 +57,23 @@ const pauly: Contact = {
     status: "ACCEPTED",
     debtPermission: "MANUAL_REVIEW",
 };
+
+/**
+ * An expense category of the user's; `isSystem` makes it the wildcard.
+ */
+function aType(id: string, name: string, isSystem = false): TransactionType {
+    return {
+        ...stamps,
+        id,
+        userId: "user-1",
+        parentId: null,
+        name,
+        icon: "",
+        color: "#64748b",
+        kind: "EXPENSE",
+        isSystem,
+    };
+}
 
 /**
  * An account of the user's in pesos.
@@ -147,6 +174,7 @@ const actions = {
     dismiss: vi.fn().mockResolvedValue(undefined),
     dismissAll: vi.fn().mockResolvedValue(undefined),
     answer: vi.fn().mockResolvedValue(undefined),
+    setType: vi.fn().mockResolvedValue(undefined),
     recordNotice: vi.fn().mockResolvedValue(undefined),
     dismissNotice: vi.fn().mockResolvedValue(undefined),
 };
@@ -171,6 +199,7 @@ beforeEach(() => {
         series: [],
         load: vi.fn().mockResolvedValue(undefined),
         answer: actions.answer,
+        setType: actions.setType,
         recordNotice: actions.recordNotice,
         dismissNotice: actions.dismissNotice,
     });
@@ -184,6 +213,12 @@ beforeEach(() => {
     useAccounts.setState({
         status: "ready",
         accounts: [anAccount("rut", "Cuenta RUT"), anAccount("corriente", "Cuenta corriente")],
+        load: vi.fn().mockResolvedValue(undefined),
+    });
+    useTransactionTypes.setState(initialTypes, true);
+    useTransactionTypes.setState({
+        status: "ready",
+        types: [aType("otros", "Otros", true), aType("salud", "Salud"), aType("ocio", "Ocio")],
         load: vi.fn().mockResolvedValue(undefined),
     });
 });
@@ -228,7 +263,73 @@ describe("the inbox", () => {
         expect(item).toHaveTextContent("$12.000");
         await events.click(within(item).getByRole("button", { name: "Aceptar" }));
 
-        expect(actions.answer).toHaveBeenCalledWith("Cena", "ACCEPTED", 1);
+        expect(actions.answer).toHaveBeenCalledWith("Cena", "ACCEPTED", 1, undefined);
+    });
+
+    it("accepts a debt straight into the category chosen, so it does not stay in Otros (decision 161)", async () => {
+        const events = userEvent.setup();
+        useDebts.setState({
+            debts: [
+                aDebt("Cena", {
+                    createdByUserId: "user-pauly",
+                    sharedId: "pauly-cena",
+                    direction: "PAYABLE",
+                    approvalStatus: "PENDING",
+                    typeId: "otros",
+                }),
+            ],
+        });
+        renderIt();
+
+        const item = within(screen.getByRole("list", { name: "Por responder" })).getByRole(
+            "listitem",
+        );
+        const picker = within(item).getByRole("combobox", { name: "Categoría de Cena" });
+        // The wildcard is where it already is, so it is not offered.
+        expect(within(picker).queryByRole("option", { name: /^Otros/ })).not.toBeInTheDocument();
+        await events.selectOptions(picker, "ocio");
+        await events.click(within(item).getByRole("button", { name: "Aceptar" }));
+
+        expect(actions.answer).toHaveBeenCalledWith("Cena", "ACCEPTED", 1, "ocio");
+    });
+
+    it("keeps asking for a category while a shared debt the user counts sits in Otros (decision 161)", async () => {
+        const events = userEvent.setup();
+        useDebts.setState({
+            debts: [
+                aDebt("Luz", {
+                    createdByUserId: "user-pauly",
+                    sharedId: "pauly-luz",
+                    direction: "PAYABLE",
+                    approvalStatus: "AUTO",
+                    typeId: "otros",
+                    amount: 15000,
+                }),
+                aDebt("Agua", {
+                    createdByUserId: "user-pauly",
+                    sharedId: "pauly-agua",
+                    approvalStatus: "AUTO",
+                    typeId: "salud",
+                }),
+            ],
+        });
+        renderIt();
+
+        const item = within(screen.getByRole("list", { name: "Sin categoría" })).getByRole(
+            "listitem",
+        );
+        expect(item).toHaveTextContent("Le debes a Pauly");
+        expect(item).toHaveTextContent("$15.000");
+        const save = within(item).getByRole("button", { name: "Guardar categoría" });
+        expect(save).toBeDisabled();
+
+        await events.selectOptions(
+            within(item).getByRole("combobox", { name: "Categoría de Luz" }),
+            "salud",
+        );
+        await events.click(save);
+
+        expect(actions.setType).toHaveBeenCalledWith("Luz", "salud");
     });
 
     it("sends one in another currency to its page, which asks for the user's rate", () => {

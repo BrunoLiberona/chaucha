@@ -7,6 +7,7 @@ import { buttonClass } from "../lib/styles";
 import { useDebts } from "../stores/debts";
 import { useNotifications } from "../stores/notifications";
 import { useSession } from "../stores/session";
+import { useTransactionTypes } from "../stores/transactionTypes";
 
 /**
  * Where each part of the app is, grouped as the sidebar shows it. `tabs` are
@@ -71,15 +72,19 @@ export function Shell(): JSX.Element {
     const loadDebts = useDebts((s) => s.load);
     const notifications = useNotifications((s) => s.notifications);
     const loadNotifications = useNotifications((s) => s.load);
+    const types = useTransactionTypes((s) => s.types);
+    const loadTypes = useTransactionTypes((s) => s.load);
 
-    // What waits from the user's people shows from anywhere (decision 145).
-    // Each pull reloads these stores once they are loaded.
+    // What waits from the user's people shows from anywhere (decision 145),
+    // with the categories that tell a debt still in the wildcard (decision
+    // 161). Each pull reloads these stores once they are loaded.
     useEffect(() => {
         if (!userId) return;
         void loadDebts();
         void loadNotifications();
-    }, [userId, loadDebts, loadNotifications]);
-    const waiting = inboxCount(inboxFor(debts, notices, series, notifications));
+        void loadTypes();
+    }, [userId, loadDebts, loadNotifications, loadTypes]);
+    const waiting = inboxCount(inboxFor(debts, notices, series, notifications, types));
 
     return (
         <div className="lg:pl-60">
