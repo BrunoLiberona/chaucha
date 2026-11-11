@@ -82,6 +82,11 @@ $$;
 -- What waited in pg_net's queue before this test.
 create temp table queued as select count(*)::int as n from net.http_request_queue;
 
+-- The hosted project already has the function's address in the Vault, so what
+-- needs it missing, or written by this file, is skipped there.
+create temp table hosted as
+    select exists (select 1 from vault.secrets where name = 'push_url') as yes;
+
 set local role authenticated;
 set constraints all immediate;
 
@@ -99,7 +104,9 @@ select pg_temp.owe(
     'b0000000-0000-0000-0000-000000000099', 'd0000000-0000-0000-0000-000000000003', 'Cine', 9000
 );
 
-reset role;
+-- Back to postgres, as at the start: `reset role` would return to the CLI's
+-- login role against the hosted project, which finds no pgTAP function.
+set local role postgres;
 
 select is(
     pg_temp.pushed('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'),
@@ -127,7 +134,7 @@ update public.debts
 set approval_status = 'REJECTED', decision_at = now() + interval '1 second',
     updated_at = now() + interval '1 second'
 where shared_id = 'd0000000-0000-0000-0000-000000000003';
-reset role;
+set local role postgres;
 
 select is(
     pg_temp.pushed('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'),
@@ -148,7 +155,7 @@ update public.debts
 set amount = 35000, due_date = '2026-12-01', terms_at = now() + interval '2 seconds',
     updated_at = now() + interval '2 seconds'
 where id = 'd0000000-0000-0000-0000-000000000001';
-reset role;
+set local role postgres;
 
 select is(
     pg_temp.pushed('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'),
@@ -233,28 +240,39 @@ select is(
 );
 
 -- Nothing goes out while the Vault does not say where.
-select is(
-    (select count(*)::int from net.http_request_queue) - (select n from pg_temp.queued),
-    0,
-    'without the function''s address and secret, messages are only written'
-);
+select case when (select yes from pg_temp.hosted)
+    then skip('the hosted project has the function''s address in the Vault', 1)
+    else is(
+        (select count(*)::int from net.http_request_queue) - (select n from pg_temp.queued),
+        0,
+        'without the function''s address and secret, messages are only written'
+    )
+end;
 
-select vault.create_secret('http://push.test/functions/v1/push', 'push_url');
-select vault.create_secret('s3cret', 'push_secret');
-select public.push('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Novedad', 'Hola');
+select vault.create_secret('http://push.test/functions/v1/push', 'push_url')
+from pg_temp.hosted where not yes;
+select vault.create_secret('s3cret', 'push_secret')
+from pg_temp.hosted where not yes;
+select public.push('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Novedad', 'Hola')
+from pg_temp.hosted where not yes;
 
-select is(
-    (select row(q.url, q.headers ->> 'Authorization', convert_from(q.body, 'utf8')::jsonb ->> 'body')::text
-     from net.http_request_queue q where q.url like 'http://push.test/%'),
-    '(http://push.test/functions/v1/push,"Bearer s3cret",Hola)',
-    'with them, each message is handed to the function with its secret'
-);
-
-select is(
-    pg_temp.pushed('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'),
-    'Novedad: Hola',
-    'the message stays written as well'
-);
+select case when (select yes from pg_temp.hosted)
+    then skip('the hosted project has the function''s address in the Vault', 2)
+    else collect_tap(
+        is(
+            (select row(q.url, q.headers ->> 'Authorization',
+                        convert_from(q.body, 'utf8')::jsonb ->> 'body')::text
+             from net.http_request_queue q where q.url like 'http://push.test/%'),
+            '(http://push.test/functions/v1/push,"Bearer s3cret",Hola)',
+            'with them, each message is handed to the function with its secret'
+        ),
+        is(
+            pg_temp.pushed('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'),
+            'Novedad: Hola',
+            'the message stays written as well'
+        )
+    )
+end;
 
 select * from finish();
 
