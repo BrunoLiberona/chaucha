@@ -1,4 +1,5 @@
 import type { Currency } from "../types";
+import { numberFormat } from "./intl";
 
 /**
  * Outcome of reading an amount typed by the user: the number, or the message
@@ -125,8 +126,8 @@ export function formatAmountInput(
 export function currencyDecimals(currency: Currency): number {
     try {
         return (
-            new Intl.NumberFormat("es-CL", { style: "currency", currency }).resolvedOptions()
-                .maximumFractionDigits ?? 2
+            numberFormat({ style: "currency", currency }).resolvedOptions().maximumFractionDigits ??
+            2
         );
     } catch {
         return 2;
@@ -138,7 +139,7 @@ export function currencyDecimals(currency: Currency): number {
  */
 export function formatMoney(amount: number, currency: Currency): string {
     try {
-        return new Intl.NumberFormat("es-CL", { style: "currency", currency }).format(amount);
+        return numberFormat({ style: "currency", currency }).format(amount);
     } catch {
         return `${currency} ${amount.toLocaleString("es-CL")}`;
     }
@@ -158,7 +159,7 @@ export function signedMoney(amount: number, currency: Currency): string {
  * back and reads it again unchanged.
  */
 export function amountToText(amount: number, currency: Currency): string {
-    return new Intl.NumberFormat("es-CL", {
+    return numberFormat({
         maximumFractionDigits: currencyDecimals(currency),
         useGrouping: true,
     }).format(amount);

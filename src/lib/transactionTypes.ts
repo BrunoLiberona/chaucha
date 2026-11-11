@@ -1,6 +1,7 @@
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import type { Budget, BudgetRule, TransactionType, TypeKind, YearMonth } from "../types";
+import { dateFormat } from "./intl";
 
 /** How each kind is named in the interface (RF3's "naturaleza"). */
 export const TYPE_KIND_LABELS: Record<TypeKind, string> = {
@@ -174,11 +175,9 @@ function withChildren(parent: DefaultType, children: [string, string, string][])
  * the last evening of a month it may already be the next one in UTC.
  */
 export function currentYearMonth(timezone: string): YearMonth {
-    const parts = new Intl.DateTimeFormat("en-CA", {
-        timeZone: timezone,
-        year: "numeric",
-        month: "2-digit",
-    }).formatToParts(new Date());
+    const parts = dateFormat(timezone, { year: "numeric", month: "2-digit" }).formatToParts(
+        new Date(),
+    );
     const year = parts.find((part) => part.type === "year")?.value ?? "";
     const month = parts.find((part) => part.type === "month")?.value ?? "";
     return `${year}-${month}`;

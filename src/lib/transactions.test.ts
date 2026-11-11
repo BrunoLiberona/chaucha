@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
     dayToTimestamp,
     hasBreakdown,
@@ -64,6 +64,29 @@ describe("timestampToDay", () => {
         // 01:30 UTC on the 1st is still the evening of the 30th in Santiago,
         // which decides which month the transaction counts in.
         expect(timestampToDay("2026-10-01T01:30:00.000Z", "America/Santiago")).toBe("2026-09-30");
+    });
+
+    it("reuses the zone's formatter, since building one costs as much as fifty days read", () => {
+        // The month's figures read the day of every transaction several times
+        // per render, so a formatter per call made the savings screen crawl.
+        timestampToDay("2026-10-01T01:30:00.000Z", "America/Santiago");
+        const built = vi.spyOn(Intl, "DateTimeFormat");
+        try {
+            expect(timestampToDay("2026-10-02T15:00:00.000Z", "America/Santiago")).toBe(
+                "2026-10-02",
+            );
+            expect(timestampToDay("2026-10-03T15:00:00.000Z", "America/Santiago")).toBe(
+                "2026-10-03",
+            );
+            expect(built).not.toHaveBeenCalled();
+        } finally {
+            built.mockRestore();
+        }
+    });
+
+    it("keeps each zone's days apart when more than one is used", () => {
+        expect(timestampToDay("2026-10-01T01:30:00.000Z", "America/Santiago")).toBe("2026-09-30");
+        expect(timestampToDay("2026-10-01T01:30:00.000Z", "Europe/Madrid")).toBe("2026-10-01");
     });
 });
 
