@@ -1,4 +1,5 @@
 import type { Transaction, TransactionItem, TransactionOrigin } from "../types";
+import { dateFormat } from "./intl";
 
 /**
  * Where a transaction came from (RF4), read from the reference that is set.
@@ -28,8 +29,7 @@ export function dayToTimestamp(day: string, timezone: string): string {
 
     // The zone's offset at that moment, measured by how far its wall clock is
     // from UTC's; subtracting it lands on noon of the zone's wall clock.
-    const wall = new Intl.DateTimeFormat("en-CA", {
-        timeZone: timezone,
+    const wall = dateFormat(timezone, {
         hourCycle: "h23",
         year: "numeric",
         month: "2-digit",
@@ -55,12 +55,9 @@ export function dayToTimestamp(day: string, timezone: string): string {
  * where the user lives.
  */
 export function timestampToDay(timestamp: string, timezone: string): string {
-    return new Intl.DateTimeFormat("en-CA", {
-        timeZone: timezone,
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-    }).format(new Date(timestamp));
+    return dateFormat(timezone, { year: "numeric", month: "2-digit", day: "2-digit" }).format(
+        new Date(timestamp),
+    );
 }
 
 /**

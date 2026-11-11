@@ -1,5 +1,5 @@
 import type { JSX } from "react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { MonthPicker } from "../components/monthPicker";
 import { TypeIcon } from "../components/transactionType";
@@ -108,8 +108,6 @@ export default function Dashboard(): JSX.Element | null {
         loadSavings,
     ]);
 
-    if (!user) return null;
-
     const ready = [
         accountsStatus,
         transactionsStatus,
@@ -119,72 +117,94 @@ export default function Dashboard(): JSX.Element | null {
         debtsStatus,
         savingsStatus,
     ].every((s) => s === "ready");
+    const timezone = user?.timezone ?? "UTC";
+    const baseCurrency = user?.baseCurrency ?? "CLP";
     const asked = searchParams.get("mes");
     const month: YearMonth =
         asked !== null && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked)
             ? asked
-            : currentYearMonth(user.timezone);
-    const own = monthFigures(
+            : currentYearMonth(timezone);
+
+    // The month's figures go through every movement, so they are worked out
+    // again only when what they read changes, not on every sync tick.
+    const { own, saved, figures } = useMemo(() => {
+        const scheduled = {
+            recurring,
+            purchases,
+            occurrences: [...occurrences, ...cuotas],
+            splits: [...splits, ...installmentSplits],
+            shared: { series: sharedSeries, occurrences: sharedOccurrences },
+        };
+        const own = monthFigures(
+            month,
+            types,
+            rules,
+            monthBudgets,
+            transactions,
+            scheduled,
+            debts,
+            accounts,
+            timezone,
+            baseCurrency,
+        );
+
+        // Savings resolve on the user's own part whatever the view shows, some
+        // of them on what the month before left.
+        const saved = savingsByMonth([month], {
+            types,
+            rules,
+            monthBudgets,
+            transactions,
+            scheduled,
+            debts,
+            accounts,
+            timezone,
+            baseCurrency,
+            savings,
+            occurrences: savingOccurrences,
+        }).get(month) ?? { executed: 0, pending: 0, total: 0, ofMonth: 0, resolved: new Map() };
+        const figures =
+            view === "own"
+                ? own
+                : monthFigures(
+                      month,
+                      types,
+                      rules,
+                      monthBudgets,
+                      transactions,
+                      scheduled,
+                      debts,
+                      accounts,
+                      timezone,
+                      baseCurrency,
+                      view,
+                  );
+        return { own, saved, figures };
+    }, [
         month,
+        view,
+        timezone,
+        baseCurrency,
         types,
         rules,
         monthBudgets,
         transactions,
-        {
-            recurring,
-            purchases,
-            occurrences: [...occurrences, ...cuotas],
-            splits: [...splits, ...installmentSplits],
-            shared: { series: sharedSeries, occurrences: sharedOccurrences },
-        },
+        recurring,
+        purchases,
+        occurrences,
+        cuotas,
+        splits,
+        installmentSplits,
+        sharedSeries,
+        sharedOccurrences,
         debts,
         accounts,
-        user.timezone,
-        user.baseCurrency,
-    );
-    // Savings resolve on the user's own part whatever the view shows, some
-    // of them on what the month before left.
-    const saved = savingsByMonth([month], {
-        types,
-        rules,
-        monthBudgets,
-        transactions,
-        scheduled: {
-            recurring,
-            purchases,
-            occurrences: [...occurrences, ...cuotas],
-            splits: [...splits, ...installmentSplits],
-            shared: { series: sharedSeries, occurrences: sharedOccurrences },
-        },
-        debts,
-        accounts,
-        timezone: user.timezone,
-        baseCurrency: user.baseCurrency,
         savings,
-        occurrences: savingOccurrences,
-    }).get(month) ?? { executed: 0, pending: 0, total: 0, ofMonth: 0, resolved: new Map() };
-    const figures =
-        view === "own"
-            ? own
-            : monthFigures(
-                  month,
-                  types,
-                  rules,
-                  monthBudgets,
-                  transactions,
-                  {
-                      recurring,
-                      purchases,
-                      occurrences: [...occurrences, ...cuotas],
-                      splits: [...splits, ...installmentSplits],
-                      shared: { series: sharedSeries, occurrences: sharedOccurrences },
-                  },
-                  debts,
-                  accounts,
-                  user.timezone,
-                  user.baseCurrency,
-                  view,
-              );
+        savingOccurrences,
+    ]);
+
+    if (!user) return null;
+
     // What people owe the user by the month's end, whatever month it was born
     // in, apart from what falls due later.
     // Of it, what the other person has not accepted yet.

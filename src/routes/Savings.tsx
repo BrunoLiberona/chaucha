@@ -1,5 +1,5 @@
 import type { JSX } from "react";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { dayToText } from "../lib/dates";
 import { formatMoney } from "../lib/money";
@@ -81,8 +81,6 @@ export default function Savings(): JSX.Element | null {
         loadDebts,
     ]);
 
-    if (!user) return null;
-
     const ready = [
         status,
         accountsStatus,
@@ -92,41 +90,74 @@ export default function Savings(): JSX.Element | null {
         installmentsStatus,
         debtsStatus,
     ].every((s) => s === "ready");
-    const today = timestampToDay(new Date().toISOString(), user.timezone);
-    const thisMonth = currentYearMonth(user.timezone);
+    const timezone = user?.timezone ?? "UTC";
+    const baseCurrency = user?.baseCurrency ?? "CLP";
+    const thisMonth = currentYearMonth(timezone);
 
-    // The next pending occurrence of each saving, and the months to resolve.
-    const nextOf = new Map<string, ScheduledOccurrence>();
-    for (const occurrence of savingOccurrences) {
-        if (occurrence.status !== "PENDING" || occurrence.savingScheduleId === null) continue;
-        if (!nextOf.has(occurrence.savingScheduleId)) {
-            nextOf.set(occurrence.savingScheduleId, occurrence);
+    // The next pending occurrence of each saving, and what the months they
+    // fall in resolve to. Working out a month's figures goes through every
+    // movement, so it is done again only when what it reads changes.
+    const { nextOf, months } = useMemo(() => {
+        const nextOf = new Map<string, ScheduledOccurrence>();
+        for (const occurrence of savingOccurrences) {
+            if (occurrence.status !== "PENDING" || occurrence.savingScheduleId === null) continue;
+            if (!nextOf.has(occurrence.savingScheduleId)) {
+                nextOf.set(occurrence.savingScheduleId, occurrence);
+            }
         }
-    }
-    const months = ready
-        ? savingsByMonth(
-              [thisMonth, ...[...nextOf.values()].map((occurrence) => occurrence.date.slice(0, 7))],
-              {
-                  types,
-                  rules,
-                  monthBudgets,
-                  transactions,
-                  scheduled: {
-                      recurring,
-                      purchases,
-                      occurrences: [...occurrences, ...cuotas],
-                      splits: [...splits, ...installmentSplits],
-                      shared: { series: sharedSeries, occurrences: sharedOccurrences },
+        const months = ready
+            ? savingsByMonth(
+                  [
+                      thisMonth,
+                      ...[...nextOf.values()].map((occurrence) => occurrence.date.slice(0, 7)),
+                  ],
+                  {
+                      types,
+                      rules,
+                      monthBudgets,
+                      transactions,
+                      scheduled: {
+                          recurring,
+                          purchases,
+                          occurrences: [...occurrences, ...cuotas],
+                          splits: [...splits, ...installmentSplits],
+                          shared: { series: sharedSeries, occurrences: sharedOccurrences },
+                      },
+                      debts,
+                      accounts,
+                      timezone,
+                      baseCurrency,
+                      savings,
+                      occurrences: savingOccurrences,
                   },
-                  debts,
-                  accounts,
-                  timezone: user.timezone,
-                  baseCurrency: user.baseCurrency,
-                  savings,
-                  occurrences: savingOccurrences,
-              },
-          )
-        : new Map<YearMonth, MonthSavings>();
+              )
+            : new Map<YearMonth, MonthSavings>();
+        return { nextOf, months };
+    }, [
+        ready,
+        thisMonth,
+        timezone,
+        baseCurrency,
+        types,
+        rules,
+        monthBudgets,
+        transactions,
+        recurring,
+        purchases,
+        occurrences,
+        cuotas,
+        splits,
+        installmentSplits,
+        sharedSeries,
+        sharedOccurrences,
+        debts,
+        accounts,
+        savings,
+        savingOccurrences,
+    ]);
+
+    if (!user) return null;
+    const today = timestampToDay(new Date().toISOString(), user.timezone);
     const month = months.get(thisMonth);
     const money = (amount: number): string => formatMoney(amount, user.baseCurrency);
 

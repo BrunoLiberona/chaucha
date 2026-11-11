@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
     amountToText,
     currencyDecimals,
@@ -72,6 +72,18 @@ describe("currencyDecimals", () => {
 describe("formatMoney", () => {
     it("shows the amount with its currency, in Chilean style", () => {
         expect(formatMoney(1500000, "CLP")).toMatch(/1\.500\.000/);
+    });
+
+    it("reuses the currency's formatter, since every row of every list goes through it", () => {
+        formatMoney(1, "CLP");
+        const built = vi.spyOn(Intl, "NumberFormat");
+        try {
+            expect(formatMoney(2500, "CLP")).toMatch(/2\.500/);
+            expect(formatMoney(3500, "CLP")).toMatch(/3\.500/);
+            expect(built).not.toHaveBeenCalled();
+        } finally {
+            built.mockRestore();
+        }
     });
 });
 
