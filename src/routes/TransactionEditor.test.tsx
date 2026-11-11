@@ -990,19 +990,41 @@ function aDebt(id: string, overrides: Partial<Debt> = {}): Debt {
     };
 }
 
-describe("a new movement that something pending already expects (decision 158)", () => {
-    it("points to the pending occurrence it looks like, and registers it linked from there", async () => {
+describe("a new movement that something pending already expects (decisions 158 and 162)", () => {
+    it("points to the pending occurrence with its name and amount, and registers it linked from there", async () => {
         const events = userEvent.setup();
         renderAt("/movimientos/nueva");
 
-        expect(screen.queryByRole("region", { name: "¿Ya estaba anotado?" })).toBeNull();
         await events.type(screen.getAllByLabelText("Monto (CLP)")[0], "450000");
+        expect(screen.queryByRole("region", { name: "¿Ya estaba anotado?" })).toBeNull();
+        await events.type(screen.getByLabelText("Nombre"), "Arriendo");
         const pending = screen.getByRole("region", { name: "¿Ya estaba anotado?" });
         expect(pending).toHaveTextContent("Arriendo · Próximo pago del 03/10/2026 · $450.000");
 
         await events.click(within(pending).getByRole("link", { name: "Registrarlo así" }));
         expect(screen.getByRole("heading", { name: "Pago recurrente" })).toBeInTheDocument();
         expect(screen.queryByRole("region", { name: "¿Ya estaba anotado?" })).toBeNull();
+    });
+
+    it("starts the payment from the amount, day and account the movement already had", async () => {
+        useAccounts.setState({ accounts: [rut, anAccount("vista", "Cuenta vista"), dollars] });
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        await events.type(screen.getByLabelText("Nombre"), "Pago arriendo");
+        await events.selectOptions(screen.getByLabelText("Cuenta"), "vista");
+        const day = screen.getByLabelText("Fecha");
+        await events.clear(day);
+        await events.type(day, "01102026");
+        await events.type(screen.getAllByLabelText("Monto (CLP)")[0], "449500");
+        const pending = screen.getByRole("region", { name: "¿Ya estaba anotado?" });
+        await events.click(within(pending).getByRole("link", { name: "Registrarlo así" }));
+
+        expect(screen.getByRole("heading", { name: "Pago recurrente" })).toBeInTheDocument();
+        expect(screen.getByLabelText("Nombre")).toHaveValue("Arriendo");
+        expect(screen.getByLabelText("Monto (CLP)")).toHaveValue("449.500");
+        expect(screen.getByLabelText("Fecha")).toHaveValue("01/10/2026");
+        expect(screen.getByLabelText("Cuenta")).toHaveValue("vista");
     });
 
     it("still saves the movement as it is when the user ignores the suggestion", async () => {
