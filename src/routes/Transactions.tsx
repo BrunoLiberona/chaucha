@@ -270,7 +270,8 @@ function formatDay(day: string): string {
 /**
  * One transaction: its name, where it happened and in what category, and its
  * signed total. Deleted accounts and categories keep showing their names (RF2,
- * RF3); a purged account leaves the transaction without one.
+ * RF3); a purged account leaves the transaction without one. One paid with
+ * savings says so, since it counts in no budget (decision 163).
  */
 function TransactionRow({
     transaction,
@@ -321,6 +322,7 @@ function TransactionRow({
                         <p className="truncate font-medium text-ink">{transaction.name}</p>
                         <p className="truncate text-sm text-ink-soft">
                             {accountName} · {category}
+                            {transaction.fromSavings && " · Con ahorros"}
                         </p>
                     </div>
                 </div>

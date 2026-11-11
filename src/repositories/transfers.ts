@@ -227,6 +227,7 @@ async function writeLeg(
         paidDebtId: null,
         scheduledOccurrenceId: null,
         transferId: transfer.id,
+        fromSavings: false,
         createdAt: existing?.createdAt ?? timestamp,
         updatedAt: timestamp,
         deletedAt: null,

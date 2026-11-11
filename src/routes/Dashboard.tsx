@@ -427,6 +427,13 @@ export default function Dashboard(): JSX.Element | null {
                                             info="Lo que te pagaron este mes de deudas a favor, de cualquier mes. No cambia el presupuesto: ese gasto ya se descontó en el mes en que pagaste por la otra persona. Entra al saldo de tus cuentas."
                                         />
                                     )}
+                                    {figures.fromSavings > 0 && (
+                                        <Figure
+                                            label="Pagado con ahorros"
+                                            value={money(figures.fromSavings)}
+                                            info="Lo que gastaste este mes con plata que ya tenías guardada: los movimientos marcados como pagados con ahorros. No cuenta en el presupuesto ni en lo que queda del ingreso, pero sí en el saldo de tus cuentas."
+                                        />
+                                    )}
                                     {receivable > 0 && (
                                         <Figure
                                             label="Por cobrar"

@@ -229,6 +229,7 @@ beforeEach(() => {
                 paidDebtId: null,
                 scheduledOccurrenceId: "arriendo-2026-09-05",
                 transferId: null,
+                fromSavings: false,
                 items: [],
             },
         ],

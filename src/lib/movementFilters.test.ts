@@ -43,6 +43,7 @@ function aTransaction(
         paidDebtId: null,
         scheduledOccurrenceId: null,
         transferId: null,
+        fromSavings: false,
         items: lines.map(([typeId, amount, itemName], position) => ({
             ...stamps,
             id: `${id}-${String(position)}`,
@@ -93,10 +94,12 @@ const transactions = [
     aTransaction("tarde", "Kiosco", "2026-10-01T02:00:00.000Z", [["salud", -1500]]),
     aTransaction("salida", "Al ahorro", "2026-10-03T15:00:00.000Z", [["traspaso", -50000]], {
         transferId: "t1",
+        fromSavings: false,
     }),
     aTransaction("entrada", "Al ahorro", "2026-10-03T15:00:00.000Z", [["traspaso", 50000]], {
         accountId: "ahorro",
         transferId: "t1",
+        fromSavings: false,
     }),
 ];
 

@@ -213,6 +213,7 @@ const rows: { [T in SyncedTable]: Required<Rows[T]> } = {
         paidDebtId: null,
         scheduledOccurrenceId: null,
         transferId: null,
+        fromSavings: false,
     },
     transactionItems: {
         ...stamps,
@@ -400,6 +401,7 @@ const columns: Record<string, string[]> = {
     transactions: [
         "account_id",
         "account_rate",
+        "from_savings",
         "name",
         "paid_debt_id",
         "scheduled_occurrence_id",

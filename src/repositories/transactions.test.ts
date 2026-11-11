@@ -108,6 +108,7 @@ describe("createTransaction", () => {
             paidDebtId: null,
             scheduledOccurrenceId: null,
             transferId: null,
+            fromSavings: false,
             createdAt: "2026-09-29T16:00:00.000Z",
             updatedAt: "2026-09-29T16:00:00.000Z",
             deletedAt: null,
@@ -425,6 +426,24 @@ describe("updateTransaction", () => {
         );
 
         expect(updated.items[0]).toMatchObject({ exchangeRate: 960, baseAmount: -12000 });
+    });
+
+    it("keeps a movement paid with savings on an edit that does not say, and drops it on one that does", async () => {
+        // The flows that pay an occurrence or a debt edit without the field.
+        const created = await createTransaction(user.id, purchase({ fromSavings: true }));
+        expect(created.fromSavings).toBe(true);
+
+        const renamed = await updateTransaction(created.id, {
+            ...purchase({ name: "Reserva" }),
+            items: [{ ...item(supermercado.id, -25990, "Reserva"), id: created.items[0].id }],
+        });
+        expect(renamed.fromSavings).toBe(true);
+
+        const unmarked = await updateTransaction(created.id, {
+            ...purchase({ fromSavings: false }),
+            items: [{ ...item(supermercado.id, -25990), id: created.items[0].id }],
+        });
+        expect((await db.transactions.get(unmarked.id))?.fromSavings).toBe(false);
     });
 
     it("refuses an item id from another transaction", async () => {

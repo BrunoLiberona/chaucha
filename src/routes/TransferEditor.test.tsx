@@ -144,6 +144,7 @@ function aLeg(
         paidDebtId: null,
         scheduledOccurrenceId: null,
         transferId,
+        fromSavings: false,
         items: [
             {
                 ...stamps,

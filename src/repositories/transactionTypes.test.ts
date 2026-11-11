@@ -39,6 +39,7 @@ async function spend(id: string, typeId: string, deletedAt: string | null = null
         paidDebtId: null,
         scheduledOccurrenceId: null,
         transferId: null,
+        fromSavings: false,
     });
     await db.transactionItems.add({
         ...fields,

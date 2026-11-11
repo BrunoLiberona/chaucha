@@ -282,6 +282,9 @@ export type TransactionTypeValues = z.output<typeof transactionTypeSchema>;
  * fixed amount or a percentage of the line, which comes out as an amount
  * rounded to the currency. Only money that leaves the account is shared, and
  * the parts cannot add up to more than the line.
+ *
+ * `fromSavings` marks money that leaves the account as paid with savings,
+ * outside the month's budget (decision 163); money coming in never is.
  */
 export const transactionSchema = z
     .object({
@@ -300,6 +303,7 @@ export const transactionSchema = z
         charged: z.string(),
         direction: z.enum(["OUT", "IN"]),
         split: z.boolean(),
+        fromSavings: z.boolean(),
         items: z
             .array(
                 z.object({
@@ -449,6 +453,7 @@ export const transactionSchema = z
             accountId: values.accountId === "" ? null : values.accountId,
             accountRate,
             statementId: values.statementId === "" ? null : values.statementId,
+            fromSavings: values.direction === "OUT" && values.fromSavings,
             items: derived
                 ? items.map((item) => ({ ...item, exchangeRate: accountRate ?? 1 }))
                 : items,

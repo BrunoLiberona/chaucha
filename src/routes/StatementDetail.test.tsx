@@ -132,6 +132,7 @@ function aTransaction(
         paidDebtId: null,
         scheduledOccurrenceId: null,
         transferId,
+        fromSavings: false,
         items: [
             {
                 ...stamps,

@@ -235,6 +235,10 @@ export interface Budget extends Entity {
  * `accountRate` is how many units of the account's currency 1 unit of the
  * items' currency is worth, when they differ (RF11); null when they are the
  * same. The balance converts with it (decision 55).
+ *
+ * `fromSavings` says the user paid it with money already saved, not with the
+ * month's (decision 163): it leaves the month's budget, its adjudicated parts
+ * included, and still moves the account's balance like any other.
  */
 export interface Transaction extends Entity {
     userId: string;
@@ -246,6 +250,7 @@ export interface Transaction extends Entity {
     paidDebtId: string | null;
     scheduledOccurrenceId: string | null;
     transferId: string | null;
+    fromSavings: boolean;
 }
 
 /**

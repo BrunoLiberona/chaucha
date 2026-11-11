@@ -952,6 +952,26 @@ function TransactionForm({
                     </Field>
                 )}
 
+                {direction === "OUT" && (
+                    <label className="flex items-start gap-3">
+                        <input
+                            {...register("fromSavings")}
+                            type="checkbox"
+                            className="mt-0.5 size-4 accent-primary"
+                        />
+                        <span>
+                            <span className="block text-sm font-medium text-ink-soft">
+                                Lo pagué con ahorros
+                            </span>
+                            <span className="block text-xs text-muted">
+                                Sale de plata que ya tenías guardada, no de la del mes: no cuenta en
+                                el presupuesto ni en lo que queda del ingreso. El saldo de la cuenta
+                                cambia igual; para cubrirlo, haz un traspaso desde tus ahorros.
+                            </span>
+                        </span>
+                    </label>
+                )}
+
                 {!transaction && !payable && !debt && (
                     <PendingMatches
                         draft={draftOf(direction, currency, name, items, dayText, accountId)}
@@ -1312,6 +1332,7 @@ function toFormValues(
             charged: "",
             direction: debt.direction === "PAYABLE" ? "OUT" : "IN",
             split: false,
+            fromSavings: false,
             items: [
                 {
                     ...blankItem(debt.typeId),
@@ -1348,6 +1369,7 @@ function toFormValues(
             charged: "",
             direction: kind === "INCOME" ? "IN" : "OUT",
             split: false,
+            fromSavings: false,
             items: [
                 {
                     id: "",
@@ -1403,6 +1425,7 @@ function toFormValues(
             charged: "",
             direction: "OUT",
             split: false,
+            fromSavings: false,
             items: [blankItem("")],
         };
     }
@@ -1426,6 +1449,7 @@ function toFormValues(
                 : "",
         direction: total > 0 ? "IN" : "OUT",
         split: hasBreakdown(transaction),
+        fromSavings: transaction.fromSavings,
         items: transaction.items.map((item) => ({
             id: item.id,
             name: item.name,

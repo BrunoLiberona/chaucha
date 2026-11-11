@@ -142,6 +142,7 @@ function aTransaction(id: string, accountId: string, amount: number): Transactio
         paidDebtId: null,
         scheduledOccurrenceId: null,
         transferId: null,
+        fromSavings: false,
         items: [
             {
                 ...fields,

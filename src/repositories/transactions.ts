@@ -47,11 +47,15 @@ export interface OriginInput {
  * `statementId` is the card statement the user moved it to by hand (RF2), or
  * null for the one its date falls in. Left out, an edit keeps the one it had
  * while the account stays the same.
+ *
+ * `fromSavings` takes it out of the month's budget, paid with money already
+ * saved (decision 163). Left out, a new one is not and an edit keeps it.
  */
 export interface TransactionInput {
     accountId: string | null;
     accountRate?: number | null;
     statementId?: string | null;
+    fromSavings?: boolean;
     name: string;
     timestamp: string;
     items: ItemInput[];
@@ -121,6 +125,7 @@ export async function createTransaction(
             paidDebtId,
             scheduledOccurrenceId: origin.scheduledOccurrenceId ?? null,
             transferId: null,
+            fromSavings: input.fromSavings ?? false,
             createdAt: timestamp,
             updatedAt: timestamp,
             deletedAt: null,
@@ -400,6 +405,7 @@ export async function updateTransaction(
                       : null,
             name: input.name.trim(),
             timestamp: input.timestamp,
+            fromSavings: input.fromSavings ?? current.fromSavings,
             updatedAt: timestamp,
         };
         const items = input.items.map((item, position) =>

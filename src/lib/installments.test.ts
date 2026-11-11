@@ -309,6 +309,7 @@ describe("the cuotas whose statement was paid in full", () => {
             paidDebtId: null,
             scheduledOccurrenceId: null,
             transferId: null,
+            fromSavings: false,
             ...overrides,
             items: [
                 {
@@ -335,6 +336,7 @@ describe("the cuotas whose statement was paid in full", () => {
         const payment = aMovement("pago", 110000, {
             timestamp: "2026-11-02T15:00:00.000Z",
             transferId: "transfer-1",
+            fromSavings: false,
         });
 
         expect(
