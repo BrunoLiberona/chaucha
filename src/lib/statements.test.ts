@@ -73,6 +73,7 @@ function aTransaction(
         paidDebtId: null,
         scheduledOccurrenceId: null,
         transferId: null,
+        fromSavings: false,
         ...overrides,
         items: [
             {
@@ -162,6 +163,7 @@ describe("statementOf", () => {
 describe("statementFigures", () => {
     const payment = aTransaction("pago", "2026-10-03T15:00:00.000Z", 30000, {
         transferId: "pago-sep",
+        fromSavings: false,
     });
     const transactions = [
         aTransaction("zapatos", "2026-10-01T15:00:00.000Z", -50000),
@@ -172,6 +174,7 @@ describe("statementFigures", () => {
         aTransaction("pago-rut", "2026-10-03T15:00:00.000Z", -30000, {
             accountId: "rut",
             transferId: "pago-sep",
+            fromSavings: false,
         }),
     ];
     const payments = [{ id: "pago-sep", statementId: "sep" }];
@@ -243,6 +246,7 @@ describe("statementFigures", () => {
                 ...transactions,
                 aTransaction("resto", "2026-10-05T15:00:00.000Z", 10000, {
                     transferId: "resto-sep",
+                    fromSavings: false,
                 }),
             ],
             [...payments, { id: "resto-sep", statementId: "sep" }],
@@ -283,6 +287,7 @@ describe("statementFigures", () => {
                     ...transactions,
                     aTransaction("resto", "2026-10-05T15:00:00.000Z", rest, {
                         transferId: "resto-sep",
+                        fromSavings: false,
                     }),
                 ],
                 [...payments, { id: "resto-sep", statementId: "sep" }],

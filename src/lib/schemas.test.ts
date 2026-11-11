@@ -457,8 +457,16 @@ describe("transactionSchema", () => {
         charged: "",
         direction: "OUT",
         split: false,
+        fromSavings: false,
         items: [{ id: "", name: "", typeId: "super", quantity: "1", amount: "25.990", shares: [] }],
     };
+
+    it("marks as paid with savings only money that leaves the account (decision 163)", () => {
+        expect(transactionSchema.parse({ ...simple, fromSavings: true }).fromSavings).toBe(true);
+        expect(
+            transactionSchema.parse({ ...simple, direction: "IN", fromSavings: true }).fromSavings,
+        ).toBe(false);
+    });
 
     it("turns the simple form into a single item named after the transaction", () => {
         expect(transactionSchema.parse(simple)).toEqual({
@@ -467,6 +475,7 @@ describe("transactionSchema", () => {
             accountId: "rut",
             accountRate: null,
             statementId: null,
+            fromSavings: false,
             items: [
                 {
                     id: undefined,
@@ -504,6 +513,7 @@ describe("transactionSchema", () => {
         const parsed = transactionSchema.parse({
             ...simple,
             split: true,
+            fromSavings: false,
             items: [
                 {
                     id: "a",
@@ -536,6 +546,7 @@ describe("transactionSchema", () => {
         const result = transactionSchema.safeParse({
             ...simple,
             split: true,
+            fromSavings: false,
             items: [
                 {
                     id: "",
@@ -600,6 +611,7 @@ describe("transactionSchema", () => {
             currency: "USD",
             charged: "19.000",
             split: true,
+            fromSavings: false,
             items: [
                 { ...simple.items[0], name: "Libro", amount: "15" },
                 { ...simple.items[0], name: "Envío", amount: "5" },

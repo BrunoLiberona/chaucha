@@ -74,6 +74,7 @@ function aTransaction(
         paidDebtId: null,
         scheduledOccurrenceId: null,
         transferId: null,
+        fromSavings: false,
         items: lines.map(([typeId, amount], position) => ({
             ...stamps,
             id: `${id}-${String(position)}`,
@@ -249,6 +250,33 @@ describe("monthFigures", () => {
         expect(month.categories.map((figures) => figures.type.id)).not.toContain("sueldo");
         expect(month.categories.map((figures) => figures.type.id)).not.toContain("traspaso");
         expect(category(month.categories, "super").spent).toBe(110000);
+    });
+
+    it("leaves what was paid with savings out of every budget and of what the income leaves, showing it apart", () => {
+        // The cabin in Reñaca, paid with what was already saved.
+        const cabin = aTransaction("cabana", october, [["super", -250000]], { fromSavings: true });
+        const month = monthFigures(
+            "2026-10",
+            types,
+            rules,
+            [],
+            [...transactions, cabin],
+            { recurring: [], occurrences: [], splits: [] },
+            [],
+            [],
+            "America/Santiago",
+            "CLP",
+        );
+
+        expect(category(month.categories, "super").spent).toBe(110000);
+        expect(month).toMatchObject({
+            spent: 200000,
+            available: 50000,
+            incomeLeft: 700000,
+            reserved: 290000,
+            fromSavings: 250000,
+        });
+        expect(figures("2026-10").fromSavings).toBe(0);
     });
 
     it("puts a transaction in the month it falls on where the user lives, not in UTC", () => {
@@ -824,6 +852,29 @@ describe("monthFigures with debts", () => {
         const salud = category(withDebts(debts, payments).categories, "salud");
         expect(salud.spent).toBe(15000 + 20000);
         expect(salud.committed).toBe(0);
+    });
+
+    it("takes what was adjudicated from a movement paid with savings out of it once, and out of no category", () => {
+        // The cabin was paid with savings, and Ana owes a fifth of it.
+        const cabin = aTransaction("cabana", october, [["salud", -100000]], { fromSavings: true });
+        const month = withDebts(
+            [
+                aDebt("cabana-ana", {
+                    direction: "RECEIVABLE",
+                    originId: "cabana-0",
+                    amount: 20000,
+                }),
+            ],
+            [cabin],
+        );
+
+        expect(category(month.categories, "salud")).toMatchObject({
+            spent: 30000,
+            adjudicated: 0,
+            collectable: 0,
+        });
+        expect(month.adjudicated).toBe(0);
+        expect(month.fromSavings).toBe(80000);
     });
 
     it("counts only the user's part of a payable payment shared with someone else", () => {

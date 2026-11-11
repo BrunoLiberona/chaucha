@@ -157,6 +157,7 @@ const farmacia: TransactionWithItems = {
     paidDebtId: null,
     scheduledOccurrenceId: null,
     transferId: null,
+    fromSavings: false,
     items: [
         {
             ...stamps,

@@ -104,6 +104,7 @@ const lider: TransactionWithItems = {
     paidDebtId: null,
     scheduledOccurrenceId: null,
     transferId: null,
+    fromSavings: false,
     items: [
         {
             id: "lider-0",

@@ -105,6 +105,7 @@ function aTransaction(
         paidDebtId: null,
         scheduledOccurrenceId: null,
         transferId: null,
+        fromSavings: false,
         items: [
             {
                 ...stamps,
@@ -672,6 +673,19 @@ describe("the month with debts", () => {
         renderAt();
 
         expect(figure("Cobrado este mes")).toBe("$50.000");
+        expect(figure("Gastado")).toBe("$210.000");
+    });
+
+    it("shows apart what was paid with savings, which spends nothing of the month (decision 163)", () => {
+        useTransactions.setState({
+            transactions: [
+                ...useTransactions.getState().transactions,
+                { ...aTransaction("cabana", october, "salud", -250000), fromSavings: true },
+            ],
+        });
+        renderAt();
+
+        expect(figure("Pagado con ahorros")).toBe("$250.000");
         expect(figure("Gastado")).toBe("$210.000");
     });
 

@@ -68,6 +68,8 @@ export interface MonthFigures {
     collectable: number;
     /** What came in during the month for receivable debts of any month, in no budget. */
     collected: number;
+    /** The user's own part of what the month paid with savings, in no budget (decision 163). */
+    fromSavings: number;
     committed: number;
     available: number;
     /** Income registered in the month. */
@@ -132,6 +134,11 @@ export interface MonthFigures {
  * with this month's income, so it comes off what the income leaves, and so
  * off what a saving can take from it, but off no category (decision 94).
  *
+ * What the user paid with money already saved is no month's spending (decision
+ * 163): it counts in no category, nor in what the income leaves, and its own
+ * part only shows apart, as `fromSavings`. Its adjudicated parts leave with it,
+ * so they are not taken out twice; its balance moves like any other.
+ *
  * The pocket view adds back to what each type spent what it paid for others
  * and is still to collect, and so to what the month spent and what the income
  * leaves (decision 124). Savings resolve on the own view only.
@@ -172,6 +179,7 @@ export function monthFigures(
     const collectableOf = new Map<string, number>();
     let income = 0;
     let collected = 0;
+    let fromSavings = 0;
     for (const transaction of transactions) {
         if (transaction.deletedAt || transaction.transferId !== null) continue;
         if (!timestampToDay(transaction.timestamp, timezone).startsWith(yearMonth)) continue;
@@ -184,6 +192,29 @@ export function monthFigures(
             }
             continue;
         }
+
+        // What was paid with savings is only added up apart, the user's own
+        // part of it: what it gave other people stays theirs.
+        if (transaction.fromSavings) {
+            for (const item of transaction.items) {
+                if (item.deletedAt) continue;
+                const kind = kindOf.get(item.typeId);
+                if (kind === "EXPENSE") fromSavings -= item.baseAmount;
+                else if (kind === "INCOME") income += item.baseAmount;
+                for (const debt of debtsOfItem.get(item.id) ?? []) {
+                    if (debt.direction !== "RECEIVABLE" || kindOf.get(debt.typeId) !== "EXPENSE") {
+                        continue;
+                    }
+                    if (!weighs(debt)) continue;
+                    fromSavings -=
+                        debt.deletedAt || debt.status === "CANCELLED"
+                            ? debt.paidBaseAmount
+                            : debt.baseAmount;
+                }
+            }
+            continue;
+        }
+
         for (const item of transaction.items) {
             if (item.deletedAt) continue;
             const kind = kindOf.get(item.typeId);
@@ -433,6 +464,7 @@ export function monthFigures(
         adjudicated,
         collectable,
         collected,
+        fromSavings,
         committed,
         available: planned - spent - committed,
         income,

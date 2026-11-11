@@ -139,6 +139,7 @@ function aTransaction(
         paidDebtId: null,
         scheduledOccurrenceId: null,
         transferId: null,
+        fromSavings: false,
         items: lines.map(([itemName, typeId, quantity, amount], index) => ({
             ...stamps,
             id: `${id}-${String(index)}`,
@@ -361,6 +362,7 @@ describe("a new transaction", () => {
             accountId: "rut",
             accountRate: null,
             statementId: null,
+            fromSavings: false,
             // Noon of the 28th in Santiago.
             timestamp: "2026-09-28T15:00:00.000Z",
             items: [
@@ -409,6 +411,34 @@ describe("a new transaction", () => {
 
         expect(await screen.findByText("Lista de movimientos")).toBeInTheDocument();
         expect(actions.create).toHaveBeenCalledTimes(1);
+    });
+
+    it("marks a purchase as paid with savings, so it counts in no budget (decision 163)", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        await events.type(screen.getByLabelText("Nombre"), "Reserva Aires de Reñaca");
+        await events.selectOptions(screen.getByLabelText("Categoría"), "super");
+        await events.type(screen.getByLabelText("Monto (CLP)"), "250000");
+        const mark = screen.getByRole("checkbox", { name: /Lo pagué con ahorros/ });
+        expect(mark).not.toBeChecked();
+        await events.click(mark);
+        await events.click(screen.getByRole("button", { name: "Registrar transacción" }));
+
+        expect(actions.create).toHaveBeenCalledWith(
+            expect.objectContaining({ name: "Reserva Aires de Reñaca", fromSavings: true }),
+        );
+    });
+
+    it("offers no savings mark for money coming in, which no budget counts anyway", async () => {
+        const events = userEvent.setup();
+        renderAt("/movimientos/nueva");
+
+        await events.selectOptions(screen.getByLabelText("Categoría"), "sueldo");
+
+        expect(
+            screen.queryByRole("checkbox", { name: /Lo pagué con ahorros/ }),
+        ).not.toBeInTheDocument();
     });
 
     it("turns to money coming in when an income category is chosen", async () => {

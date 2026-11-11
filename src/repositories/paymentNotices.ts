@@ -56,6 +56,7 @@ export async function recordPaymentNotice(id: string, accountId: string): Promis
             paidDebtId: debt.id,
             scheduledOccurrenceId: null,
             transferId: null,
+            fromSavings: false,
             createdAt: timestamp,
             updatedAt: timestamp,
             deletedAt: null,

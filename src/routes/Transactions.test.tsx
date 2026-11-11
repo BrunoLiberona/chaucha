@@ -108,6 +108,7 @@ function aTransaction(
         paidDebtId: null,
         scheduledOccurrenceId: null,
         transferId: null,
+        fromSavings: false,
         items: lines.map(([typeId, amount], index) => ({
             ...stamps,
             id: `${id}-${String(index)}`,
@@ -358,12 +359,14 @@ describe("transfers", () => {
                     ["traspaso", -sent[1]],
                 ]),
                 transferId: id,
+                fromSavings: false,
             },
             {
                 ...aTransaction(`${id}-in`, "Al ahorro", toAccountId, timestamp, [
                     ["traspaso", arrived[1]],
                 ]),
                 transferId: id,
+                fromSavings: false,
             },
         ].map((leg, index) => ({
             ...leg,

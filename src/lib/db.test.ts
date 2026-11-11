@@ -49,12 +49,12 @@ function anAccount(overrides: Partial<Account> = {}): Account {
 }
 
 describe("schema", () => {
-    it("declares version 23 with the indexes the queries need", () => {
+    it("declares version 24 with the indexes the queries need", () => {
         // A failure here means someone edited an existing `.version()` instead
         // of adding a new one. Doing that leaves devices that already ran the
         // old version with a schema nobody upgrades. Every new table or index
         // goes in as an additional version, with its own migration test below.
-        expect(db.verno).toBe(23);
+        expect(db.verno).toBe(24);
         expect(db.sharedSeries.schema.indexes.map((index) => index.name).sort()).toEqual([
             "typeId",
             "updatedAt",
@@ -307,6 +307,7 @@ describe("upgrade from version 5", () => {
             userId: "user-1",
             transferId: null,
             accountRate: null,
+            fromSavings: false,
         });
         const legs = await db.transactions.where("transferId").equals("transfer-1").toArray();
         expect(legs.map((leg) => leg.id)).toEqual(["leg-1"]);
@@ -463,6 +464,7 @@ describe("upgrade from version 8", () => {
             userId: "user-1",
             paidDebtId: null,
             accountRate: null,
+            fromSavings: false,
         });
         const payments = await db.transactions.where("paidDebtId").equals("debt-1").toArray();
         expect(payments.map((payment) => payment.id)).toEqual(["t-2"]);
@@ -589,6 +591,7 @@ describe("upgrade from version 10", () => {
             userId: "user-1",
             accountId: "a-1",
             accountRate: null,
+            fromSavings: false,
         });
     });
 });
@@ -897,6 +900,25 @@ describe("upgrade from version 22", () => {
         expect((await db.debts.get("espejo"))?.termsAt).toBeNull();
         expect(await db.syncState.get("pulled:debts")).toBeUndefined();
         expect(await db.syncState.get("pulled:accounts")).toBeDefined();
+    });
+});
+
+describe("upgrade from version 23", () => {
+    it("leaves every transaction in its month's budget until the user marks it as paid with savings", async () => {
+        db.close();
+        await Dexie.delete("payments-app");
+        const old = new Dexie("payments-app");
+        old.version(23).stores({
+            users: "id, uid, updatedAt",
+            transactions:
+                "id, userId, accountId, transferId, scheduledOccurrenceId, paidDebtId, updatedAt",
+        });
+        await old.table("transactions").add({ id: "reserva", userId: "user-1" });
+        old.close();
+
+        await db.open();
+
+        expect((await db.transactions.get("reserva"))?.fromSavings).toBe(false);
     });
 });
 

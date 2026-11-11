@@ -382,6 +382,19 @@ class AppDatabase extends Dexie {
                 await transaction.table<SyncStateEntry>("syncState").delete("pulled:debts");
             });
 
+        // RF6. What the user paid with money already saved stays out of the
+        // month's budget (decision 163). Nothing was, until they mark it.
+        this.version(24)
+            .stores({})
+            .upgrade(async (transaction) => {
+                await transaction
+                    .table<Transaction>("transactions")
+                    .toCollection()
+                    .modify((row) => {
+                        row.fromSavings = false;
+                    });
+            });
+
         this.use(
             outboxMiddleware(
                 () => {

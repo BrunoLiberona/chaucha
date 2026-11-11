@@ -220,6 +220,7 @@ describe("updateAccount", () => {
             paidDebtId: null,
             scheduledOccurrenceId: null,
             transferId: null,
+            fromSavings: false,
         });
 
         await expect(updateAccount(account.id, { ...debit, currency: "USD" })).rejects.toThrow(
@@ -389,6 +390,7 @@ describe("purgeAccount", () => {
             paidDebtId: null,
             scheduledOccurrenceId: null,
             transferId: null,
+            fromSavings: false,
             createdAt: "2026-09-27T12:00:00.000Z",
             updatedAt: "2026-09-27T12:00:00.000Z",
             deletedAt: null,
