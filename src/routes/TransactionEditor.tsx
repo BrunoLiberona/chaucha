@@ -84,6 +84,17 @@ interface Payable {
 }
 
 /**
+ * What a new movement already said when the user chose to register it as the
+ * payment of something pending instead (decision 162), as the link carries
+ * it: the amount, the day as YYYY-MM-DD and the account.
+ */
+interface Carried {
+    amount: string | null;
+    day: string | null;
+    accountId: string | null;
+}
+
+/**
  * RF4: registering a transaction (`/movimientos/nueva`), or editing and
  * deleting one (`/movimientos/:id`). Each item may be shared with people of
  * the circle, which makes debts owed to the user.
@@ -96,6 +107,9 @@ interface Payable {
  * RF9: paying a debt (`/movimientos/nueva?deuda=`) starts from what is still
  * owed, in the debt's currency, from any account (RF11).
  *
+ * Either one reached from a new movement that looked like it starts from the
+ * amount, day and account that movement already had (decision 162).
+ *
  * RF11: a transaction may be in a currency other than its account's, and then
  * says what reached the account. A rate to type starts from the last one used
  * for that currency.
@@ -105,6 +119,11 @@ export default function TransactionEditor(): JSX.Element | null {
     const [searchParams] = useSearchParams();
     const occurrenceId = id ? null : searchParams.get("instancia");
     const debtId = id ? null : searchParams.get("deuda");
+    const carried: Carried = {
+        amount: searchParams.get("monto"),
+        day: searchParams.get("dia"),
+        accountId: searchParams.get("cuenta"),
+    };
     const user = useSession((s) => s.user);
     const transactionsStatus = useTransactions((s) => s.status);
     const transactions = useTransactions((s) => s.transactions);
@@ -407,6 +426,7 @@ export default function TransactionEditor(): JSX.Element | null {
                                 debts={debts}
                                 user={user}
                                 lastRate={lastRate}
+                                carried={carried}
                             />
                             {transaction && (
                                 <DeleteTransaction
@@ -447,6 +467,7 @@ function TransactionForm({
     debts,
     user,
     lastRate,
+    carried,
 }: {
     transaction: TransactionWithItems | undefined;
     payable: Payable | undefined;
@@ -458,6 +479,7 @@ function TransactionForm({
     debts: Debt[];
     user: User;
     lastRate: (currency: string) => number | null;
+    carried: Carried;
 }): JSX.Element {
     const navigate = useNavigate();
     const create = useTransactions((s) => s.create);
@@ -478,6 +500,7 @@ function TransactionForm({
         debts,
         user,
         lastRate,
+        carried,
     );
     const {
         register,
@@ -492,10 +515,21 @@ function TransactionForm({
     });
     const busy = isSaving(isSubmitting, isSubmitSuccessful, failure);
     const { fields, append, remove } = useFieldArray({ control, name: "items" });
-    const [split, currency, accountCurrency, direction, items, accountId, dayText] = useWatch({
-        control,
-        name: ["split", "currency", "accountCurrency", "direction", "items", "accountId", "day"],
-    });
+    const [split, currency, accountCurrency, direction, items, accountId, dayText, name] = useWatch(
+        {
+            control,
+            name: [
+                "split",
+                "currency",
+                "accountCurrency",
+                "direction",
+                "items",
+                "accountId",
+                "day",
+                "name",
+            ],
+        },
+    );
 
     // On a card, the statement it goes in: by its date unless moved by hand
     // (RF2), the newest first.
@@ -919,7 +953,9 @@ function TransactionForm({
                 )}
 
                 {!transaction && !payable && !debt && (
-                    <PendingMatches draft={draftOf(direction, currency, items, dayText)} />
+                    <PendingMatches
+                        draft={draftOf(direction, currency, name, items, dayText, accountId)}
+                    />
                 )}
 
                 {failure && <Alert>{failure}</Alert>}
@@ -1163,14 +1199,17 @@ function SharesFieldset({
 }
 
 /**
- * What a new movement says so far, for what it may really be (decision 158):
- * the lines that read as amounts added up, their categories, and its day.
+ * What a new movement says so far, for what it may really be (decisions 158
+ * and 162): the lines that read as amounts added up, its name and its lines',
+ * its day and its account.
  */
 function draftOf(
     direction: "OUT" | "IN",
     currency: string,
+    name: string,
     items: TransactionFormValues["items"],
     dayText: string,
+    accountId: string,
 ): MovementDraft {
     const amounts = items
         .map((item) => parseAmount(item.amount, currency))
@@ -1181,8 +1220,9 @@ function draftOf(
         direction,
         amount: total > 0 ? total : null,
         currency,
-        typeIds: items.map((item) => item.typeId).filter((typeId) => typeId !== ""),
+        names: [name, ...items.map((item) => item.name)].filter((typed) => typed.trim() !== ""),
         day: "value" in day ? day.value : null,
+        accountId,
     };
 }
 
@@ -1231,15 +1271,35 @@ function toFormValues(
     debts: Debt[],
     user: User,
     lastRate: (currency: string) => number | null,
+    carried: Carried,
 ): TransactionFormValues {
+    // What the movement the user came from already said: an amount that reads
+    // as one, a real day, and an active account in the payment's currency.
+    const carriedAmount = Number(carried.amount);
+    const amountOf = (fallback: number): number =>
+        carried.amount !== null && Number.isFinite(carriedAmount) && carriedAmount > 0
+            ? carriedAmount
+            : fallback;
+    const carriedDay = carried.day === null ? null : parseDay(dayToText(carried.day));
+    const dayOf = (fallback: string): string =>
+        carriedDay !== null && "value" in carriedDay ? carriedDay.value : fallback;
+    const carriedAccount = (paidIn: string): Account | undefined =>
+        accounts.find(
+            (candidate) =>
+                candidate.id === carried.accountId &&
+                !candidate.deletedAt &&
+                candidate.currency === paidIn,
+        );
+
     if (debt && !transaction) {
         // Out of the account for a debt the user owes, into it for one owed
         // to them, in the debt's category, currency and for what is left. Its
         // own rate stands in until some rate was typed for its currency.
-        const account = accounts.find((candidate) => !candidate.deletedAt);
+        const account =
+            carriedAccount(debt.currency) ?? accounts.find((candidate) => !candidate.deletedAt);
         return {
             name: debt.name,
-            day: dayToText(timestampToDay(new Date().toISOString(), user.timezone)),
+            day: dayToText(dayOf(timestampToDay(new Date().toISOString(), user.timezone))),
             accountId: account?.id ?? "",
             accountCurrency: account?.currency ?? "",
             statementId: "",
@@ -1256,7 +1316,7 @@ function toFormValues(
                 {
                     ...blankItem(debt.typeId),
                     name: debt.name,
-                    amount: amountToText(remaining(debt), debt.currency),
+                    amount: amountToText(amountOf(remaining(debt)), debt.currency),
                 },
             ],
         };
@@ -1266,9 +1326,11 @@ function toFormValues(
         // On its account while it is active, signed by its category's kind.
         const { occurrence, recurring } = payable;
         const account =
+            carriedAccount(recurring.currency) ??
             accounts.find(
                 (candidate) => candidate.id === recurring.accountId && !candidate.deletedAt,
-            ) ?? accounts.find((candidate) => !candidate.deletedAt);
+            ) ??
+            accounts.find((candidate) => !candidate.deletedAt);
         const currency = account?.currency ?? recurring.currency;
         const kind = types.find((type) => type.id === recurring.typeId)?.kind;
         const name = payable.purchase
@@ -1276,7 +1338,7 @@ function toFormValues(
             : recurring.name;
         return {
             name,
-            day: dayToText(occurrence.date),
+            day: dayToText(dayOf(occurrence.date)),
             accountId: account?.id ?? "",
             accountCurrency: currency,
             statementId: payable.statementId,
@@ -1292,7 +1354,7 @@ function toFormValues(
                     name,
                     typeId: recurring.typeId,
                     quantity: "1",
-                    amount: amountToText(occurrence.amount, currency),
+                    amount: amountToText(amountOf(occurrence.amount), currency),
                     // The splits as agreed, a fixed part already scaled to
                     // the occurrence when they ask for more (decision 49),
                     // and a percentage left as one, so it follows what is

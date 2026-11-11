@@ -10,9 +10,9 @@ import type {
 } from "../types";
 
 /**
- * Decision 158: what a new movement may really be, among the things already
- * waiting to be registered from somewhere else, so the user does not register
- * it twice.
+ * Decisions 158 and 162: what a new movement may really be, among the things
+ * already waiting to be registered from somewhere else, so the user does not
+ * register it twice. Only what has a name like it and an amount within 1.000.
  */
 
 const stamps = {
@@ -167,20 +167,29 @@ const empty = {
     debts: [],
     notices: [],
     types,
+    contacts: [{ id: "ana", name: "Ana" }],
 };
 
 /**
- * A CLP spending typed on 8 October 2026.
+ * A CLP spending typed on 8 October 2026 on the checking account.
  */
 function aDraft(overrides: Partial<MovementDraft> = {}): MovementDraft {
     return {
         direction: "OUT",
         amount: 450000,
         currency: "CLP",
-        typeIds: [],
+        names: [],
         day: "2026-10-08",
+        accountId: "rut",
         ...overrides,
     };
+}
+
+/**
+ * The keys of what is offered for a draft.
+ */
+function keysFor(draft: MovementDraft, sources: Parameters<typeof pendingMatches>[1]): string[] {
+    return pendingMatches(draft, sources).map((match) => match.key);
 }
 
 describe("the occurrences a new movement may be", () => {
@@ -198,8 +207,8 @@ describe("the occurrences a new movement may be", () => {
         ],
     };
 
-    it("offers a pending occurrence due near the day for about the same amount, linked to its payment", () => {
-        expect(pendingMatches(aDraft({ amount: 440000 }), sources)).toEqual([
+    it("offers a pending occurrence with its name, near the day and within 1.000, carrying what was typed to its payment", () => {
+        expect(pendingMatches(aDraft({ names: ["Arriendo"], amount: 449500 }), sources)).toEqual([
             {
                 key: "arriendo-oct",
                 kind: "OCCURRENCE",
@@ -208,21 +217,27 @@ describe("the occurrences a new movement may be", () => {
                 amount: 450000,
                 currency: "CLP",
                 day: "2026-10-05",
-                to: "/movimientos/nueva?instancia=arriendo-oct",
+                to: "/movimientos/nueva?instancia=arriendo-oct&monto=449500&dia=2026-10-08&cuenta=rut",
             },
         ]);
     });
 
-    it("offers it for its category even when the amount changed this time", () => {
-        const draft = aDraft({ amount: 300000, typeIds: ["arriendo"] });
+    it("leaves out one of the same amount under another name, so a look-alike amount is not enough", () => {
+        expect(keysFor(aDraft({ names: ["Supermercado"] }), sources)).toEqual([]);
+        expect(keysFor(aDraft({ names: [] }), sources)).toEqual([]);
+    });
 
-        expect(pendingMatches(draft, sources).map((match) => match.key)).toEqual(["arriendo-oct"]);
+    it("leaves out one with its name but more than 1.000 away", () => {
+        expect(keysFor(aDraft({ names: ["Arriendo"], amount: 448999 }), sources)).toEqual([]);
+        expect(keysFor(aDraft({ names: ["Arriendo"], amount: 449000 }), sources)).toEqual([
+            "arriendo-oct",
+        ]);
     });
 
     it("leaves out an income occurrence for a spending, and the other way around", () => {
-        expect(pendingMatches(aDraft({ direction: "IN" }), sources).map((m) => m.key)).toEqual([
-            "sueldo-oct",
-        ]);
+        const draft = aDraft({ direction: "IN", names: ["Arriendo", "Sueldo"] });
+
+        expect(keysFor(draft, sources)).toEqual(["sueldo-oct"]);
     });
 
     it("leaves out what is due far from the day, already paid, or in another currency", () => {
@@ -234,19 +249,48 @@ describe("the occurrences a new movement may be", () => {
             ...sources,
             occurrences: [{ ...sources.occurrences[0], status: "PAID" as const }],
         };
+        const draft = aDraft({ names: ["Arriendo"] });
 
-        expect(pendingMatches(aDraft(), far)).toEqual([]);
-        expect(pendingMatches(aDraft(), paid)).toEqual([]);
-        expect(pendingMatches(aDraft({ currency: "USD" }), sources)).toEqual([]);
+        expect(pendingMatches(draft, far)).toEqual([]);
+        expect(pendingMatches(draft, paid)).toEqual([]);
+        expect(pendingMatches({ ...draft, currency: "USD" }, sources)).toEqual([]);
+    });
+});
+
+describe("what counts as a name like the movement's", () => {
+    const sources = {
+        ...empty,
+        recurring: [aRecurrence("Arriendo depto", "arriendo"), aRecurrence("Pago luz", "arriendo")],
+        occurrences: [
+            anOccurrence(
+                "depto",
+                { recurringTransactionId: "Arriendo depto" },
+                "2026-10-05",
+                450000,
+            ),
+            anOccurrence("luz", { recurringTransactionId: "Pago luz" }, "2026-10-05", 450000),
+        ],
+    };
+
+    it("finds a shared word whatever the case, accents, or whether it is the movement's name or a line's", () => {
+        expect(keysFor(aDraft({ names: ["ARRIENDO noviembre"] }), sources)).toEqual(["depto"]);
+        expect(keysFor(aDraft({ names: ["Súper", "Arriéndo"] }), sources)).toEqual(["depto"]);
     });
 
-    it("says nothing about a movement unlike anything pending", () => {
-        expect(pendingMatches(aDraft({ amount: 12990, typeIds: ["super"] }), sources)).toEqual([]);
+    it("takes a word that starts the other, or a long one a letter off, but not two", () => {
+        expect(keysFor(aDraft({ names: ["Arriendos"] }), sources)).toEqual(["depto"]);
+        expect(keysFor(aDraft({ names: ["Arrendo"] }), sources)).toEqual(["depto"]);
+        expect(keysFor(aDraft({ names: ["Arirendo"] }), sources)).toEqual([]);
+    });
+
+    it("ignores words that say nothing, so two different payments do not look alike", () => {
+        expect(keysFor(aDraft({ names: ["Pago de agua"] }), sources)).toEqual([]);
+        expect(keysFor(aDraft({ names: ["Cuota 3 de 6"] }), sources)).toEqual([]);
     });
 });
 
 describe("the cuotas a new movement may be", () => {
-    it("offers a pending cuota due near the day for about its amount", () => {
+    it("offers a pending cuota with its name, near the day and within 1.000", () => {
         const sources = {
             ...empty,
             purchases: [aPurchase("Notebook")],
@@ -255,18 +299,19 @@ describe("the cuotas a new movement may be", () => {
             ],
         };
 
-        expect(pendingMatches(aDraft({ amount: 100000 }), sources)).toEqual([
+        expect(pendingMatches(aDraft({ names: ["Notebook"], amount: 100000 }), sources)).toEqual([
             expect.objectContaining({
                 key: "nb-1",
                 kind: "CUOTA",
-                to: "/movimientos/nueva?instancia=nb-1",
+                to: "/movimientos/nueva?instancia=nb-1&monto=100000&dia=2026-10-08&cuenta=rut",
             }),
         ]);
+        expect(keysFor(aDraft({ names: ["Zapatillas"], amount: 100000 }), sources)).toEqual([]);
     });
 });
 
 describe("the debts a new movement may pay", () => {
-    it("offers a debt the user owes for about what is left of it, and one owed to them for an income", () => {
+    it("offers a debt the user owes for what is left of it, and one owed to them for an income", () => {
         const sources = {
             ...empty,
             debts: [
@@ -274,19 +319,38 @@ describe("the debts a new movement may pay", () => {
                 aDebt("Préstamo", { direction: "RECEIVABLE", amount: 20000 }),
             ],
         };
+        const income = aDraft({ direction: "IN", names: ["Préstamo"], amount: 20000 });
 
-        expect(pendingMatches(aDraft({ amount: 20000 }), sources)).toEqual([
+        expect(pendingMatches(aDraft({ names: ["Almuerzo"], amount: 20000 }), sources)).toEqual([
             expect.objectContaining({
                 key: "Almuerzo",
                 kind: "DEBT",
                 amount: 20000,
                 day: null,
-                to: "/movimientos/nueva?deuda=Almuerzo",
+                to: "/movimientos/nueva?deuda=Almuerzo&monto=20000&dia=2026-10-08&cuenta=rut",
             }),
         ]);
-        expect(
-            pendingMatches(aDraft({ direction: "IN", amount: 20000 }), sources).map((m) => m.key),
-        ).toEqual(["Préstamo"]);
+        expect(keysFor(income, sources)).toEqual(["Préstamo"]);
+    });
+
+    it("takes the name of the debt's person too, which is how a payment to them is often named", () => {
+        const sources = { ...empty, debts: [aDebt("Almuerzo")] };
+        const toAna = aDraft({ names: ["Transferencia a Ana"], amount: 20000 });
+        const toPedro = aDraft({ names: ["Transferencia a Pedro"], amount: 20000 });
+
+        expect(keysFor(toAna, sources)).toEqual(["Almuerzo"]);
+        expect(keysFor(toPedro, sources)).toEqual([]);
+    });
+
+    it("measures the 1.000 in the base currency, so a dollar debt is not 1.000 dollars wide", () => {
+        const sources = {
+            ...empty,
+            debts: [aDebt("Hotel", { currency: "USD", amount: 21, exchangeRate: 950 })],
+        };
+        const draft = aDraft({ names: ["Hotel"], currency: "USD" });
+
+        expect(keysFor({ ...draft, amount: 20 }, sources)).toEqual(["Hotel"]);
+        expect(keysFor({ ...draft, amount: 19 }, sources)).toEqual([]);
     });
 
     it("leaves out a debt that cannot take a payment: settled, unanswered, or without a person", () => {
@@ -302,8 +366,9 @@ describe("the debts a new movement may pay", () => {
                 aDebt("Purgada", { contactId: null }),
             ],
         };
+        const draft = aDraft({ names: ["Pagada", "Sin responder", "Purgada"], amount: 20000 });
 
-        expect(pendingMatches(aDraft({ amount: 20000 }), sources)).toEqual([]);
+        expect(pendingMatches(draft, sources)).toEqual([]);
     });
 });
 
@@ -314,8 +379,9 @@ describe("the payment notices a new movement may be", () => {
             debts: [aDebt("Préstamo", { direction: "RECEIVABLE", amount: 50000 })],
             notices: [aNotice("aviso", "Préstamo", 25000, "2026-10-07T18:00:00.000Z")],
         };
+        const draft = aDraft({ direction: "IN", names: ["Ana me pagó"], amount: 25000 });
 
-        expect(pendingMatches(aDraft({ direction: "IN", amount: 25000 }), sources)).toEqual([
+        expect(pendingMatches(draft, sources)).toEqual([
             expect.objectContaining({ key: "aviso", kind: "NOTICE", to: "/avisos" }),
         ]);
     });
@@ -330,8 +396,9 @@ describe("the payment notices a new movement may be", () => {
                 { ...notice, id: "otro", dismissedAt: "2026-10-08T12:00:00.000Z" },
             ],
         };
+        const draft = aDraft({ direction: "IN", names: ["Préstamo"], amount: 25000 });
 
-        expect(pendingMatches(aDraft({ direction: "IN", amount: 25000 }), sources)).toEqual([]);
+        expect(pendingMatches(draft, sources)).toEqual([]);
     });
 });
 
@@ -340,14 +407,14 @@ describe("the order of what is offered", () => {
         const sources = {
             ...empty,
             debts: [
-                aDebt("a", { amount: 21000 }),
-                aDebt("b", { amount: 20000 }),
-                aDebt("c", { amount: 19000 }),
-                aDebt("d", { amount: 20500 }),
+                aDebt("a", { name: "Almuerzo", amount: 21000 }),
+                aDebt("b", { name: "Almuerzo", amount: 20000 }),
+                aDebt("c", { name: "Almuerzo", amount: 19000 }),
+                aDebt("d", { name: "Almuerzo", amount: 20500 }),
             ],
         };
 
-        expect(pendingMatches(aDraft({ amount: 20000 }), sources).map((m) => m.key)).toEqual([
+        expect(keysFor(aDraft({ names: ["Almuerzo"], amount: 20000 }), sources)).toEqual([
             "b",
             "d",
             "a",
