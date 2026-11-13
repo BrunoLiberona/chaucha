@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { newestRead } from "../lib/reads";
 import * as repository from "../repositories/contacts";
 import type { ContactInput, ContactPurgePreview } from "../repositories/contacts";
 import * as connections from "../services/connections";
@@ -58,12 +59,15 @@ export const useContacts = create<ContactsState>((set, get) => {
         return user.id;
     }
 
+    const newest = newestRead();
+
     /**
      * Rereads the list after a write, which keeps it in alphabetical order
      * without having to place the row that changed.
      */
     async function refresh(): Promise<void> {
-        set({ contacts: await repository.listContacts(currentUserId()), status: "ready" });
+        const contacts = await newest(() => repository.listContacts(currentUserId()));
+        if (contacts) set({ contacts, status: "ready" });
     }
 
     return {

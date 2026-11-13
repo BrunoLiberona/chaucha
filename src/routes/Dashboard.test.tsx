@@ -9,6 +9,7 @@ import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useDebts } from "../stores/debts";
 import { useInstallments } from "../stores/installments";
+import { useNotifications } from "../stores/notifications";
 import { useRecurring } from "../stores/recurring";
 import { useSavings } from "../stores/savings";
 import { useSession } from "../stores/session";
@@ -38,6 +39,7 @@ const initialRecurring = useRecurring.getState();
 const initialInstallments = useInstallments.getState();
 const initialDebts = useDebts.getState();
 const initialSavings = useSavings.getState();
+const initialNotifications = useNotifications.getState();
 
 const stamps = {
     createdAt: "2026-01-01T12:00:00.000Z",
@@ -231,6 +233,8 @@ beforeEach(() => {
         occurrences: [],
         load: vi.fn().mockResolvedValue(undefined),
     });
+    useNotifications.setState(initialNotifications, true);
+    useNotifications.setState({ load: vi.fn().mockResolvedValue(undefined) });
 });
 
 afterEach(() => {

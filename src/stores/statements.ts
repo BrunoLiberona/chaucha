@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { newestRead } from "../lib/reads";
 import * as repository from "../repositories/statements";
 import type { StatementInput } from "../repositories/statements";
 import type { CreditStatement, Transfer } from "../types";
@@ -39,17 +40,23 @@ export const useStatements = create<StatementsState>((set, get) => {
         return user.id;
     }
 
+    const newest = newestRead();
+
     /**
      * Rereads both lists after a write: moving one statement's dates moves
      * its neighbours'.
      */
     async function refresh(): Promise<void> {
         const userId = currentUserId();
-        const [statements, payments, setAsides] = await Promise.all([
-            repository.listStatements(userId),
-            repository.listStatementPayments(userId),
-            repository.listSetAsides(userId),
-        ]);
+        const lists = await newest(() =>
+            Promise.all([
+                repository.listStatements(userId),
+                repository.listStatementPayments(userId),
+                repository.listSetAsides(userId),
+            ]),
+        );
+        if (!lists) return;
+        const [statements, payments, setAsides] = lists;
         set({ statements, payments, setAsides, status: "ready" });
     }
 

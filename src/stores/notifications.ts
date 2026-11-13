@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { newestRead } from "../lib/reads";
 import * as repository from "../repositories/notifications";
 import type { Notification } from "../types";
 import { useSession } from "./session";
@@ -22,11 +23,14 @@ interface NotificationsState {
 }
 
 export const useNotifications = create<NotificationsState>((set, get) => {
+    const newest = newestRead();
+
     /**
      * Rereads the list for the device's user.
      */
     async function refresh(userId: string): Promise<void> {
-        set({ notifications: await repository.listNotifications(userId), status: "ready" });
+        const notifications = await newest(() => repository.listNotifications(userId));
+        if (notifications) set({ notifications, status: "ready" });
     }
 
     return {

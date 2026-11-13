@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useTransactions } from "./transactions";
 import { useSession } from "./session";
 import { createAccount } from "../repositories/accounts";
@@ -99,6 +99,28 @@ describe("load", () => {
             transactions: [created],
         });
         await reloading;
+    });
+
+    it("keeps the newest list when an older read finishes after it, so it cannot put back what changed", async () => {
+        // A screen's load that straddles a pull, or a write, may finish after
+        // the reload that followed it, and used to replace the newer list.
+        const byUser = db.transactions.where("userId");
+        const slow = {
+            equals: (value: string) => ({
+                toArray: async () => {
+                    const rows = await byUser.equals(value).toArray();
+                    await new Promise((resolve) => setTimeout(resolve, 50));
+                    return rows;
+                },
+            }),
+        };
+        vi.spyOn(db.transactions, "where").mockReturnValueOnce(slow as never);
+
+        const loading = useTransactions.getState().load();
+        const created = await useTransactions.getState().create(purchase);
+        await loading;
+
+        expect(useTransactions.getState().transactions.map((t) => t.id)).toContain(created.id);
     });
 });
 

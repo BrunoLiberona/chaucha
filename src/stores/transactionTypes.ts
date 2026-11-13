@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { newestRead } from "../lib/reads";
 import * as budgets from "../repositories/budgets";
 import * as repository from "../repositories/transactionTypes";
 import type { PurgePreview, TransactionTypeInput } from "../repositories/transactionTypes";
@@ -51,17 +52,25 @@ export const useTransactionTypes = create<TransactionTypesState>((set, get) => {
         return user;
     }
 
+    const newest = newestRead();
+
     /**
      * Rereads everything after a write. Several writes touch more than the row
      * that changed (children promoted, kinds cascaded, budgets moved), so
      * patching one row would miss the rest.
      */
     async function refresh(): Promise<void> {
-        const types = await repository.listTypes(currentUser().id);
-        const [rules, monthBudgets] = await Promise.all([
-            Promise.all(types.map((type) => budgets.listBudgetRules(type.id))),
-            Promise.all(types.map((type) => budgets.listMonthBudgets(type.id))),
-        ]);
+        const userId = currentUser().id;
+        const read = await newest(async () => {
+            const types = await repository.listTypes(userId);
+            const [rules, monthBudgets] = await Promise.all([
+                Promise.all(types.map((type) => budgets.listBudgetRules(type.id))),
+                Promise.all(types.map((type) => budgets.listMonthBudgets(type.id))),
+            ]);
+            return { types, rules, monthBudgets };
+        });
+        if (!read) return;
+        const { types, rules, monthBudgets } = read;
         set({ types, rules: rules.flat(), monthBudgets: monthBudgets.flat(), status: "ready" });
     }
 

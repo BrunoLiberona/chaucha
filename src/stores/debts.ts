@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { newestRead } from "../lib/reads";
 import * as repository from "../repositories/debts";
 import type { DebtInput } from "../repositories/debts";
 import {
@@ -75,20 +76,24 @@ export const useDebts = create<DebtsState>((set, get) => {
         return user.id;
     }
 
+    const newest = newestRead();
+
     /**
      * Rereads the list after a write: a payment changes what was paid and
      * the status, and an inverse debt adds a row.
      */
     async function refresh(): Promise<void> {
         const userId = currentUserId();
-        const { series, occurrences } = await shared.listShared(userId);
-        set({
-            debts: await repository.listDebts(userId),
-            notices: await listPaymentNotices(userId),
-            series,
-            sharedOccurrences: occurrences,
-            status: "ready",
-        });
+        const lists = await newest(() =>
+            Promise.all([
+                shared.listShared(userId),
+                repository.listDebts(userId),
+                listPaymentNotices(userId),
+            ]),
+        );
+        if (!lists) return;
+        const [{ series, occurrences }, debts, notices] = lists;
+        set({ debts, notices, series, sharedOccurrences: occurrences, status: "ready" });
     }
 
     return {
