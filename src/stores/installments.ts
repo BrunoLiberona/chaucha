@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { create } from "zustand";
+import { newestRead } from "../lib/reads";
 import type { Holdings } from "../lib/accounts";
 import { now } from "../lib/id";
 import { cuotaClosings, settledCuotas } from "../lib/installments";
@@ -52,17 +53,23 @@ export const useInstallments = create<InstallmentsState>((set, get) => {
         return user.id;
     }
 
+    const newest = newestRead();
+
     /**
      * Rereads the lists after a write: changing one purchase can create,
      * drop or update several cuotas.
      */
     async function refresh(): Promise<void> {
         const userId = currentUserId();
-        const [purchases, cuotas, splits] = await Promise.all([
-            repository.listInstallments(userId),
-            repository.listCuotas(userId),
-            repository.listInstallmentSplits(userId),
-        ]);
+        const lists = await newest(() =>
+            Promise.all([
+                repository.listInstallments(userId),
+                repository.listCuotas(userId),
+                repository.listInstallmentSplits(userId),
+            ]),
+        );
+        if (!lists) return;
+        const [purchases, cuotas, splits] = lists;
         set({ purchases, cuotas, splits, status: "ready" });
     }
 

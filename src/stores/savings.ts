@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { newestRead } from "../lib/reads";
 import * as repository from "../repositories/savings";
 import type { SavingInput } from "../repositories/savings";
 import type { OccurrenceInput } from "../repositories/recurring";
@@ -46,16 +47,19 @@ export const useSavings = create<SavingsState>((set, get) => {
         return user.id;
     }
 
+    const newest = newestRead();
+
     /**
      * Rereads both lists after a write: changing a saving or one occurrence
      * can create, drop or update several occurrences, and the saving's status.
      */
     async function refresh(): Promise<void> {
         const userId = currentUserId();
-        const [savings, occurrences] = await Promise.all([
-            repository.listSavings(userId),
-            repository.listSavingOccurrences(userId),
-        ]);
+        const lists = await newest(() =>
+            Promise.all([repository.listSavings(userId), repository.listSavingOccurrences(userId)]),
+        );
+        if (!lists) return;
+        const [savings, occurrences] = lists;
         set({ savings, occurrences, status: "ready" });
     }
 

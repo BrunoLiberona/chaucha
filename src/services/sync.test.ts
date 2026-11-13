@@ -99,6 +99,16 @@ describe("adoptSession, signing into an account that already has data", () => {
         });
     });
 
+    it("adopts once when signing in and the auth event ask at the same time", async () => {
+        // Signing in also fires the auth event, and both adopt the session. Two
+        // adoptions each wipe the replica: the second could wipe it after the
+        // sync loop started on the first, leaving the device with almost nothing.
+        const [first, second] = await Promise.all([adoptSession(session), adoptSession(session)]);
+
+        expect(second).toEqual(first);
+        expect(maybeSingle).toHaveBeenCalledTimes(1);
+    });
+
     it("looks the user up by uid, not by id", async () => {
         await adoptSession(session);
 
@@ -613,6 +623,79 @@ describe("startSync", () => {
         expect(await db.accounts.get("cloud-account")).toBeDefined();
     });
 
+    it("waits for the tab that holds the sync, rather than letting in with nothing pulled", async () => {
+        // Another tab running its turn used to make this one skip it and let
+        // whoever waited in at once, before anything came down.
+        const cloud = fakeCloud(
+            {
+                accounts: [
+                    {
+                        id: "cloud-account",
+                        user_id: user.id,
+                        name: "Cuenta en la nube",
+                        institution: "BancoEstado",
+                        type: "SIGHT",
+                        currency: "CLP",
+                        initial_balance: 0,
+                        credit_limit: null,
+                        statement_closing_day: null,
+                        payment_due_day: null,
+                        payment_account_id: null,
+                        created_at: "2026-09-01T10:00:00+00:00",
+                        updated_at: "2026-09-01T10:00:00+00:00",
+                        deleted_at: null,
+                        synced_at: "2026-09-01T10:00:01+00:00",
+                    },
+                ],
+            },
+            rpc,
+        );
+        vi.mocked(requireSupabase).mockReturnValue(cloud.client);
+        // Another tab holds the sync lock until it is released.
+        let release: () => void = () => undefined;
+        let held: Promise<void> | null = new Promise((resolve) => {
+            release = () => {
+                held = null;
+                resolve();
+            };
+        });
+        const locks = {
+            request: async (
+                _name: string,
+                options: { ifAvailable?: boolean } | ((lock: unknown) => Promise<unknown>),
+                callback?: (lock: unknown) => Promise<unknown>,
+            ): Promise<unknown> => {
+                const [ifAvailable, granted] =
+                    typeof options === "function"
+                        ? [false, options]
+                        : [options.ifAvailable ?? false, callback];
+                if (held && ifAvailable) return granted?.(null);
+                if (held) await held;
+                return granted?.({});
+            },
+        };
+        Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
+        let settled = false;
+
+        try {
+            stop = startSync({ pulled: onPulled, status: onStatus });
+            void syncAndWait().then(() => {
+                settled = true;
+            });
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            expect(settled).toBe(false);
+
+            release();
+            await vi.waitFor(() => {
+                expect(settled).toBe(true);
+            });
+            expect(await db.accounts.get("cloud-account")).toBeDefined();
+            expect(onPulled).toHaveBeenCalled();
+        } finally {
+            Reflect.deleteProperty(navigator, "locks");
+        }
+    });
+
     it("lets whoever waits in at once without a loop, as in local mode", async () => {
         await expect(syncAndWait()).resolves.toBeUndefined();
     });
@@ -622,7 +705,46 @@ describe("startSync", () => {
         stop = startSync({ pulled: onPulled, status: onStatus });
 
         await expect(syncAndWait()).resolves.toBeUndefined();
-    });
+    }, 10_000);
+
+    it("tries again shortly when the turn someone waits for fails, as when the phone wakes before its connection", async () => {
+        // Let in at once, the screens showed what was on the device until the
+        // turn of the next minute.
+        const cloud = fakeCloud(
+            {
+                accounts: [
+                    {
+                        id: "cloud-account",
+                        user_id: user.id,
+                        name: "Cuenta en la nube",
+                        institution: "BancoEstado",
+                        type: "SIGHT",
+                        currency: "CLP",
+                        initial_balance: 0,
+                        credit_limit: null,
+                        statement_closing_day: null,
+                        payment_due_day: null,
+                        payment_account_id: null,
+                        created_at: "2026-09-01T10:00:00+00:00",
+                        updated_at: "2026-09-01T10:00:00+00:00",
+                        deleted_at: null,
+                        synced_at: "2026-09-01T10:00:01+00:00",
+                    },
+                ],
+            },
+            rpc,
+        );
+        vi.mocked(requireSupabase).mockReturnValue(cloud.client);
+        cloud.failWith("Failed to fetch");
+        onStatus.mockImplementation((status) => {
+            if (status === "offline") cloud.failWith(null);
+        });
+
+        stop = startSync({ pulled: onPulled, status: onStatus });
+        await syncAndWait();
+
+        expect(await db.accounts.get("cloud-account")).toBeDefined();
+    }, 10_000);
 
     it("uploads nothing without a session, rather than having every row refused", async () => {
         // Signing out in another tab leaves the user with its uid but no
@@ -637,6 +759,27 @@ describe("startSync", () => {
 
         expect(rpc).not.toHaveBeenCalled();
         expect(await db.outbox.count()).toBeGreaterThan(0);
+    });
+
+    it("skips the turn of each minute while the app is hidden, which comes back to one anyway", async () => {
+        // Every turn asks the cloud each table: a tab left in the background
+        // would keep asking all day for screens nobody looks at.
+        const every = vi.spyOn(window, "setInterval");
+        await started();
+        const [minute] = every.mock.calls[0] as [() => void];
+        from.mockClear();
+        const visibility = vi.spyOn(document, "visibilityState", "get");
+
+        visibility.mockReturnValue("hidden");
+        minute();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(from).not.toHaveBeenCalled();
+
+        visibility.mockReturnValue("visible");
+        minute();
+        await vi.waitFor(() => {
+            expect(from).toHaveBeenCalled();
+        });
     });
 
     it("uploads when the connection comes back, and stops once signed out", async () => {

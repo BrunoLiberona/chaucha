@@ -117,8 +117,27 @@ export async function pushUser(user: User): Promise<void> {
  * Merging the local data into the existing account instead of discarding it
  * was left out of RF12: the default types and their budgets have ids derived
  * from the user (decision 25), so merging means remapping them.
+ *
+ * Signing in also fires the auth event, and both adopt the same session: the
+ * second joins the adoption under way. Two would each wipe the replica, and
+ * the second could do it after the sync loop started on the first.
  */
-export async function adoptSession(session: Session): Promise<User> {
+export function adoptSession(session: Session): Promise<User> {
+    const uid = session.user.id;
+    if (adopting?.uid === uid) return adopting.user;
+    const user = adopt(session).finally(() => {
+        if (adopting?.user === user) adopting = null;
+    });
+    adopting = { uid, user };
+    return user;
+}
+
+let adopting: { uid: string; user: Promise<User> } | null = null;
+
+/**
+ * One adoption, as `adoptSession` describes it.
+ */
+async function adopt(session: Session): Promise<User> {
     // A reload with a live session: the device already has this user, and
     // there is nothing to ask the cloud, which may not answer. Opened offline,
     // the device stays signed in, and can still sign out (decision 66).
@@ -199,6 +218,9 @@ export function startSync(handlers: SyncHandlers): () => void {
     let waitingThis: (() => void)[] = [];
     let waitingNext: (() => void)[] = [];
     let pulling = false;
+    // A failed turn someone waits for is tried again shortly, a few times.
+    let retries = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
 
     /** Records and tells how the loop is doing. */
     function report(status: SyncStatus): void {
@@ -218,30 +240,47 @@ export function startSync(handlers: SyncHandlers): () => void {
         waitingThis = waitingNext;
         waitingNext = [];
         pulling = true;
-        running = exclusive(async () => {
-            const user = await getCurrentUser();
-            if (!user?.uid || !(await getSession())) return;
-            report("syncing");
-            await restoreClockOffset();
-            await enqueueReplica(user.id);
-            if ((await pullChanges()).applied > 0) {
-                // The screens show what came down before anyone waiting is let go.
-                await handlers.pulled();
-                tellOtherTabs("pulled");
-            }
-            pulling = false;
-            await pushPending(retryRefused);
-            retryRefused = false;
-            await db.syncState.put({ key: "lastSynced", value: new Date().toISOString() });
-            report("idle");
-        })
+        running = exclusive(
+            async (waited) => {
+                const user = await getCurrentUser();
+                if (!user?.uid || !(await getSession())) return;
+                report("syncing");
+                await restoreClockOffset();
+                await enqueueReplica(user.id);
+                const { applied } = await pullChanges();
+
+                // The screens show what came down before anyone waiting is let go,
+                // also what the tab that held the turn pulled: its word that it
+                // did may come after.
+                if (applied > 0 || waited) await handlers.pulled();
+                if (applied > 0) tellOtherTabs("pulled");
+                pulling = false;
+                await pushPending(retryRefused);
+                retryRefused = false;
+                await db.syncState.put({ key: "lastSynced", value: new Date().toISOString() });
+                report("idle");
+            },
+            () => waitingThis.length > 0,
+        )
             .catch(() => {
                 // Offline or unreachable: the next trigger tries again.
                 report("offline");
+
+                // Unless someone waits for what is new: a phone waking up gets
+                // its connection a moment after the app, and the next trigger
+                // may be a minute away. They wait a couple of tries more.
+                if (pulling && waitingThis.length > 0 && retries < 2) {
+                    retries += 1;
+                    waitingNext = [...waitingThis, ...waitingNext];
+                    waitingThis = [];
+                    clearTimeout(retry);
+                    retry = setTimeout(run, 2000);
+                }
             })
             .finally(() => {
                 running = null;
                 pulling = false;
+                if (waitingThis.length > 0) retries = 0;
                 for (const done of waitingThis) done();
                 waitingThis = [];
                 if (again) {
@@ -279,7 +318,10 @@ export function startSync(handlers: SyncHandlers): () => void {
     const stopTabs = onOtherTabs((message) => {
         if (message === "pulled") void handlers.pulled();
     });
-    const every = setInterval(run, 60_000);
+    // Hidden, nobody looks at the screens, and coming back runs a turn anyway.
+    const every = setInterval(() => {
+        if (document.visibilityState !== "hidden") run();
+    }, 60_000);
     window.addEventListener("online", run);
     window.addEventListener("offline", onOffline);
     window.addEventListener("focus", run);
@@ -304,6 +346,7 @@ export function startSync(handlers: SyncHandlers): () => void {
         stopWrites();
         stopTabs();
         clearTimeout(timer);
+        clearTimeout(retry);
         clearInterval(every);
         window.removeEventListener("online", run);
         window.removeEventListener("offline", onOffline);
@@ -355,15 +398,24 @@ export function syncAndWait(): Promise<void> {
 /**
  * Runs a sync step in one tab at a time: two tabs uploading the same outbox
  * would send everything twice. When another tab holds it, this one skips the
- * turn. Without the Web Locks API, as in tests, it just runs.
+ * turn, unless someone waits for it: then it waits for the other tab and runs
+ * after it, telling the task it `waited`. Without the Web Locks API, as in
+ * tests, it just runs.
  */
-async function exclusive(task: () => Promise<void>): Promise<void> {
+async function exclusive(
+    task: (waited: boolean) => Promise<void>,
+    awaited: () => boolean,
+): Promise<void> {
     const locks = navigator.locks as LockManager | undefined;
     if (!locks) {
-        await task();
+        await task(false);
         return;
     }
-    await locks.request("payments-app-sync", { ifAvailable: true }, async (lock) => {
-        if (lock) await task();
+    const ran = await locks.request("payments-app-sync", { ifAvailable: true }, async (lock) => {
+        if (!lock) return false;
+        await task(false);
+        return true;
     });
+    if (ran || !awaited()) return;
+    await locks.request("payments-app-sync", () => task(true));
 }

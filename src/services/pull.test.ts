@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { pullChanges } from "./pull";
 import { toRemoteRow } from "./rows";
 import { db } from "../lib/db";
+import { SYNCED_TABLES } from "../lib/outbox";
 import { requireSupabase } from "../lib/supabase";
 import { fakeCloud, type CloudTables } from "../test/cloud";
 import { createAccount, updateAccount, type AccountInput } from "../repositories/accounts";
@@ -132,6 +134,34 @@ describe("pullChanges", () => {
         expect(result.applied).toBe(1);
         expect(await db.accounts.get(account.id)).toEqual(account);
         expect(await db.outbox.count()).toBe(0);
+    });
+
+    it("asks every table at once, so a turn with nothing new costs one round trip", async () => {
+        // One after another, a pull on a phone took a couple of seconds even
+        // with nothing new, and the screens wait for it (decision 154).
+        const asked: string[] = [];
+        const answers: (() => void)[] = [];
+        const page = (table: string): Promise<{ data: never[]; error: null }> =>
+            new Promise((resolve) => {
+                asked.push(table);
+                answers.push(() => {
+                    resolve({ data: [], error: null });
+                });
+            });
+        const chain = (table: string): object => ({
+            select: () => ({
+                gte: () => ({ order: () => ({ order: () => ({ range: () => page(table) }) }) }),
+            }),
+        });
+        vi.mocked(requireSupabase).mockReturnValue({ from: chain } as unknown as SupabaseClient);
+
+        const pulling = pullChanges();
+
+        await vi.waitFor(() => {
+            expect(asked).toHaveLength(SYNCED_TABLES.length + 1);
+        });
+        for (const answer of answers) answer();
+        await pulling;
     });
 
     it("asks only for what is new since the last pull, with a margin", async () => {

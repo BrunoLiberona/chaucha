@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { newestRead } from "../lib/reads";
 import * as repository from "../repositories/transactions";
 import type { TransactionInput, TransactionWithItems } from "../repositories/transactions";
 import * as transfers from "../repositories/transfers";
@@ -41,15 +42,15 @@ export const useTransactions = create<TransactionsState>((set, get) => {
         return user.id;
     }
 
+    const newest = newestRead();
+
     /**
      * Rereads the list after a write, which keeps the order by date without
      * having to place the row that changed.
      */
     async function refresh(): Promise<void> {
-        set({
-            transactions: await repository.listTransactions(currentUserId()),
-            status: "ready",
-        });
+        const transactions = await newest(() => repository.listTransactions(currentUserId()));
+        if (transactions) set({ transactions, status: "ready" });
     }
 
     return {

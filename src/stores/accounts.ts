@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { newestRead } from "../lib/reads";
 import * as repository from "../repositories/accounts";
 import type { AccountInput } from "../repositories/accounts";
 import type { Account } from "../types";
@@ -36,12 +37,15 @@ export const useAccounts = create<AccountsState>((set, get) => {
         return user.id;
     }
 
+    const newest = newestRead();
+
     /**
      * Rereads the list after a write. Purging also edits other accounts, so
      * patching the one that changed would miss those.
      */
     async function refresh(): Promise<void> {
-        set({ accounts: await repository.listAccounts(currentUserId()), status: "ready" });
+        const accounts = await newest(() => repository.listAccounts(currentUserId()));
+        if (accounts) set({ accounts, status: "ready" });
     }
 
     return {

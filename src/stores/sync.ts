@@ -30,6 +30,11 @@ interface SyncState extends SyncSummary {
      * edit lands on a row that is about to change.
      */
     catchingUp: boolean;
+    /**
+     * The device takes an account's data on signing in, pulled whole before
+     * there is anything to show: the screens wait for it with no way past.
+     */
+    adopting: boolean;
 
     /** Takes the loop's status and counts the replica again. */
     update: (status: SyncStatus) => Promise<void>;
@@ -47,6 +52,8 @@ interface SyncState extends SyncSummary {
     catchUp: () => Promise<void>;
     /** Lets the user in without waiting for the turn to end. */
     stopWaiting: () => void;
+    /** Holds the screens, as `adopting`, until `work` settles. */
+    holdFor: <T>(work: Promise<T>) => Promise<T>;
 }
 
 let catching: Promise<void> | null = null;
@@ -62,6 +69,7 @@ export const useSync = create<SyncState>((set, get) => ({
     paidTwice: [],
     names: new Map(),
     catchingUp: false,
+    adopting: false,
 
     async update(status) {
         set({ status });
@@ -107,5 +115,14 @@ export const useSync = create<SyncState>((set, get) => ({
     stopWaiting() {
         catching = null;
         set({ catchingUp: false });
+    },
+
+    async holdFor(work) {
+        set({ adopting: true });
+        try {
+            return await work;
+        } finally {
+            set({ adopting: false });
+        }
     },
 }));

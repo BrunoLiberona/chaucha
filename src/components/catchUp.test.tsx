@@ -133,6 +133,37 @@ describe("waiting for the cloud", () => {
         expect(useSync.getState().catchingUp).toBe(false);
     });
 
+    it("covers the screens while an account's data comes down, with no way past it", async () => {
+        // Signing in on a new device pulls everything before there is a
+        // screen to show: skipping it would only show an empty app.
+        renderScreen();
+        let done: () => void = () => undefined;
+
+        act(() => {
+            void useSync.getState().holdFor(
+                new Promise<void>((resolve) => {
+                    done = resolve;
+                }),
+            );
+        });
+        act(() => {
+            vi.advanceTimersByTime(10_000);
+        });
+
+        expect(screen.getByRole("status")).toHaveTextContent("Trayendo tus datos…");
+        expect(screen.queryByRole("button", { name: "Seguir sin esperar" })).toBeNull();
+        expect(
+            screen.getByRole("button", { name: "Guardar", hidden: true }).closest("[inert]"),
+        ).not.toBeNull();
+
+        await act(async () => {
+            done();
+            await Promise.resolve();
+        });
+
+        expect(screen.queryByRole("status")).toBeNull();
+    });
+
     it("holds nothing while the device knows it is offline", () => {
         vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
         renderScreen();

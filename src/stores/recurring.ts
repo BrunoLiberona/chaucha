@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { newestRead } from "../lib/reads";
 import * as repository from "../repositories/recurring";
 import type { OccurrenceInput, RecurringInput } from "../repositories/recurring";
 import type { TransactionInput, TransactionWithItems } from "../repositories/transactions";
@@ -48,6 +49,8 @@ export const useRecurring = create<RecurringState>((set, get) => {
         return user.id;
     }
 
+    const newest = newestRead();
+
     /**
      * Rereads both lists after a write: changing one recurrence or occurrence
      * can create, drop or update several occurrences, and the status of the
@@ -55,11 +58,15 @@ export const useRecurring = create<RecurringState>((set, get) => {
      */
     async function refresh(): Promise<void> {
         const userId = currentUserId();
-        const [recurring, occurrences, splits] = await Promise.all([
-            repository.listRecurring(userId),
-            repository.listOccurrences(userId),
-            repository.listSplits(userId),
-        ]);
+        const lists = await newest(() =>
+            Promise.all([
+                repository.listRecurring(userId),
+                repository.listOccurrences(userId),
+                repository.listSplits(userId),
+            ]),
+        );
+        if (!lists) return;
+        const [recurring, occurrences, splits] = lists;
         set({ recurring, occurrences, splits, status: "ready" });
     }
 

@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import App from "./App";
 import { startOver } from "./lib/tabs";
-import { startSync } from "./services/sync";
+import { startSync, syncAndWait } from "./services/sync";
 import { useAccounts } from "./stores/accounts";
 import { useContacts } from "./stores/contacts";
 import { useDebts } from "./stores/debts";
@@ -329,6 +329,19 @@ describe("with an account whose session closed (decision 122)", () => {
             "/entrar",
         );
         expect(screen.queryByRole("link", { name: "Al día" })).not.toBeInTheDocument();
+    });
+
+    it("waits for what is new once signed in again, as on opening the app (decision 154)", () => {
+        // The account is the same, so the sync loop never stopped: only the
+        // session came back, and what others wrote meanwhile is still up there.
+        renderAt("/dashboard");
+        expect(syncAndWait).not.toHaveBeenCalled();
+
+        act(() => {
+            useSession.setState({ isSignedIn: true });
+        });
+
+        expect(syncAndWait).toHaveBeenCalledTimes(1);
     });
 });
 
