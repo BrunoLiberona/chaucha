@@ -632,7 +632,46 @@ describe("startSync", () => {
         stop = startSync({ pulled: onPulled, status: onStatus });
 
         await expect(syncAndWait()).resolves.toBeUndefined();
-    });
+    }, 10_000);
+
+    it("tries again shortly when the turn someone waits for fails, as when the phone wakes before its connection", async () => {
+        // Let in at once, the screens showed what was on the device until the
+        // turn of the next minute.
+        const cloud = fakeCloud(
+            {
+                accounts: [
+                    {
+                        id: "cloud-account",
+                        user_id: user.id,
+                        name: "Cuenta en la nube",
+                        institution: "BancoEstado",
+                        type: "SIGHT",
+                        currency: "CLP",
+                        initial_balance: 0,
+                        credit_limit: null,
+                        statement_closing_day: null,
+                        payment_due_day: null,
+                        payment_account_id: null,
+                        created_at: "2026-09-01T10:00:00+00:00",
+                        updated_at: "2026-09-01T10:00:00+00:00",
+                        deleted_at: null,
+                        synced_at: "2026-09-01T10:00:01+00:00",
+                    },
+                ],
+            },
+            rpc,
+        );
+        vi.mocked(requireSupabase).mockReturnValue(cloud.client);
+        cloud.failWith("Failed to fetch");
+        onStatus.mockImplementation((status) => {
+            if (status === "offline") cloud.failWith(null);
+        });
+
+        stop = startSync({ pulled: onPulled, status: onStatus });
+        await syncAndWait();
+
+        expect(await db.accounts.get("cloud-account")).toBeDefined();
+    }, 10_000);
 
     it("uploads nothing without a session, rather than having every row refused", async () => {
         // Signing out in another tab leaves the user with its uid but no

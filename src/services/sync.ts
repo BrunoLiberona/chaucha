@@ -218,6 +218,9 @@ export function startSync(handlers: SyncHandlers): () => void {
     let waitingThis: (() => void)[] = [];
     let waitingNext: (() => void)[] = [];
     let pulling = false;
+    // A failed turn someone waits for is tried again shortly, a few times.
+    let retries = 0;
+    let retry: ReturnType<typeof setTimeout> | undefined;
 
     /** Records and tells how the loop is doing. */
     function report(status: SyncStatus): void {
@@ -257,10 +260,22 @@ export function startSync(handlers: SyncHandlers): () => void {
             .catch(() => {
                 // Offline or unreachable: the next trigger tries again.
                 report("offline");
+
+                // Unless someone waits for what is new: a phone waking up gets
+                // its connection a moment after the app, and the next trigger
+                // may be a minute away. They wait a couple of tries more.
+                if (pulling && waitingThis.length > 0 && retries < 2) {
+                    retries += 1;
+                    waitingNext = [...waitingThis, ...waitingNext];
+                    waitingThis = [];
+                    clearTimeout(retry);
+                    retry = setTimeout(run, 2000);
+                }
             })
             .finally(() => {
                 running = null;
                 pulling = false;
+                if (waitingThis.length > 0) retries = 0;
                 for (const done of waitingThis) done();
                 waitingThis = [];
                 if (again) {
@@ -326,6 +341,7 @@ export function startSync(handlers: SyncHandlers): () => void {
         stopWrites();
         stopTabs();
         clearTimeout(timer);
+        clearTimeout(retry);
         clearInterval(every);
         window.removeEventListener("online", run);
         window.removeEventListener("offline", onOffline);
