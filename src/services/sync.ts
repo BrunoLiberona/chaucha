@@ -117,8 +117,27 @@ export async function pushUser(user: User): Promise<void> {
  * Merging the local data into the existing account instead of discarding it
  * was left out of RF12: the default types and their budgets have ids derived
  * from the user (decision 25), so merging means remapping them.
+ *
+ * Signing in also fires the auth event, and both adopt the same session: the
+ * second joins the adoption under way. Two would each wipe the replica, and
+ * the second could do it after the sync loop started on the first.
  */
-export async function adoptSession(session: Session): Promise<User> {
+export function adoptSession(session: Session): Promise<User> {
+    const uid = session.user.id;
+    if (adopting?.uid === uid) return adopting.user;
+    const user = adopt(session).finally(() => {
+        if (adopting?.user === user) adopting = null;
+    });
+    adopting = { uid, user };
+    return user;
+}
+
+let adopting: { uid: string; user: Promise<User> } | null = null;
+
+/**
+ * One adoption, as `adoptSession` describes it.
+ */
+async function adopt(session: Session): Promise<User> {
     // A reload with a live session: the device already has this user, and
     // there is nothing to ask the cloud, which may not answer. Opened offline,
     // the device stays signed in, and can still sign out (decision 66).

@@ -99,6 +99,16 @@ describe("adoptSession, signing into an account that already has data", () => {
         });
     });
 
+    it("adopts once when signing in and the auth event ask at the same time", async () => {
+        // Signing in also fires the auth event, and both adopt the session. Two
+        // adoptions each wipe the replica: the second could wipe it after the
+        // sync loop started on the first, leaving the device with almost nothing.
+        const [first, second] = await Promise.all([adoptSession(session), adoptSession(session)]);
+
+        expect(second).toEqual(first);
+        expect(maybeSingle).toHaveBeenCalledTimes(1);
+    });
+
     it("looks the user up by uid, not by id", async () => {
         await adoptSession(session);
 
