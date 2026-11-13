@@ -12,19 +12,21 @@ import { useSync } from "../stores/sync";
  */
 export function CatchUpGate({ children }: { children: ReactNode }): JSX.Element {
     const catchingUp = useSync((s) => s.catchingUp);
+    const adopting = useSync((s) => s.adopting);
 
     return (
         <>
-            <div inert={catchingUp}>{children}</div>
-            {catchingUp && <CatchUpCover />}
+            <div inert={catchingUp || adopting}>{children}</div>
+            {(catchingUp || adopting) && <CatchUpCover adopting={adopting} />}
         </>
     );
 }
 
 /**
- * What covers the screens during the wait.
+ * What covers the screens during the wait. Taking an account's data on
+ * signing in offers no way past: without it there is nothing to show.
  */
-function CatchUpCover(): JSX.Element {
+function CatchUpCover({ adopting }: { adopting: boolean }): JSX.Element {
     const stopWaiting = useSync((s) => s.stopWaiting);
     const [shown, setShown] = useState(false);
     const [slow, setSlow] = useState(false);
@@ -59,11 +61,15 @@ function CatchUpCover(): JSX.Element {
                         aria-hidden="true"
                         className="size-8 animate-spin rounded-full border-3 border-line border-t-primary"
                     />
-                    <p className="font-medium text-ink">Sincronizando…</p>
-                    <p className="text-sm text-muted">
-                        Trayendo lo último de la nube antes de seguir.
+                    <p className="font-medium text-ink">
+                        {adopting ? "Trayendo tus datos…" : "Sincronizando…"}
                     </p>
-                    {slow && (
+                    <p className="text-sm text-muted">
+                        {adopting
+                            ? "Es la primera vez con esta cuenta en este dispositivo, así que puede tardar un poco."
+                            : "Trayendo lo último de la nube antes de seguir."}
+                    </p>
+                    {slow && !adopting && (
                         <Button type="button" size="sm" variant="secondary" onClick={stopWaiting}>
                             Seguir sin esperar
                         </Button>

@@ -11,6 +11,7 @@ import { pushPending } from "../services/push";
 import { stopPushForUser } from "../services/pushNotifications";
 import { AccountWithoutUserError, adoptSession, pushUser } from "../services/sync";
 import * as auth from "../services/auth";
+import { useSync } from "./sync";
 import type { Currency, User } from "../types";
 
 /**
@@ -136,7 +137,7 @@ export const useSession = create<SessionState>((set, get) => ({
 
         if (get().isSignedIn) return;
         try {
-            const user = await adoptSession(session);
+            const user = await useSync.getState().holdFor(adoptSession(session));
             rememberPendingSignUp(null);
             set({ user, isSignedIn: true, pendingSignUp: null });
         } catch (error) {
@@ -193,7 +194,7 @@ export const useSession = create<SessionState>((set, get) => ({
     async logIn(email, password) {
         const session = await auth.signIn(email, password);
         try {
-            const user = await adoptSession(session);
+            const user = await useSync.getState().holdFor(adoptSession(session));
             rememberPendingSignUp(null);
             set({ user, isSignedIn: true, pendingSignUp: null, confirmedElsewhere: false });
         } catch (error) {

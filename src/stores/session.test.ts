@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { AuthSessionMissingError, type Session, type SupabaseClient } from "@supabase/supabase-js";
 import { useSession } from "./session";
+import { useSync } from "./sync";
 import * as auth from "../services/auth";
 import type * as AuthModule from "../services/auth";
 import { requireSupabase } from "../lib/supabase";
@@ -240,6 +241,33 @@ describe("logIn", () => {
 
         expect(useSession.getState().isSignedIn).toBe(true);
         expect(useSession.getState().user?.uid).toBe("auth-uid");
+    });
+
+    it("covers the screens while it brings an account's data to a new device", async () => {
+        // The whole replica comes down before signing in ends; without the
+        // cover only the button said anything was happening.
+        vi.mocked(auth.signIn).mockResolvedValue(session);
+        let found: (row: unknown) => void = () => undefined;
+        maybeSingle.mockReturnValue(
+            new Promise((resolve) => {
+                found = resolve;
+            }),
+        );
+
+        const signingIn = useSession.getState().logIn("bruno@correo.com", "12345678");
+        let adopting: boolean | undefined;
+        try {
+            await vi.waitFor(() => {
+                expect(maybeSingle).toHaveBeenCalled();
+            });
+            adopting = useSync.getState().adopting;
+        } finally {
+            found({ data: null, error: null });
+            await signingIn.catch(() => undefined);
+        }
+
+        expect(adopting).toBe(true);
+        expect(useSync.getState().adopting).toBe(false);
     });
 
     it("unlocks a sign-up waiting on its confirmation once it can sign in", async () => {
