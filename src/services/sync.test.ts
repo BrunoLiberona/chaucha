@@ -623,6 +623,79 @@ describe("startSync", () => {
         expect(await db.accounts.get("cloud-account")).toBeDefined();
     });
 
+    it("waits for the tab that holds the sync, rather than letting in with nothing pulled", async () => {
+        // Another tab running its turn used to make this one skip it and let
+        // whoever waited in at once, before anything came down.
+        const cloud = fakeCloud(
+            {
+                accounts: [
+                    {
+                        id: "cloud-account",
+                        user_id: user.id,
+                        name: "Cuenta en la nube",
+                        institution: "BancoEstado",
+                        type: "SIGHT",
+                        currency: "CLP",
+                        initial_balance: 0,
+                        credit_limit: null,
+                        statement_closing_day: null,
+                        payment_due_day: null,
+                        payment_account_id: null,
+                        created_at: "2026-09-01T10:00:00+00:00",
+                        updated_at: "2026-09-01T10:00:00+00:00",
+                        deleted_at: null,
+                        synced_at: "2026-09-01T10:00:01+00:00",
+                    },
+                ],
+            },
+            rpc,
+        );
+        vi.mocked(requireSupabase).mockReturnValue(cloud.client);
+        // Another tab holds the sync lock until it is released.
+        let release: () => void = () => undefined;
+        let held: Promise<void> | null = new Promise((resolve) => {
+            release = () => {
+                held = null;
+                resolve();
+            };
+        });
+        const locks = {
+            request: async (
+                _name: string,
+                options: { ifAvailable?: boolean } | ((lock: unknown) => Promise<unknown>),
+                callback?: (lock: unknown) => Promise<unknown>,
+            ): Promise<unknown> => {
+                const [ifAvailable, granted] =
+                    typeof options === "function"
+                        ? [false, options]
+                        : [options.ifAvailable ?? false, callback];
+                if (held && ifAvailable) return granted?.(null);
+                if (held) await held;
+                return granted?.({});
+            },
+        };
+        Object.defineProperty(navigator, "locks", { value: locks, configurable: true });
+        let settled = false;
+
+        try {
+            stop = startSync({ pulled: onPulled, status: onStatus });
+            void syncAndWait().then(() => {
+                settled = true;
+            });
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            expect(settled).toBe(false);
+
+            release();
+            await vi.waitFor(() => {
+                expect(settled).toBe(true);
+            });
+            expect(await db.accounts.get("cloud-account")).toBeDefined();
+            expect(onPulled).toHaveBeenCalled();
+        } finally {
+            Reflect.deleteProperty(navigator, "locks");
+        }
+    });
+
     it("lets whoever waits in at once without a loop, as in local mode", async () => {
         await expect(syncAndWait()).resolves.toBeUndefined();
     });

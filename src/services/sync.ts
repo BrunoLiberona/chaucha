@@ -240,23 +240,28 @@ export function startSync(handlers: SyncHandlers): () => void {
         waitingThis = waitingNext;
         waitingNext = [];
         pulling = true;
-        running = exclusive(async () => {
-            const user = await getCurrentUser();
-            if (!user?.uid || !(await getSession())) return;
-            report("syncing");
-            await restoreClockOffset();
-            await enqueueReplica(user.id);
-            if ((await pullChanges()).applied > 0) {
-                // The screens show what came down before anyone waiting is let go.
-                await handlers.pulled();
-                tellOtherTabs("pulled");
-            }
-            pulling = false;
-            await pushPending(retryRefused);
-            retryRefused = false;
-            await db.syncState.put({ key: "lastSynced", value: new Date().toISOString() });
-            report("idle");
-        })
+        running = exclusive(
+            async (waited) => {
+                const user = await getCurrentUser();
+                if (!user?.uid || !(await getSession())) return;
+                report("syncing");
+                await restoreClockOffset();
+                await enqueueReplica(user.id);
+                const { applied } = await pullChanges();
+
+                // The screens show what came down before anyone waiting is let go,
+                // also what the tab that held the turn pulled: its word that it
+                // did may come after.
+                if (applied > 0 || waited) await handlers.pulled();
+                if (applied > 0) tellOtherTabs("pulled");
+                pulling = false;
+                await pushPending(retryRefused);
+                retryRefused = false;
+                await db.syncState.put({ key: "lastSynced", value: new Date().toISOString() });
+                report("idle");
+            },
+            () => waitingThis.length > 0,
+        )
             .catch(() => {
                 // Offline or unreachable: the next trigger tries again.
                 report("offline");
@@ -393,15 +398,24 @@ export function syncAndWait(): Promise<void> {
 /**
  * Runs a sync step in one tab at a time: two tabs uploading the same outbox
  * would send everything twice. When another tab holds it, this one skips the
- * turn. Without the Web Locks API, as in tests, it just runs.
+ * turn, unless someone waits for it: then it waits for the other tab and runs
+ * after it, telling the task it `waited`. Without the Web Locks API, as in
+ * tests, it just runs.
  */
-async function exclusive(task: () => Promise<void>): Promise<void> {
+async function exclusive(
+    task: (waited: boolean) => Promise<void>,
+    awaited: () => boolean,
+): Promise<void> {
     const locks = navigator.locks as LockManager | undefined;
     if (!locks) {
-        await task();
+        await task(false);
         return;
     }
-    await locks.request("payments-app-sync", { ifAvailable: true }, async (lock) => {
-        if (lock) await task();
+    const ran = await locks.request("payments-app-sync", { ifAvailable: true }, async (lock) => {
+        if (!lock) return false;
+        await task(false);
+        return true;
     });
+    if (ran || !awaited()) return;
+    await locks.request("payments-app-sync", () => task(true));
 }
