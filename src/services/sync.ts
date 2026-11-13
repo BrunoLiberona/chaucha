@@ -298,7 +298,10 @@ export function startSync(handlers: SyncHandlers): () => void {
     const stopTabs = onOtherTabs((message) => {
         if (message === "pulled") void handlers.pulled();
     });
-    const every = setInterval(run, 60_000);
+    // Hidden, nobody looks at the screens, and coming back runs a turn anyway.
+    const every = setInterval(() => {
+        if (document.visibilityState !== "hidden") run();
+    }, 60_000);
     window.addEventListener("online", run);
     window.addEventListener("offline", onOffline);
     window.addEventListener("focus", run);

@@ -649,6 +649,27 @@ describe("startSync", () => {
         expect(await db.outbox.count()).toBeGreaterThan(0);
     });
 
+    it("skips the turn of each minute while the app is hidden, which comes back to one anyway", async () => {
+        // Every turn asks the cloud each table: a tab left in the background
+        // would keep asking all day for screens nobody looks at.
+        const every = vi.spyOn(window, "setInterval");
+        await started();
+        const [minute] = every.mock.calls[0] as [() => void];
+        from.mockClear();
+        const visibility = vi.spyOn(document, "visibilityState", "get");
+
+        visibility.mockReturnValue("hidden");
+        minute();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(from).not.toHaveBeenCalled();
+
+        visibility.mockReturnValue("visible");
+        minute();
+        await vi.waitFor(() => {
+            expect(from).toHaveBeenCalled();
+        });
+    });
+
     it("uploads when the connection comes back, and stops once signed out", async () => {
         await started();
         await createAccount(user.id, account);
