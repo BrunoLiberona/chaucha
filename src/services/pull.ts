@@ -50,16 +50,22 @@ export interface Purge {
  * replaces the local one whole.
  */
 export async function pullChanges(): Promise<PullResult> {
-    // What changed in the cloud, table by table, and the purges.
+    // What changed in the cloud, every table and the purges at once: one by
+    // one, a pull with nothing new took a couple of seconds on a phone. They
+    // are kept in the order of their tables, which references need.
+    const [purged, ...fetched] = await Promise.all([
+        fetchSince("purges", "pulled:purges"),
+        ...SYNCED_TABLES.map((table) => fetchSince(REMOTE_TABLES[table], `pulled:${table}`)),
+    ]);
     const pulled: Pulled[] = [];
     const markers: { key: string; value: string }[] = [];
-    for (const table of SYNCED_TABLES) {
-        const { rows, marker } = await fetchSince(REMOTE_TABLES[table], `pulled:${table}`);
+    SYNCED_TABLES.forEach((table, at) => {
+        const { rows, marker } = fetched[at];
         for (const row of rows) pulled.push({ table, row: toLocalRow(row) as LocalRow });
         if (marker) markers.push(marker);
-    }
-    const { rows: purges, marker } = await fetchSince("purges", "pulled:purges");
-    if (marker) markers.push(marker);
+    });
+    const purges = purged.rows;
+    if (purged.marker) markers.push(purged.marker);
 
     // Units this device also changed are fetched whole beforehand: if the
     // cloud's wins, it replaces the local one, items the cloud never got
