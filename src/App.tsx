@@ -194,6 +194,7 @@ function App(): JSX.Element {
     const bootstrap = useSession((s) => s.bootstrap);
     const handleAuthChange = useSession((s) => s.handleAuthChange);
     const accountUid = useSession((s) => s.user?.uid ?? null);
+    const isSignedIn = useSession((s) => s.isSignedIn);
 
     useEffect(() => {
         void bootstrap();
@@ -212,9 +213,8 @@ function App(): JSX.Element {
             status: (status) => void useSync.getState().update(status),
         });
 
-        // The screens wait for the first turn (decision 154), and again when
-        // the app comes back after a while away, which is when others wrote.
-        void useSync.getState().catchUp();
+        // The screens wait again when the app comes back after a while away,
+        // which is when others wrote (decision 154).
         let hiddenAt = 0;
         const onVisibility = (): void => {
             if (document.visibilityState === "hidden") hiddenAt = Date.now();
@@ -229,6 +229,14 @@ function App(): JSX.Element {
             document.removeEventListener("visibilitychange", onVisibility);
         };
     }, [accountUid]);
+
+    // The screens wait for the first turn with a session (decision 154): on
+    // opening the app, and on signing in again after the session closed,
+    // which keeps the account and so the loop, but not what others wrote
+    // meanwhile. Without a session a turn brings nothing to wait for.
+    useEffect(() => {
+        if (accountUid && isSignedIn) void useSync.getState().catchUp();
+    }, [accountUid, isSignedIn]);
 
     // Signing out in another tab wiped the replica this one still holds in
     // memory: starting over is the only way back to what is on the device.
