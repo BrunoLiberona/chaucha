@@ -145,6 +145,7 @@ Tres notas sobre el orden:
     - [x] Antes de purgar, advertir cuántas transacciones, deudas y recurrencias se van a reasignar y a qué tipo comodín, exigiendo confirmación explícita. La operación no se puede deshacer.
     - [x] Los tipos comodín son Otros (Gasto), Otros ingresos (Ingreso) y Traspaso (Traspaso). Son tipos de sistema: no se pueden eliminar, ni purgar, ni anidar como subcategoría, ni recibir subcategorías.
     - [x] Anidar tipos de transacción como subcategorías de otro tipo, con al menos un nivel de profundidad.
+    - [x] Una categoría principal ofrece en su detalle "Nueva subcategoría", que abre el formulario ya colgado de ella y vuelve a ella al guardar.
     - [x] Solo los tipos sin subcategorías (hojas) pueden tener un presupuesto propio. El presupuesto de un tipo padre es siempre la suma de los presupuestos de sus subcategorías.
     - [x] Solo los tipos de naturaleza Gasto participan en los cálculos de presupuesto. Los de naturaleza Ingreso y Traspaso quedan excluidos.
     - [x] Un presupuesto constante aplica a todos los meses sin un valor específico definido; un valor específico de un mes sobrescribe al constante para ese mes.
