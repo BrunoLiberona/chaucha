@@ -91,6 +91,7 @@ function aType(
         color: "#64748b",
         kind: "TRANSFER",
         isSystem: false,
+        isImplicit: false,
         ...overrides,
     };
 }

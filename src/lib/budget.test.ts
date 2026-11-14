@@ -42,6 +42,7 @@ function aType(id: string, overrides: Partial<TransactionType> = {}): Transactio
         color: "#64748b",
         kind: "EXPENSE",
         isSystem: false,
+        isImplicit: false,
         ...overrides,
     };
 }
@@ -315,6 +316,46 @@ describe("monthFigures", () => {
         const ids = figures("2026-10").categories.map((figures) => figures.type.id);
 
         expect(ids).toEqual(["mercaderia", "salud"]);
+    });
+});
+
+describe("monthFigures with a parent's hidden Otros (decision 165)", () => {
+    const family = [
+        ...types,
+        aType("mercaderia-resto", { name: "Otros", parentId: "mercaderia", isImplicit: true }),
+    ];
+
+    /**
+     * October's figures with a general budget for Mercadería and a purchase
+     * recorded on Mercadería itself.
+     */
+    function withHidden(general: number): ReturnType<typeof monthFigures> {
+        return monthFigures(
+            "2026-10",
+            family,
+            [...rules, aRule("mercaderia-resto", general)],
+            [],
+            [...transactions, aTransaction("almacen", october, [["mercaderia-resto", -15000]])],
+            { recurring: [], occurrences: [], splits: [] },
+            [],
+            [],
+            "America/Santiago",
+            "CLP",
+        );
+    }
+
+    it("counts what is recorded on the parent itself as the parent's, not as a subcategory", () => {
+        const mercaderia = category(withHidden(300000).categories, "mercaderia");
+
+        expect(mercaderia).toMatchObject({ planned: 300000, spent: 185000 });
+        expect(mercaderia.children.map((child) => child.type.id)).toEqual(["super", "feria"]);
+    });
+
+    it("takes the subcategories' sum as the parent's budget when it is larger than the general one", () => {
+        const month = withHidden(200000);
+
+        expect(category(month.categories, "mercaderia")).toMatchObject({ planned: 250000 });
+        expect(month).toMatchObject({ planned: 250000, spent: 215000 });
     });
 });
 

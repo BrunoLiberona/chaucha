@@ -4,7 +4,7 @@ import { AmountInput, Button, DateInput, Field, Input, Select } from "./form";
 import { dayToText, parseDay } from "../lib/dates";
 import { NO_ACCOUNT, hasFilters, type MovementFilters } from "../lib/movementFilters";
 import { amountToText, parseAmount } from "../lib/money";
-import { TYPE_KIND_LABELS, typeLabel } from "../lib/transactionTypes";
+import { TYPE_KIND_LABELS, isImplicit, typeLabel } from "../lib/transactionTypes";
 import type { Account, TransactionType, TypeKind, User } from "../types";
 
 /**
@@ -33,7 +33,8 @@ export function FilterPanel({
     onChange: (changes: Partial<MovementFilters>) => void;
 }): JSX.Element {
     const kinds = Object.keys(TYPE_KIND_LABELS) as TypeKind[];
-    const sorted = [...types].sort((a, b) =>
+    // A hidden "Otros" is its parent here: filtering by the parent takes it in.
+    const sorted = [...types.filter((type) => !isImplicit(type))].sort((a, b) =>
         typeLabel(a, types).localeCompare(typeLabel(b, types), "es"),
     );
     // Open or folded is the user's call; the URL's filters only set how it

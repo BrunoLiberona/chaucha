@@ -19,7 +19,7 @@ import {
 import { occurrenceShares } from "../lib/recurrence";
 import { occurrenceSchema, type OccurrenceFormValues, type OccurrenceValues } from "../lib/schemas";
 import { timestampToDay } from "../lib/transactions";
-import { TYPE_KIND_LABELS, typeLabel } from "../lib/transactionTypes";
+import { TYPE_KIND_LABELS, isImplicit, typeLabel } from "../lib/transactionTypes";
 import { useAccounts } from "../stores/accounts";
 import { useContacts } from "../stores/contacts";
 import { useRecurring } from "../stores/recurring";
@@ -290,7 +290,9 @@ function FilterPanel({
 }): JSX.Element {
     const narrowed = hasOccurrenceFilters({ ...filters, month: null, from: null, to: null });
     const [open, setOpen] = useState(narrowed);
+    // A hidden "Otros" is offered as its parent, which takes in its recurrences.
     const used = types
+        .filter((type) => !isImplicit(type))
         .filter((type) =>
             recurring.some(
                 (candidate) => candidate.typeId === type.id || type.id === parentOf(candidate),

@@ -395,6 +395,19 @@ class AppDatabase extends Dexie {
                     });
             });
 
+        // RF3. A parent's hidden "Otros" (decision 165). None is hidden until
+        // the types load, where the visible "Otros" from before become one.
+        this.version(25)
+            .stores({})
+            .upgrade(async (transaction) => {
+                await transaction
+                    .table<TransactionType>("transactionTypes")
+                    .toCollection()
+                    .modify((row) => {
+                        row.isImplicit = false;
+                    });
+            });
+
         this.use(
             outboxMiddleware(
                 () => {

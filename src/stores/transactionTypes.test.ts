@@ -157,16 +157,19 @@ describe("budgets", () => {
         expect(useTransactionTypes.getState().monthBudgets).toEqual([]);
     });
 
-    it("shows a budget moved to a leaf's first child under the child", async () => {
+    it("shows a leaf's budget under its hidden Otros once it gets a subcategory (decision 165)", async () => {
         const comida = await useTransactionTypes.getState().create({ ...cafe, name: "Comida" });
         await useTransactionTypes.getState().setConstantBudget(comida.id, 300000);
 
-        const delivery = await useTransactionTypes
+        await useTransactionTypes
             .getState()
             .create({ ...cafe, name: "Delivery", parentId: comida.id });
 
+        const hidden = useTransactionTypes
+            .getState()
+            .types.find((type) => type.parentId === comida.id && type.isImplicit);
         expect(useTransactionTypes.getState().rules).toMatchObject([
-            { typeId: delivery.id, amount: 300000 },
+            { typeId: hidden?.id, amount: 300000 },
         ]);
     });
 

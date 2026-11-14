@@ -180,6 +180,11 @@ export interface CreditStatement extends Entity {
  * wildcard of its kind, so a wildcard can never be deleted, nested, or become a
  * parent.
  *
+ * `isImplicit` marks the hidden "Otros" of a parent (decision 165): the leaf
+ * that takes what is recorded on the parent itself, shown with the parent's
+ * name. Its budget is the parent's general one, and what it keeps for itself
+ * is what the visible children leave (`leafBudget`).
+ *
  * `icon` is an emoji, stored as is.
  */
 export interface TransactionType extends Entity {
@@ -190,6 +195,7 @@ export interface TransactionType extends Entity {
     color: string;
     kind: TypeKind;
     isSystem: boolean;
+    isImplicit: boolean;
 }
 
 /**

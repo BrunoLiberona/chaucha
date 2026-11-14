@@ -2,12 +2,18 @@ import type { JSX } from "react";
 import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { Alert, Button, Card, Field, Input, SaveBar, Select } from "../components/form";
 import { isSaving } from "../lib/submit";
 import { TypeIcon } from "../components/transactionType";
 import { TypeBudget } from "../components/typeBudget";
-import { TYPE_COLORS, TYPE_ICONS, TYPE_KIND_LABELS } from "../lib/transactionTypes";
+import {
+    TYPE_COLORS,
+    TYPE_ICONS,
+    TYPE_KIND_LABELS,
+    isImplicit,
+    visibleChildren,
+} from "../lib/transactionTypes";
 import {
     transactionTypeSchema,
     type TransactionTypeFormValues,
@@ -35,7 +41,9 @@ export default function TransactionTypeEditor(): JSX.Element {
 
     // Deleted types are not editable: they are restored from the list first.
     const type = types.find((candidate) => candidate.id === id && !candidate.deletedAt);
-    const subtypes = types.filter((other) => other.parentId === id && !other.deletedAt);
+    const children = types.filter((other) => other.parentId === id && !other.deletedAt);
+    const subtypes = visibleChildren(id ?? "", children);
+    const hidden = children.find((child) => child.isImplicit);
 
     // A new type opened from a category to hang from it, if it can have subcategories.
     const asParent = types.find((other) => other.id === params.get("padre"));
@@ -57,6 +65,11 @@ export default function TransactionTypeEditor(): JSX.Element {
             window.scrollTo(0, box.top + window.scrollY - 16);
         }
     }, [focus, ready]);
+
+    // A hidden "Otros" is its parent itself, so it is edited there.
+    if (type && isImplicit(type)) {
+        return <Navigate to={`/categorias/${type.parentId ?? ""}`} replace />;
+    }
 
     return (
         <div className="p-4 sm:p-8">
@@ -102,7 +115,12 @@ export default function TransactionTypeEditor(): JSX.Element {
                         />
                         {type?.kind === "EXPENSE" && (
                             <div ref={budget}>
-                                <TypeBudget type={type} subtypes={subtypes} focus={focus} />
+                                <TypeBudget
+                                    type={type}
+                                    subtypes={subtypes}
+                                    hidden={hidden}
+                                    focus={focus}
+                                />
                             </div>
                         )}
                         {type && !type.isSystem && (

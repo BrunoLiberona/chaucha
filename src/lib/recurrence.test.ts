@@ -268,6 +268,7 @@ describe("overlappingRecurrence", () => {
         color: "#64748b",
         kind: "EXPENSE",
         isSystem: false,
+        isImplicit: false,
     };
     const mine: RecurringTransaction = {
         ...stamps,

@@ -546,19 +546,22 @@ describe("what a purchase in installments asks of its card and category", () => 
         );
     });
 
-    it("goes to the wildcard when its category is purged, and to the first child when it gets one", async () => {
+    it("goes to its category's hidden Otros when it gets a subcategory, and to the wildcard when the category is purged", async () => {
         const purchase = await createInstallment(user.id, tele());
-        const tv = await createType(user.id, {
+        await createType(user.id, {
             name: "Televisores",
             icon: "📺",
             color: "#64748b",
             kind: "EXPENSE",
             parentId: tecnologia.id,
         });
-        expect((await db.installmentPurchases.get(purchase.id))?.typeId).toBe(tv.id);
+        const hidden = (
+            await db.transactionTypes.where("parentId").equals(tecnologia.id).toArray()
+        ).find((type) => type.isImplicit);
+        expect((await db.installmentPurchases.get(purchase.id))?.typeId).toBe(hidden?.id);
 
-        await deleteType(tv.id);
-        await purgeType(tv.id);
+        await deleteType(tecnologia.id);
+        await purgeType(tecnologia.id);
         const otros = (await listTypes(user.id)).find(
             (type) => type.isSystem && type.kind === "EXPENSE",
         );

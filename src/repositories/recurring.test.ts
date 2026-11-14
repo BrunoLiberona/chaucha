@@ -625,11 +625,11 @@ describe("the category behind a recurrence", () => {
         });
     });
 
-    it("follows a leaf to its first subcategory, so it keeps counting in a leaf", async () => {
+    it("follows a leaf to its hidden Otros as it gets a subcategory, so it keeps counting in a leaf", async () => {
         const mascotas = await typeNamed("Mascotas");
         await createRecurring(user.id, rent({ name: "Comida", typeId: mascotas.id }));
 
-        const veterinario = await createType(user.id, {
+        await createType(user.id, {
             name: "Veterinario",
             icon: "🐶",
             color: "#64748b",
@@ -637,7 +637,10 @@ describe("the category behind a recurrence", () => {
             parentId: mascotas.id,
         });
 
-        expect((await listRecurring(user.id))[0].typeId).toBe(veterinario.id);
+        const hidden = (
+            await db.transactionTypes.where("parentId").equals(mascotas.id).toArray()
+        ).find((type) => type.isImplicit);
+        expect((await listRecurring(user.id))[0].typeId).toBe(hidden?.id);
     });
 
     it("keeps its category from becoming a transfer, which does not repeat", async () => {

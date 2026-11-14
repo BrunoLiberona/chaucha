@@ -43,6 +43,7 @@ function aType(overrides: Partial<TransactionType>): TransactionType {
         color: "#22c55e",
         kind: "EXPENSE",
         isSystem: false,
+        isImplicit: false,
         ...overrides,
     };
 }
@@ -152,6 +153,36 @@ describe("active types", () => {
         expect(screen.getByRole("link", { name: /Delivery/ })).toHaveTextContent("$80.000");
         expect(screen.getByRole("link", { name: /Restaurantes/ })).toHaveTextContent("$20.000");
         expect(screen.getByRole("link", { name: /^Comida/ })).toHaveTextContent("$100.000");
+    });
+
+    it("hide a parent's Otros, whose general budget the parent shows when it is larger (decision 165)", () => {
+        useTransactionTypes.setState({
+            types: [
+                otros,
+                comida,
+                aType({ id: "comida-resto", name: "Otros", parentId: "comida", isImplicit: true }),
+                delivery,
+                restaurantes,
+                sueldo,
+                antigua,
+            ],
+            rules: [
+                ...rules,
+                {
+                    ...entity,
+                    id: "r3",
+                    typeId: "comida-resto",
+                    validFrom: "2026-08",
+                    amount: 150000,
+                },
+            ],
+        });
+        renderList();
+
+        const comidaItem = screen.getByText("Comida").closest("li");
+        if (!comidaItem) throw new Error("No list item");
+        expect(within(comidaItem).getAllByRole("link")).toHaveLength(3);
+        expect(screen.getByRole("link", { name: /^Comida/ })).toHaveTextContent("$150.000");
     });
 
     it("leave deleted types out", () => {

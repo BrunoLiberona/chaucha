@@ -94,6 +94,7 @@ export const useTransactionTypes = create<TransactionTypesState>((set, get) => {
             // The defaults are seeded here rather than at sign-up, so users who
             // existed before RF3, or whose replica was just replaced, get them too.
             await repository.ensureDefaultTypes(currentUser().id);
+            await repository.ensureImplicitTypes(currentUser().id, currentUser().timezone);
             await refresh();
         },
 

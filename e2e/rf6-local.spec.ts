@@ -110,7 +110,8 @@ test("narrows the list by month and filters, which survive a reload", async ({ p
     await page.goto("/movimientos/nueva");
     await page.getByLabel("Nombre").fill("Ferretería");
     await page.getByLabel("Fecha").fill("15082026");
-    await choose(page.getByLabel("Categoría"), "Casa › Otros");
+    // On Casa itself, which its hidden "Otros" takes (decision 165).
+    await choose(page.getByLabel("Categoría"), "Casa");
     await page.getByLabel("Monto (CLP)").fill("8000");
     await page.getByRole("button", { name: "Registrar transacción" }).click();
     await expect(page).toHaveURL(/\/movimientos\?mes=2026-08$/);

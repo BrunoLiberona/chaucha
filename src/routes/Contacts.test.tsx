@@ -634,6 +634,7 @@ describe("what a linked person splits with the user", () => {
                     color: "#64748b",
                     kind: "EXPENSE",
                     isSystem: false,
+                    isImplicit: false,
                 },
             ],
             load: vi.fn().mockResolvedValue(undefined),

@@ -4,6 +4,7 @@ import {
     DEFAULT_TYPES,
     formatYearMonth,
     joinYearMonth,
+    leafBudget,
     plannedBudget,
     selectableTypes,
     typeLabel,
@@ -61,6 +62,16 @@ describe("DEFAULT_TYPES", () => {
         expect(childrenOf("casa")).toEqual(["Arriendo/Dividendo", "Servicios", "Otros"]);
         expect(childrenOf("movilizacion")).toEqual(["Metro", "Micro", "Uber", "Otros"]);
         expect(DEFAULT_TYPES.filter((type) => type.parentKey !== null)).toHaveLength(11);
+    });
+
+    it("hides each parent's Otros, which stands for the parent itself (decision 165)", () => {
+        const hidden = DEFAULT_TYPES.filter((type) => type.isImplicit);
+        expect(hidden.map((type) => type.key)).toEqual([
+            "mercaderia/otros",
+            "casa/otros",
+            "movilizacion/otros",
+        ]);
+        expect(hidden.every((type) => type.name === "Otros")).toBe(true);
     });
 
     it("keeps the default tree valid: one level deep, a child with its parent's kind, never under a wildcard", () => {
@@ -197,6 +208,7 @@ describe("type pickers", () => {
             color: "#64748b",
             kind: "EXPENSE",
             isSystem: false,
+            isImplicit: false,
             ...overrides,
         };
     }
@@ -218,6 +230,19 @@ describe("type pickers", () => {
         expect(typeLabel(otros, types)).toBe("Otros");
     });
 
+    it("names a parent's hidden Otros as the parent, which is what the user picks", () => {
+        const comida = aType("comida", "Comida");
+        const hidden = aType("comida-resto", "Otros", { parentId: "comida", isImplicit: true });
+        const delivery = aType("delivery", "Delivery", { parentId: "comida" });
+        const family = [comida, hidden, delivery];
+
+        expect(typeLabel(hidden, family)).toBe("Comida");
+        expect(selectableTypes(family).map((type) => typeLabel(type, family))).toEqual([
+            "Comida",
+            "Comida › Delivery",
+        ]);
+    });
+
     it("offers only active leaves, whose items the month's totals add up", () => {
         // Casa has a child; Mascotas is a leaf again, its only child deleted.
         expect(selectableTypes(types).map((type) => type.id)).toEqual([
@@ -226,5 +251,77 @@ describe("type pickers", () => {
             "otros",
             "salud",
         ]);
+    });
+});
+
+describe("leafBudget", () => {
+    /**
+     * A type with every entity field filled in.
+     */
+    function aType(id: string, overrides: Partial<TransactionType> = {}): TransactionType {
+        return {
+            id,
+            name: id,
+            createdAt: "2026-09-29T12:00:00.000Z",
+            updatedAt: "2026-09-29T12:00:00.000Z",
+            deletedAt: null,
+            userId: "user-1",
+            parentId: "casa",
+            icon: "🏠",
+            color: "#78716c",
+            kind: "EXPENSE",
+            isSystem: false,
+            isImplicit: false,
+            ...overrides,
+        };
+    }
+
+    /**
+     * A constant budget from August 2026.
+     */
+    function rule(typeId: string, amount: number): BudgetRule {
+        return {
+            id: `${typeId}-rule`,
+            createdAt: "",
+            updatedAt: "",
+            deletedAt: null,
+            typeId,
+            validFrom: "2026-08",
+            amount,
+        };
+    }
+
+    const hidden = aType("resto", { isImplicit: true });
+    const arriendo = aType("arriendo");
+    const luz = aType("luz");
+    const types = [aType("casa", { parentId: null }), hidden, arriendo, luz];
+
+    it("leaves for the parent itself what its subcategories do not use of the general budget", () => {
+        const rules = [rule("resto", 500000), rule("arriendo", 400000), rule("luz", 30000)];
+
+        expect(leafBudget(hidden, "2026-09", types, rules, [], "America/Santiago")).toBe(70000);
+        expect(leafBudget(arriendo, "2026-09", types, rules, [], "America/Santiago")).toBe(400000);
+    });
+
+    it("never goes below zero, so subcategories that add up to more make the parent grow", () => {
+        const rules = [rule("resto", 300000), rule("arriendo", 400000)];
+
+        expect(leafBudget(hidden, "2026-09", types, rules, [], "America/Santiago")).toBe(0);
+    });
+
+    it("has none without a general budget, so the parent is just the sum of its subcategories", () => {
+        const rules = [rule("arriendo", 400000)];
+
+        expect(leafBudget(hidden, "2026-09", types, rules, [], "America/Santiago")).toBeNull();
+    });
+
+    it("stops counting a subcategory after the month it was deleted in (decision 37)", () => {
+        const gone = { ...luz, deletedAt: "2026-09-15T12:00:00.000Z" };
+        const rules = [rule("resto", 500000), rule("arriendo", 400000), rule("luz", 30000)];
+        const family = [hidden, arriendo, gone];
+
+        expect(leafBudget(gone, "2026-10", family, rules, [], "America/Santiago")).toBeNull();
+        expect(leafBudget(hidden, "2026-09", family, rules, [], "America/Santiago")).toBe(70000);
+        expect(leafBudget(hidden, "2026-10", family, rules, [], "America/Santiago")).toBe(100000);
     });
 });

@@ -136,7 +136,7 @@ Tres notas sobre el orden:
 
 - Criterios de Aceptación:
 
-    - [x] Cada usuario tendrá de manera predeterminada los siguientes tipos de transacciones: Mercadería (con las subcategorías Supermercado, Negocio, Feria y Otros), Casa (con Arriendo/Dividendo, Servicios y Otros), Movilización (con Metro, Micro, Uber y Otros), Hobbies, Servicios, Salidas, Deudas, Mascotas, Salud, Ropa/Accesorios, Educación, Regalos, Tecnología, Viajes/Paseos y Otros como gastos; Sueldo, Intereses y reajustes, Ventas y Otros ingresos como ingresos; Giro, Ahorro y Traspaso como traspasos.
+    - [x] Cada usuario tendrá de manera predeterminada los siguientes tipos de transacciones: Mercadería (con las subcategorías Supermercado, Negocio y Feria), Casa (con Arriendo/Dividendo y Servicios), Movilización (con Metro, Micro y Uber), Hobbies, Servicios, Salidas, Deudas, Mascotas, Salud, Ropa/Accesorios, Educación, Regalos, Tecnología, Viajes/Paseos y Otros como gastos; Sueldo, Intereses y reajustes, Ventas y Otros ingresos como ingresos; Giro, Ahorro y Traspaso como traspasos.
     - [x] Añadir un nuevo tipo de transacción, con propiedades Nombre, Naturaleza (Gasto, Ingreso, Traspaso), Ícono, Color, Presupuesto Mensual (constante o específico por mes).
     - [x] Editar las propiedades de un tipo de transacción.
     - [x] Eliminar un tipo de transacción. La eliminación es lógica: el tipo deja de aparecer en selectores, pero las transacciones históricas conservan su clasificación y los presupuestos de meses ya cerrados no cambian.
@@ -147,6 +147,9 @@ Tres notas sobre el orden:
     - [x] Anidar tipos de transacción como subcategorías de otro tipo, con al menos un nivel de profundidad.
     - [x] Una categoría principal ofrece en su detalle "Nueva subcategoría", que abre el formulario ya colgado de ella y vuelve a ella al guardar.
     - [x] Solo los tipos sin subcategorías (hojas) pueden tener un presupuesto propio. El presupuesto de un tipo padre es siempre la suma de los presupuestos de sus subcategorías.
+    - [x] Una categoría con subcategorías se puede elegir igual en un movimiento, una deuda, una recurrencia o una compra en cuotas: por debajo queda en un "Otros" que el usuario no ve (decisión 165).
+    - [x] Una categoría con subcategorías tiene un presupuesto general, que puede ser mayor que la suma de ellas: lo que sobra es de lo que se anota directo en la categoría, y si las subcategorías suman más, la categoría toma esa suma.
+    - [x] Los "Otros" que ya tenía cada usuario como subcategoría pasan a ser el oculto, con su presupuesto convertido en el general.
     - [x] Solo los tipos de naturaleza Gasto participan en los cálculos de presupuesto. Los de naturaleza Ingreso y Traspaso quedan excluidos.
     - [x] Un presupuesto constante aplica a todos los meses sin un valor específico definido; un valor específico de un mes sobrescribe al constante para ese mes.
     - [x] Editar el presupuesto constante afecta únicamente al mes en curso y a los futuros. Los meses ya pasados conservan el presupuesto que tenían vigente en su momento.

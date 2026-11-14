@@ -35,6 +35,7 @@ const types: TransactionType[] = [
         color: "#64748b",
         kind: "EXPENSE",
         isSystem: true,
+        isImplicit: false,
     },
     {
         ...stamps,
@@ -46,6 +47,7 @@ const types: TransactionType[] = [
         color: "#ef4444",
         kind: "EXPENSE",
         isSystem: false,
+        isImplicit: false,
     },
 ];
 

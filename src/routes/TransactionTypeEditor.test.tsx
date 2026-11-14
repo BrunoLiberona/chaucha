@@ -43,6 +43,7 @@ function aType(overrides: Partial<TransactionType>): TransactionType {
         color: "#22c55e",
         kind: "EXPENSE",
         isSystem: false,
+        isImplicit: false,
         ...overrides,
     };
 }
@@ -460,6 +461,59 @@ describe("budget", () => {
             "href",
             "/categorias/delivery?mes=2026-09",
         );
+    });
+
+    it("edits a parent's general budget, showing what its subcategories leave for the parent itself (decision 165)", async () => {
+        const hidden = aType({
+            id: "comida-resto",
+            name: "Otros",
+            parentId: "comida",
+            isImplicit: true,
+        });
+        useTransactionTypes.setState({
+            types: [otros, comida, hidden, delivery, cafe, sueldo, giro, antigua],
+            rules: [
+                ...rules,
+                {
+                    ...entity,
+                    id: "r3",
+                    typeId: "comida-resto",
+                    validFrom: "2026-08",
+                    amount: 100000,
+                },
+            ],
+        });
+        const events = userEvent.setup();
+        renderAt("/categorias/comida");
+
+        expect(screen.getByRole("heading", { name: "Presupuesto general" })).toBeInTheDocument();
+        const split = screen.getByRole("region", { name: "Reparto de septiembre de 2026" });
+        expect(split).toHaveTextContent(/septiembre de 2026: \$100\.000/);
+        expect(within(split).getByText("Directo en Comida").closest("li")).toHaveTextContent(
+            "$20.000",
+        );
+
+        await events.click(screen.getByRole("button", { name: /^octubre de 2026/ }));
+        const amount = screen.getByLabelText(/Presupuesto de octubre de 2026/);
+        expect(amount).toHaveValue("100.000");
+        await events.clear(amount);
+        await events.type(amount, "150000");
+        await events.click(screen.getByRole("button", { name: "Guardar" }));
+
+        expect(actions.setConstantBudget).toHaveBeenCalledWith("comida-resto", 150000, "2026-10");
+    });
+
+    it("sends whoever opens a hidden Otros to its parent, which it stands for", async () => {
+        const hidden = aType({
+            id: "comida-resto",
+            name: "Otros",
+            parentId: "comida",
+            isImplicit: true,
+        });
+        useTransactionTypes.setState({ types: [otros, comida, hidden, delivery] });
+        renderAt("/categorias/comida-resto");
+
+        expect(await screen.findByDisplayValue("Comida")).toBeInTheDocument();
     });
 
     it("is not offered on income or transfers, which take no part in budgets", () => {

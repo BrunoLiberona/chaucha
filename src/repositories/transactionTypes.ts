@@ -1,6 +1,12 @@
 import { db } from "../lib/db";
 import { derivedId, newId, now } from "../lib/id";
-import { DEFAULT_TYPES } from "../lib/transactionTypes";
+import {
+    DEFAULT_TYPES,
+    IMPLICIT_NAME,
+    isImplicit,
+    joinYearMonth,
+    leafBudget,
+} from "../lib/transactionTypes";
 import type { TransactionType } from "../types";
 import { hasOwnBudget, moveBudgets, purgeBudgets } from "./budgets";
 import { countDebtsOfTypes, retypeDebts } from "./debts";
@@ -78,6 +84,7 @@ export async function ensureDefaultTypes(userId: string): Promise<void> {
                 color: type.color,
                 kind: type.kind,
                 isSystem: type.isSystem,
+                isImplicit: type.isImplicit,
                 userId,
                 parentId: type.parentKey === null ? null : idOf(type.parentKey),
                 createdAt: timestamp,
@@ -86,6 +93,102 @@ export async function ensureDefaultTypes(userId: string): Promise<void> {
             })),
         );
     });
+}
+
+/**
+ * Gives every parent its hidden "Otros" (decision 165). A parent that had a
+ * visible "Otros" from before gets that one hidden, and its budget, which was
+ * the "Otros"' own, becomes the parent's general one: what the visible
+ * siblings had in the month each row starts is added to it. A month in which
+ * the siblings changed after that may come out slightly different. Any other
+ * parent gets a new, empty one.
+ *
+ * It runs on every load, but only finds work once per parent: the mark is
+ * stored and synced, so no device converts the same budget twice. It also
+ * catches the parents a device with the previous version created.
+ */
+export async function ensureImplicitTypes(userId: string, timezone: string): Promise<void> {
+    // Found before the transaction, so the new ids can be hashed outside it.
+    const types = await db.transactionTypes.where("userId").equals(userId).toArray();
+    const lacking = types.filter((type) => lacksImplicit(type, types));
+    if (lacking.length === 0) return;
+    const ids = new Map(
+        await Promise.all(
+            lacking.map(async (parent) => {
+                const id = await derivedId(userId, "type", `implicit/${parent.id}`);
+                return [parent.id, id] as const;
+            }),
+        ),
+    );
+
+    const tables = [db.transactionTypes, db.budgetRules, db.budgets];
+    await db.transaction("rw", tables, async () => {
+        const timestamp = now();
+        const current = await db.transactionTypes.where("userId").equals(userId).toArray();
+        const typeIds = current.map((type) => type.id);
+        const rules = await db.budgetRules.where("typeId").anyOf(typeIds).toArray();
+        const months = await db.budgets.where("typeId").anyOf(typeIds).toArray();
+
+        for (const parent of current.filter((type) => lacksImplicit(type, current))) {
+            const children = current.filter((child) => child.parentId === parent.id);
+            const legacy = children
+                .filter((child) => !child.deletedAt && child.name.trim().toLowerCase() === "otros")
+                .sort((a, b) => a.id.localeCompare(b.id))
+                .at(0);
+
+            // A parent with no "Otros" of its own gets an empty one.
+            if (!legacy) {
+                const id = ids.get(parent.id);
+                if (id !== undefined) await createImplicit(parent, id, timestamp);
+                continue;
+            }
+
+            // What the siblings had in a month, which the general budget adds.
+            const siblings = children.filter((child) => child.id !== legacy.id);
+            const taken = (yearMonth: string): number =>
+                siblings.reduce(
+                    (sum, sibling) =>
+                        sum +
+                        (leafBudget(sibling, yearMonth, current, rules, months, timezone) ?? 0),
+                    0,
+                );
+            await db.budgetRules.bulkPut(
+                rules
+                    .filter((rule) => rule.typeId === legacy.id && !rule.deletedAt)
+                    .map((rule) => ({
+                        ...rule,
+                        amount: rule.amount + taken(rule.validFrom),
+                        updatedAt: timestamp,
+                    })),
+            );
+            await db.budgets.bulkPut(
+                months
+                    .filter((budget) => budget.typeId === legacy.id && !budget.deletedAt)
+                    .map((budget) => ({
+                        ...budget,
+                        amount: budget.amount + taken(joinYearMonth(budget.year, budget.month)),
+                        updatedAt: timestamp,
+                    })),
+            );
+            await db.transactionTypes.put({
+                ...legacy,
+                isImplicit: true,
+                icon: parent.icon,
+                color: parent.color,
+                updatedAt: timestamp,
+            });
+        }
+    });
+}
+
+/**
+ * Whether a type is an active parent with visible children and no hidden
+ * "Otros" yet.
+ */
+function lacksImplicit(type: TransactionType, types: TransactionType[]): boolean {
+    if (type.deletedAt || type.parentId !== null || type.isSystem) return false;
+    const children = types.filter((child) => child.parentId === type.id && !child.deletedAt);
+    return children.length > 0 && !children.some((child) => child.isImplicit);
 }
 
 /**
@@ -102,10 +205,12 @@ export async function createType(
         id: newId(),
         userId,
         isSystem: false,
+        isImplicit: false,
         createdAt: timestamp,
         updatedAt: timestamp,
         deletedAt: null,
     };
+    const implicitId = await implicitIdFor(userId, input.parentId);
 
     await db.transaction(
         "rw",
@@ -121,18 +226,93 @@ export async function createType(
             db.debts,
         ],
         async () => {
-            const handover = await checkParent(type, null);
+            const nesting = await checkParent(type, null);
             await db.transactionTypes.add(type);
-            if (handover) await handOver(handover, type.id, timestamp);
+            await settle(nesting, type, implicitId, timestamp);
         },
     );
     return type;
 }
 
 /**
- * Checks where a type is going to hang, and tells whether its new parent is a
- * leaf getting its first child, whose budget and items have to be handed over
- * to it (returning the parent's id).
+ * The id a parent's hidden "Otros" gets when it is created for it, derived
+ * from the parent so two devices create the same row (decision 25). The
+ * defaults' keep the id of the visible "Otros" they had. Hashed before any
+ * transaction opens, so it does not close early.
+ */
+async function implicitIdFor(userId: string, parentId: string | null): Promise<string | null> {
+    return parentId === null ? null : derivedId(userId, "type", `implicit/${parentId}`);
+}
+
+/**
+ * What hanging a type somewhere asks of the tree, as `checkParent` finds it.
+ */
+interface Nesting {
+    /** A parent getting its first child, which needs its hidden "Otros". */
+    parent: TransactionType | null;
+    /** The type's own hidden "Otros", folded back into it as it nests. */
+    folded: TransactionType | null;
+}
+
+/**
+ * Carries out what `checkParent` found, once the type is stored: the folded
+ * "Otros" gives back to the type what it held and goes, and a parent getting
+ * its first child gets its hidden "Otros", which takes over what the parent
+ * held itself (decisions 27, 31 and 165). Runs inside the caller's
+ * transaction.
+ */
+async function settle(
+    nesting: Nesting,
+    type: TransactionType,
+    implicitId: string | null,
+    timestamp: string,
+): Promise<void> {
+    if (nesting.folded) {
+        await handOver(nesting.folded.id, type.id, timestamp);
+        await db.transactionTypes.put({
+            ...nesting.folded,
+            deletedAt: timestamp,
+            updatedAt: timestamp,
+        });
+    }
+
+    if (nesting.parent && implicitId !== null) {
+        await createImplicit(nesting.parent, implicitId, timestamp);
+        await handOver(nesting.parent.id, implicitId, timestamp);
+    }
+}
+
+/**
+ * Stores a parent's hidden "Otros" with the given id, reviving it if it was
+ * there before. It takes the parent's look, since pickers show it as the
+ * parent. Runs inside the caller's transaction.
+ */
+async function createImplicit(
+    parent: TransactionType,
+    id: string,
+    timestamp: string,
+): Promise<void> {
+    const current = await db.transactionTypes.get(id);
+    await db.transactionTypes.put({
+        id,
+        userId: parent.userId,
+        parentId: parent.id,
+        name: IMPLICIT_NAME,
+        icon: parent.icon,
+        color: parent.color,
+        kind: parent.kind,
+        isSystem: false,
+        isImplicit: true,
+        createdAt: current?.createdAt ?? timestamp,
+        updatedAt: timestamp,
+        deletedAt: null,
+    });
+}
+
+/**
+ * Checks where a type is going to hang, and tells what that asks of the tree:
+ * whether its new parent is getting its first child, and whether the type
+ * itself has a hidden "Otros" to fold back, having no other children.
  *
  * The tree is one level deep, a child has its parent's kind, and wildcards
  * stay out of it: a wildcard with children would stop being a leaf, and the
@@ -141,8 +321,9 @@ export async function createType(
 async function checkParent(
     type: TransactionType,
     previousParentId: string | null,
-): Promise<string | null> {
-    if (type.parentId === null) return null;
+): Promise<Nesting> {
+    const nesting: Nesting = { parent: null, folded: null };
+    if (type.parentId === null) return nesting;
     if (type.isSystem) throw new Error("Un tipo de sistema no puede ser subcategoría");
     if (type.parentId === type.id) throw new Error("Un tipo no puede ser su propia subcategoría");
 
@@ -159,34 +340,29 @@ async function checkParent(
     }
 
     // The type itself must be a leaf, or the tree would go two levels deep.
+    // A hidden "Otros" left alone is folded back into it instead.
     const children = await activeChildren(type.id);
-    if (children.length > 0) {
+    if (children.some((child) => !child.isImplicit)) {
         throw new Error("Un tipo con subcategorías no puede ser subcategoría de otro");
     }
+    nesting.folded = children[0] ?? null;
 
     // Staying under the same parent changes nothing about budgets or items.
-    if (type.parentId === previousParentId) return null;
+    if (type.parentId === previousParentId) return nesting;
 
-    // A leaf that gets its first child hands its own budget and items over to
-    // it, so no month changes its total. If both have a budget, choosing is the
-    // user's call.
+    // A leaf that gets its first child hands what it has to its hidden
+    // "Otros", so no month changes its total and the child starts empty.
     const siblings = await activeChildren(parent.id);
-    if (siblings.length > 0) return null;
-    if ((await hasOwnBudget(parent.id)) && (await hasOwnBudget(type.id))) {
-        throw new Error(
-            `${parent.name} y ${type.name} tienen presupuesto propio. Quita uno de los dos antes de anidarlos.`,
-        );
-    }
-    return parent.id;
+    if (siblings.length === 0) nesting.parent = parent;
+    return nesting;
 }
 
 /**
  * Hands a leaf's budget, items, recurrences, purchases in installments,
- * debts and what others share with the user over to its first child
- * (decisions 27 and 31): the leaf becomes a
- * parent, whose figures are the sum of its children's, and anything left on
- * it would count in no leaf.
- * Runs inside the caller's transaction.
+ * debts and what others share with the user over to another leaf: a parent's
+ * to its hidden "Otros" as it gets its first child (decisions 27, 31 and
+ * 165), and back as it nests under another, since anything left on a parent
+ * would count in no leaf. Runs inside the caller's transaction.
  */
 async function handOver(parentId: string, childId: string, timestamp: string): Promise<void> {
     await moveBudgets(parentId, childId);
@@ -220,6 +396,8 @@ export async function updateType(
     id: string,
     input: TransactionTypeInput,
 ): Promise<TransactionType> {
+    const stored = await requireType(id);
+    const implicitId = await implicitIdFor(stored.userId, input.parentId);
     const tables = [
         db.transactionTypes,
         db.budgetRules,
@@ -235,13 +413,14 @@ export async function updateType(
     return db.transaction("rw", tables, async () => {
         const current = await requireType(id);
         if (current.deletedAt) throw new Error("El tipo está eliminado: restáuralo para editarlo");
+        if (isImplicit(current)) throw new Error("El resto de una categoría se edita en ella");
         if (current.isSystem && input.kind !== current.kind) {
             throw new Error("Un tipo de sistema no puede cambiar de naturaleza");
         }
 
         const timestamp = now();
         const updated: TransactionType = { ...current, ...input, updatedAt: timestamp };
-        const handover = await checkParent(updated, current.parentId);
+        const nesting = await checkParent(updated, current.parentId);
 
         if (input.kind !== current.kind) {
             // Every child follows, deleted ones too, so a restored child never
@@ -293,8 +472,21 @@ export async function updateType(
             );
         }
 
+        // The hidden "Otros" keeps looking like its parent, which it stands for.
+        const hidden = (await activeChildren(id)).filter((child) => child.isImplicit);
+        await db.transactionTypes.bulkPut(
+            hidden
+                .filter((child) => child.icon !== input.icon || child.color !== input.color)
+                .map((child) => ({
+                    ...child,
+                    icon: input.icon,
+                    color: input.color,
+                    updatedAt: timestamp,
+                })),
+        );
+
         await db.transactionTypes.put(updated);
-        if (handover) await handOver(handover, id, timestamp);
+        await settle(nesting, updated, implicitId, timestamp);
         return updated;
     });
 }
@@ -322,7 +514,8 @@ async function requireType(id: string): Promise<TransactionType> {
  * Logical deletion (decision 6): the type leaves the pickers, but historical
  * transactions keep their classification and past budgets do not change.
  *
- * The children of a deleted parent become roots, keeping their budgets (RF3).
+ * The children of a deleted parent become roots, keeping their budgets (RF3),
+ * and its hidden "Otros" is deleted with it, since it is the parent itself.
  * A deleted child, instead, stays under its parent: the parent's past budget
  * is the sum of its children's, and detaching one would change it.
  */
@@ -330,10 +523,15 @@ export async function deleteType(id: string): Promise<TransactionType> {
     return db.transaction("rw", db.transactionTypes, async () => {
         const current = await requireType(id);
         if (current.isSystem) throw new Error("Un tipo de sistema no se puede eliminar");
+        if (isImplicit(current)) throw new Error("El resto de una categoría se va con ella");
         if (current.deletedAt) return current;
 
         const timestamp = now();
         await promoteChildren(id, timestamp);
+        const hidden = (await activeChildren(id)).filter((child) => child.isImplicit);
+        await db.transactionTypes.bulkPut(
+            hidden.map((child) => ({ ...child, deletedAt: timestamp, updatedAt: timestamp })),
+        );
 
         const deleted: TransactionType = { ...current, deletedAt: timestamp, updatedAt: timestamp };
         await db.transactionTypes.put(deleted);
@@ -343,12 +541,15 @@ export async function deleteType(id: string): Promise<TransactionType> {
 
 /**
  * Turns every child of a type into a root, deleted children included, since
- * the parent is going away. Runs inside the caller's transaction.
+ * the parent is going away. Its hidden "Otros" stays with it. Runs inside
+ * the caller's transaction.
  */
 async function promoteChildren(parentId: string, timestamp: string): Promise<void> {
     const children = await db.transactionTypes.where("parentId").equals(parentId).toArray();
     await db.transactionTypes.bulkPut(
-        children.map((child) => ({ ...child, parentId: null, updatedAt: timestamp })),
+        children
+            .filter((child) => !child.isImplicit)
+            .map((child) => ({ ...child, parentId: null, updatedAt: timestamp })),
     );
 }
 
@@ -369,13 +570,22 @@ export async function restoreType(id: string): Promise<TransactionType> {
             if (siblings.length === 0 && ownData) parentId = null;
         }
 
+        const timestamp = now();
         const restored: TransactionType = {
             ...current,
             parentId,
             deletedAt: null,
-            updatedAt: now(),
+            updatedAt: timestamp,
         };
         await db.transactionTypes.put(restored);
+
+        // A parent comes back with the hidden "Otros" it was deleted with.
+        const hidden = (await hiddenOf(id)).filter(
+            (child) => current.deletedAt !== null && child.deletedAt === current.deletedAt,
+        );
+        await db.transactionTypes.bulkPut(
+            hidden.map((child) => ({ ...child, deletedAt: null, updatedAt: timestamp })),
+        );
         return restored;
     });
 }
@@ -385,13 +595,22 @@ export async function restoreType(id: string): Promise<TransactionType> {
  */
 export async function purgePreview(id: string): Promise<PurgePreview> {
     const type = await requireType(id);
+    const family = [id, ...(await hiddenOf(id)).map((child) => child.id)];
     return {
         wildcard: await wildcardFor(type),
-        transactions: await countTransactionsOfTypes([id]),
-        debts: await countDebtsOfTypes([id]),
-        recurring: await countRecurringOfTypes([id]),
-        installments: await countInstallmentsOfTypes([id]),
+        transactions: await countTransactionsOfTypes(family),
+        debts: await countDebtsOfTypes(family),
+        recurring: await countRecurringOfTypes(family),
+        installments: await countInstallmentsOfTypes(family),
     };
+}
+
+/**
+ * The hidden "Otros" of a type, deleted or not, which goes wherever it goes.
+ */
+async function hiddenOf(id: string): Promise<TransactionType[]> {
+    const children = await db.transactionTypes.where("parentId").equals(id).toArray();
+    return children.filter((child) => child.isImplicit);
 }
 
 /**
@@ -432,16 +651,19 @@ export async function purgeType(id: string): Promise<void> {
         if (!current.deletedAt) throw new Error("Solo se puede purgar un tipo ya eliminado");
 
         // Deleting already promoted the children; this only covers rows that
-        // arrived since from another device.
+        // arrived since from another device. The hidden "Otros" goes too.
         const timestamp = now();
         await promoteChildren(id, timestamp);
         const wildcard = await wildcardFor(current);
-        await retypeItems(id, wildcard.id, timestamp);
-        await retypeRecurring(id, wildcard.id, timestamp);
-        await retypeInstallments(id, wildcard.id, timestamp);
-        await retypeDebts(id, wildcard.id, timestamp);
-        await retypeSharedSeries(id, wildcard.id, timestamp);
-        await purgeBudgets(id);
-        await db.transactionTypes.delete(id);
+        const family = [...(await hiddenOf(id)).map((child) => child.id), id];
+        for (const typeId of family) {
+            await retypeItems(typeId, wildcard.id, timestamp);
+            await retypeRecurring(typeId, wildcard.id, timestamp);
+            await retypeInstallments(typeId, wildcard.id, timestamp);
+            await retypeDebts(typeId, wildcard.id, timestamp);
+            await retypeSharedSeries(typeId, wildcard.id, timestamp);
+            await purgeBudgets(typeId);
+            await db.transactionTypes.delete(typeId);
+        }
     });
 }
