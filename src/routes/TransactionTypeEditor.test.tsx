@@ -152,6 +152,33 @@ describe("a new type", () => {
         );
     });
 
+    it("opened from a category to add a subcategory, already hangs from it and goes back to it", async () => {
+        const events = userEvent.setup();
+        renderAt("/categorias/nueva?padre=sueldo");
+
+        expect(screen.getByRole("heading", { name: "Nueva subcategoría" })).toBeInTheDocument();
+        expect(screen.getByLabelText(/Subcategoría de/)).toHaveValue("sueldo");
+        expect(screen.getByText(/la de su categoría principal/)).toBeInTheDocument();
+        expect(screen.getByRole("link", { name: /Volver/ })).toHaveAttribute(
+            "href",
+            "/categorias/sueldo",
+        );
+
+        await events.type(screen.getByLabelText("Nombre"), "Bonos");
+        await events.click(screen.getByRole("button", { name: "Crear categoría" }));
+        expect(actions.create).toHaveBeenCalledWith(
+            expect.objectContaining({ kind: "INCOME", parentId: "sueldo" }),
+        );
+        expect(await screen.findByDisplayValue("Sueldo")).toBeInTheDocument();
+    });
+
+    it("ignores a parent in the link that cannot have subcategories", () => {
+        renderAt("/categorias/nueva?padre=delivery");
+
+        expect(screen.getByRole("heading", { name: "Nueva categoría" })).toBeInTheDocument();
+        expect(screen.getByLabelText(/Subcategoría de/)).toHaveValue("");
+    });
+
     it("offers as parents only active roots that are not wildcards", () => {
         renderAt("/categorias/nueva");
 
@@ -221,12 +248,27 @@ describe("an existing type", () => {
         expect(screen.getByLabelText(/^Naturaleza/)).toBeInTheDocument();
     });
 
+    it("adds a subcategory from the category itself, where the user looks for it", () => {
+        renderAt("/categorias/cafe");
+
+        expect(screen.getByRole("link", { name: /Nueva subcategoría/ })).toHaveAttribute(
+            "href",
+            "/categorias/nueva?padre=cafe",
+        );
+    });
+
+    it("offers no subcategory where there cannot be one: under a subcategory or a wildcard", () => {
+        renderAt("/categorias/delivery");
+        expect(screen.queryByRole("link", { name: /Nueva subcategoría/ })).not.toBeInTheDocument();
+    });
+
     it("keeps a wildcard's place and kind fixed, and offers no deletion (decision 13)", () => {
         renderAt("/categorias/otros");
 
         expect(screen.queryByLabelText(/Subcategoría de/)).not.toBeInTheDocument();
         expect(screen.queryByLabelText(/^Naturaleza/)).not.toBeInTheDocument();
         expect(screen.getByText(/Es un tipo de sistema/)).toBeInTheDocument();
+        expect(screen.queryByRole("link", { name: /Nueva subcategoría/ })).not.toBeInTheDocument();
         expect(
             screen.queryByRole("button", { name: "Eliminar categoría" }),
         ).not.toBeInTheDocument();

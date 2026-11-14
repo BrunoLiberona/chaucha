@@ -15,7 +15,8 @@ import {
 } from "../lib/schemas";
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { TransactionType } from "../types";
-import { BackLink, PageHeader, TrashIcon } from "../components/ui";
+import { buttonClass } from "../lib/styles";
+import { BackLink, PageHeader, PlusIcon, TrashIcon } from "../components/ui";
 
 /**
  * RF3: registering a type (`/categorias/nueva`), or editing one with its budget
@@ -35,7 +36,12 @@ export default function TransactionTypeEditor(): JSX.Element {
     // Deleted types are not editable: they are restored from the list first.
     const type = types.find((candidate) => candidate.id === id && !candidate.deletedAt);
     const subtypes = types.filter((other) => other.parentId === id && !other.deletedAt);
-    const title = id ? "Editar categoría" : "Nueva categoría";
+
+    // A new type opened from a category to hang from it, if it can have subcategories.
+    const asParent = types.find((other) => other.id === params.get("padre"));
+    const parent = !id && asParent && canHaveSubtypes(asParent) ? asParent : undefined;
+    const backTo = parent ? `/categorias/${parent.id}` : "/categorias";
+    const title = id ? "Editar categoría" : parent ? "Nueva subcategoría" : "Nueva categoría";
 
     // The month to open the budget on, as the summary links it.
     const asked = params.get("mes");
@@ -55,7 +61,22 @@ export default function TransactionTypeEditor(): JSX.Element {
     return (
         <div className="p-4 sm:p-8">
             <div className="mx-auto w-full max-w-lg space-y-4">
-                <PageHeader title={title} back={<BackLink to="/categorias" />} />
+                <PageHeader
+                    title={title}
+                    back={<BackLink to={backTo} />}
+                    actions={
+                        type &&
+                        canHaveSubtypes(type) && (
+                            <Link
+                                to={`/categorias/nueva?padre=${type.id}`}
+                                className={buttonClass()}
+                            >
+                                <PlusIcon />
+                                Nueva subcategoría
+                            </Link>
+                        )
+                    }
+                />
 
                 {status !== "ready" && <p className="text-sm text-muted">Cargando…</p>}
 
@@ -76,6 +97,8 @@ export default function TransactionTypeEditor(): JSX.Element {
                             type={type}
                             types={types}
                             subtypes={subtypes}
+                            parent={parent}
+                            backTo={backTo}
                         />
                         {type?.kind === "EXPENSE" && (
                             <div ref={budget}>
@@ -93,6 +116,14 @@ export default function TransactionTypeEditor(): JSX.Element {
 }
 
 /**
+ * Whether a type can be a category principal: an active root that is not a
+ * wildcard, which must stay a root leaf (decision 13).
+ */
+function canHaveSubtypes(type: TransactionType): boolean {
+    return !type.deletedAt && type.parentId === null && !type.isSystem;
+}
+
+/**
  * The type's properties. Where it hangs decides its kind: a child always has
  * its parent's, so the kind is only chosen on roots.
  */
@@ -100,10 +131,14 @@ function TypeForm({
     type,
     types,
     subtypes,
+    parent: opener,
+    backTo,
 }: {
     type: TransactionType | undefined;
     types: TransactionType[];
     subtypes: TransactionType[];
+    parent: TransactionType | undefined;
+    backTo: string;
 }): JSX.Element {
     const navigate = useNavigate();
     const create = useTransactionTypes((s) => s.create);
@@ -122,8 +157,8 @@ function TypeForm({
             name: type?.name ?? "",
             icon: type?.icon ?? TYPE_ICONS[0],
             color: type?.color ?? TYPE_COLORS[0].value,
-            kind: type?.kind ?? "EXPENSE",
-            parentId: type?.parentId ?? "",
+            kind: type?.kind ?? opener?.kind ?? "EXPENSE",
+            parentId: type?.parentId ?? opener?.id ?? "",
         },
     });
     const busy = isSaving(isSubmitting, isSubmitSuccessful, failure);
@@ -133,10 +168,7 @@ function TypeForm({
     });
 
     // Possible parents: active roots that are not wildcards, nor this type.
-    const parents = types.filter(
-        (other) =>
-            !other.deletedAt && other.parentId === null && !other.isSystem && other.id !== type?.id,
-    );
+    const parents = types.filter((other) => canHaveSubtypes(other) && other.id !== type?.id);
     const parent = parents.find((other) => other.id === parentId);
 
     // Why the tree position or the kind cannot be chosen, when they cannot.
@@ -167,14 +199,14 @@ function TypeForm({
     }, [type, countReclassified]);
 
     /**
-     * Stores the type and goes back to the list.
+     * Stores the type and goes back to where it was opened from.
      */
     async function onSubmit(values: TransactionTypeValues): Promise<void> {
         setFailure(null);
         try {
             if (type) await update(type.id, values);
             else await create(values);
-            await navigate("/categorias");
+            await navigate(backTo);
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo guardar");
         }
