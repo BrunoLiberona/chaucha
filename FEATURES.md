@@ -407,6 +407,7 @@ Tres notas sobre el orden:
     - [x] Eliminar deudas en contra, manteniendo sus transacciones asociadas.
     - [x] Marcar como pagada una deuda en contra, añadiendo la transacción con todos sus atributos necesarios, descritos en RF4.
     - [x] Registrar pagos parciales de una deuda, acumulando el monto pagado y manteniendo la deuda abierta hasta cubrir el total.
+    - [x] Detallar una deuda con líneas de nombre y monto, como las cosas de una compra; con detalle, el monto de la deuda es su suma (decisión 166).
     - [x] Una deuda puede originarse automáticamente al adjudicar ítems de una transacción a una persona del círculo (RF4), heredando el tipo de transacción del ítem de origen.
     - [x] Las deudas en contra pendientes cuentan como monto comprometido contra el presupuesto de su tipo en el mes de su fecha límite, según lo descrito en RF6.
     - [x] Una deuda sin fecha límite no afecta el presupuesto de ningún mes hasta que se le asigne una.

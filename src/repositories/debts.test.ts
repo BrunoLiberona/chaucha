@@ -108,6 +108,7 @@ function dentist(overrides: Partial<DebtInput> = {}): DebtInput {
         exchangeRate: 1,
         date: "2026-10-01",
         dueDate: "2026-10-20",
+        lines: [],
         ...overrides,
     };
 }
@@ -183,6 +184,7 @@ describe("createDebt", () => {
             paidAt: null,
             originId: null,
             originDebtId: null,
+            lines: [],
             createdAt: "2026-10-10T15:00:00.000Z",
             updatedAt: "2026-10-10T15:00:00.000Z",
             deletedAt: null,
@@ -421,6 +423,38 @@ describe("updateDebt", () => {
         expect((await stored(adjudicated.id)).date).toBe("2026-10-12");
     });
 
+    it("keeps a detail whose lines add up to the amount, and refuses one that does not (decision 166)", async () => {
+        const lines = [
+            { name: "Leche", amount: 7980 },
+            { name: "Leche condensada", amount: 4590 },
+        ];
+        const debt = await createDebt(user.id, dentist({ amount: 12570, lines }));
+        expect((await stored(debt.id)).lines).toEqual(lines);
+
+        await expect(updateDebt(debt.id, dentist({ amount: 12000, lines }))).rejects.toThrow(
+            /suma de sus líneas/,
+        );
+        await expect(
+            updateDebt(debt.id, dentist({ amount: 0.5, lines: [{ name: " ", amount: 0.5 }] })),
+        ).rejects.toThrow(/nombre/);
+    });
+
+    it("leaves the detail of an adjudicated debt to its transaction", async () => {
+        const transaction = await createTransaction(user.id, {
+            ...payment(0),
+            items: [line(salud.id, -30000, [{ contactId: ana.id, amount: 10000 }])],
+        });
+        const [adjudicated] = await debtsOfItem(transaction.items[0].id);
+
+        await expect(
+            updateDebt(adjudicated.id, {
+                ...dentist({ direction: "RECEIVABLE", amount: 10000 }),
+                lines: [{ name: "Almuerzo", amount: 10000 }],
+            }),
+        ).rejects.toThrow(/su transacción/);
+        expect(adjudicated.lines).toEqual([]);
+    });
+
     it("leaves the payments as they are, and a debt below them overpaid", async () => {
         const debt = await createDebt(user.id, dentist());
         const paid = await createTransaction(user.id, payment(-15000), { paidDebtId: debt.id });
@@ -474,6 +508,7 @@ describe("createInverseDebt", () => {
             date: "2026-10-10",
             dueDate: null,
             originDebtId: debt.id,
+            lines: [],
         });
     });
 

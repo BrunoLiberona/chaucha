@@ -763,6 +763,7 @@ describe("debtSchema", () => {
         amount: "20.000",
         date: "01/10/2026",
         dueDate: "20/10/2026",
+        lines: [],
     };
 
     it("reads the amount positive, the date and due date as days and the base currency at 1", () => {
@@ -776,7 +777,37 @@ describe("debtSchema", () => {
             exchangeRate: 1,
             date: "2026-10-01",
             dueDate: "2026-10-20",
+            lines: [],
         });
+    });
+
+    it("takes the amount from the detail's lines when there are any, ignoring the one typed (decision 166)", () => {
+        const parsed = debtSchema.parse({
+            ...debt,
+            amount: "1",
+            lines: [
+                { name: " Leche ", amount: "7.980" },
+                { name: "Leche condensada", amount: "4.590" },
+            ],
+        });
+
+        expect(parsed.amount).toBe(12570);
+        expect(parsed.lines).toEqual([
+            { name: "Leche", amount: 7980 },
+            { name: "Leche condensada", amount: 4590 },
+        ]);
+    });
+
+    it("points at the line that has no name or no amount", () => {
+        const result = debtSchema.safeParse({
+            ...debt,
+            lines: [{ name: " ", amount: "0" }],
+        });
+
+        expect(result.success).toBe(false);
+        expect(result.error?.issues.map((issue) => issue.path.join("."))).toEqual(
+            expect.arrayContaining(["lines.0.name", "lines.0.amount"]),
+        );
     });
 
     it("needs the day the debt arose, on its field", () => {

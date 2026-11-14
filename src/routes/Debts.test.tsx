@@ -89,6 +89,7 @@ function aDebt(id: string, overrides: Partial<Debt> = {}): Debt {
         paidAt: null,
         originId: null,
         originDebtId: null,
+        lines: [],
         ...overrides,
     };
 }
@@ -451,8 +452,50 @@ describe("a new debt", () => {
             exchangeRate: 1,
             date: "2026-10-28",
             dueDate: "2026-11-15",
+            lines: [],
         });
         expect(await screen.findByRole("heading", { name: "Deudas" })).toBeInTheDocument();
+    });
+
+    it("details what the debt is made of, its amount becoming the lines' sum (decision 166)", async () => {
+        const events = userEvent.setup();
+        renderAt("/deudas/nueva");
+
+        await events.type(screen.getByLabelText("Nombre"), "Súper");
+        await events.selectOptions(screen.getByLabelText("Persona"), "ana");
+        await events.selectOptions(screen.getByLabelText("Categoría"), "salud");
+        await events.type(screen.getByLabelText("Monto (CLP)"), "7980");
+        await events.click(screen.getByRole("button", { name: "Agregar línea" }));
+        await events.type(screen.getByLabelText("Línea 1"), "Leche");
+        expect(screen.getByLabelText("Monto 1")).toHaveValue("7.980");
+        await events.click(screen.getByRole("button", { name: "Agregar línea" }));
+        await events.type(screen.getByLabelText("Línea 2"), "Leche condensada");
+        await events.type(screen.getByLabelText("Monto 2"), "4590");
+
+        expect(screen.getByLabelText(/^Monto \(CLP\)/)).toHaveValue("12.570");
+        await events.click(screen.getByRole("button", { name: "Registrar deuda" }));
+
+        expect(actions.create).toHaveBeenCalledWith(
+            expect.objectContaining({
+                amount: 12570,
+                lines: [
+                    { name: "Leche", amount: 7980 },
+                    { name: "Leche condensada", amount: 4590 },
+                ],
+            }),
+        );
+    });
+
+    it("goes back to a typed amount when its last line is removed", async () => {
+        const events = userEvent.setup();
+        renderAt("/deudas/nueva");
+
+        await events.click(screen.getByRole("button", { name: "Agregar línea" }));
+        await events.type(screen.getByLabelText("Monto 1"), "5000");
+        await events.click(screen.getByRole("button", { name: "Quitar línea 1" }));
+
+        expect(screen.queryByLabelText("Línea 1")).not.toBeInTheDocument();
+        expect(screen.getByLabelText("Monto (CLP)")).toHaveValue("5.000");
     });
 
     it("suggests the last rate typed for a foreign currency, which the user can change (RF11)", async () => {

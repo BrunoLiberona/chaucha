@@ -964,7 +964,9 @@ export type SavingValues = z.output<typeof savingSchema>;
  * rate is asked only for a currency other than the base one, and frozen when
  * the debt is created. The date is the day it arose (decision 141), and the
  * due date is optional: a debt without one weighs on no month. A person is
- * "" only on a debt whose person was purged, and comes out as null.
+ * "" only on a debt whose person was purged, and comes out as null. With a
+ * detail, the amount typed is ignored and the lines' sum is the amount
+ * (decision 166).
  */
 export const debtSchema = z
     .object({
@@ -982,6 +984,7 @@ export const debtSchema = z
         amount: z.string(),
         date: z.string(),
         dueDate: z.string(),
+        lines: z.array(z.object({ name: z.string(), amount: z.string() })),
     })
     .transform((values, ctx) => {
         /**
@@ -992,9 +995,28 @@ export const debtSchema = z
         }
 
         if (values.typeId === "") issue("typeId", "Elige una categoría");
-        const amount = positiveAmount(values.amount, values.currency, (message) => {
-            issue("amount", message);
+
+        // Each line of the detail, whose sum is then the amount (decision 166).
+        const lines = values.lines.map((line, index) => {
+            const name = line.name.trim();
+            if (name === "") {
+                ctx.addIssue({
+                    code: "custom",
+                    path: ["lines", index, "name"],
+                    message: "Ponle un nombre",
+                });
+            }
+            const amount = positiveAmount(line.amount, values.currency, (message) => {
+                ctx.addIssue({ code: "custom", path: ["lines", index, "amount"], message });
+            });
+            return { name, amount };
         });
+        const amount =
+            lines.length > 0
+                ? lines.reduce((sum, line) => sum + line.amount, 0)
+                : positiveAmount(values.amount, values.currency, (message) => {
+                      issue("amount", message);
+                  });
 
         // The rate, only for a currency other than the base one.
         let exchangeRate = 1;
@@ -1024,6 +1046,7 @@ export const debtSchema = z
             exchangeRate,
             date: "value" in parsedDate ? parsedDate.value : "",
             dueDate,
+            lines,
         };
     });
 

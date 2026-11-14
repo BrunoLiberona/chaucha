@@ -261,6 +261,7 @@ describe("pullChanges", () => {
                 exchangeRate: 1,
                 date: "2026-10-01",
                 dueDate: null,
+                lines: [],
             });
             const mirror = {
                 ...created,
@@ -317,6 +318,7 @@ describe("pullChanges", () => {
                 exchangeRate: 1,
                 date: "2026-10-01",
                 dueDate: null,
+                lines: [],
             });
             const mirror = {
                 ...created,
@@ -357,6 +359,7 @@ describe("pullChanges", () => {
                 exchangeRate: 1,
                 date: "2026-10-01",
                 dueDate: null,
+                lines: [],
             });
             await db.outbox.clear();
             inCloud(
@@ -588,6 +591,7 @@ describe("pullChanges", () => {
                 exchangeRate: 1,
                 date: "2026-10-01",
                 dueDate: null,
+                lines: [],
             });
             await createTransaction(user.id, purchase(-3000), { paidDebtId: debt.id });
 
@@ -981,6 +985,7 @@ describe("pullChanges", () => {
                 exchangeRate: 1,
                 date: "2026-10-01",
                 dueDate: null,
+                lines: [],
             });
             purgedInCloud("contacts", ana.id, "2026-10-14T18:00:00+00:00");
 

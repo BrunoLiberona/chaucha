@@ -19,6 +19,7 @@ export type DebtInput = Pick<
     | "exchangeRate"
     | "date"
     | "dueDate"
+    | "lines"
 >;
 
 /**
@@ -106,6 +107,23 @@ async function checkInput(userId: string, input: DebtInput, previous: Debt | nul
         throw new Error("El tipo de cambio tiene que ser mayor que cero");
     }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw new Error("La fecha no es válida");
+
+    // A detail adds up to the amount, line by line (decision 166).
+    if (input.lines.length > 0) {
+        if (previous?.originId != null) {
+            throw new Error("Una deuda adjudicada tiene su detalle en su transacción");
+        }
+        for (const line of input.lines) {
+            if (line.name.trim() === "") throw new Error("Ponle un nombre a cada línea");
+            if (!Number.isFinite(line.amount) || line.amount <= 0) {
+                throw new Error("Cada línea tiene que ser mayor que cero");
+            }
+        }
+        const total = input.lines.reduce((sum, line) => sum + line.amount, 0);
+        if (Math.abs(total - input.amount) > EPSILON) {
+            throw new Error("El monto tiene que ser la suma de sus líneas");
+        }
+    }
     if (input.dueDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(input.dueDate)) {
         throw new Error("La fecha límite no es válida");
     }
@@ -474,6 +492,7 @@ export async function createInverseDebt(id: string): Promise<Debt> {
             sharedId: null,
             termsAt: null,
             decisionAt: null,
+            lines: [],
             direction: current.direction === "PAYABLE" ? "RECEIVABLE" : "PAYABLE",
             name: `${current.name} (excedente)`,
             amount: surplus,
@@ -639,6 +658,7 @@ export async function writeItemShares(
                 paidAt: null,
                 originId: item.id,
                 originDebtId: null,
+                lines: [],
                 createdAt: timestamp,
                 updatedAt: timestamp,
                 deletedAt: null,

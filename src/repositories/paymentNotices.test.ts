@@ -69,6 +69,7 @@ beforeEach(async () => {
         exchangeRate: 1,
         date: "2026-10-01",
         dueDate: null,
+        lines: [],
     });
     debt = { ...debt, sharedId: debt.id, approvalStatus: "ACCEPTED" };
     await db.debts.put(debt);
