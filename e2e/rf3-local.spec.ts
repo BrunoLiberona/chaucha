@@ -46,31 +46,33 @@ test("gives a new user the default catalogue, and the device remembers it", asyn
     const expenses = page.getByRole("region", { name: "Gastos" });
     const income = page.getByRole("region", { name: "Ingresos" });
     const transfers = page.getByRole("region", { name: "Traspasos" });
-    await expect(expenses.getByRole("link")).toHaveCount(26);
+    await expect(expenses.getByRole("link")).toHaveCount(23);
     await expect(income.getByRole("link")).toHaveCount(4);
     await expect(transfers.getByRole("link")).toHaveCount(3);
     await expect(transfers.getByRole("link", { name: /^Giro/ })).toBeVisible();
     await expect(transfers.getByRole("link", { name: /^Ahorro/ })).toBeVisible();
     await expect(income.getByRole("link", { name: /^Intereses y reajustes/ })).toBeVisible();
 
-    // Subcategories show under their parent; only the wildcard is a system type.
+    // Subcategories show under their parent, without the hidden "Otros" of
+    // decision 165; only the wildcard is a system type.
     const mercaderia = expenses.getByRole("listitem").filter({
         has: page.getByRole("link", { name: /^Mercadería/ }),
     });
-    for (const name of ["Supermercado", "Negocio", "Feria", "Otros"]) {
+    for (const name of ["Supermercado", "Negocio", "Feria"]) {
         await expect(mercaderia.getByRole("link", { name: new RegExp(`^${name}`) })).toBeVisible();
     }
+    await expect(mercaderia.getByRole("link", { name: /^Otros/ })).toHaveCount(0);
     const system = expenses.getByRole("link").filter({ hasText: "Sistema" });
     await expect(system).toHaveCount(1);
     await expect(system).toContainText("Otros");
 
     await page.reload();
 
-    await expect(page.getByRole("region", { name: "Gastos" }).getByRole("link")).toHaveCount(26);
+    await expect(page.getByRole("region", { name: "Gastos" }).getByRole("link")).toHaveCount(23);
     expect(noise).toEqual([]);
 });
 
-test("hands a leaf's budget to its first subcategory, so the month keeps its total", async ({
+test("keeps a leaf's budget as its general one when it gets a subcategory, so the month keeps its total", async ({
     page,
 }) => {
     await startOnCategories(page);
@@ -85,7 +87,7 @@ test("hands a leaf's budget to its first subcategory, so the month keeps its tot
     await page.getByRole("link", { name: "Volver" }).click();
     await expect(page.getByRole("link", { name: /^Mascotas/ })).toContainText("$30.000");
 
-    // A subcategory under it takes the budget over.
+    // A subcategory under it starts empty; the budget stays Mascotas' general one.
     await page.getByRole("link", { name: "Nueva categoría" }).click();
     await page.getByLabel("Nombre").fill("Veterinario");
     await page.getByLabel(/Subcategoría de/).selectOption({ label: "🐾 Mascotas" });
@@ -94,12 +96,15 @@ test("hands a leaf's budget to its first subcategory, so the month keeps its tot
     await expect(page).toHaveURL(/\/categorias$/);
 
     await expect(page.getByRole("link", { name: /^Mascotas/ })).toContainText("$30.000");
-    await expect(page.getByRole("link", { name: /^Veterinario/ })).toContainText("$30.000");
+    await expect(page.getByRole("link", { name: /^Veterinario/ })).not.toContainText("$");
 
-    // The parent's budget is now only the sum.
+    // The parent's budget is now its general one, split with the subcategory.
     await open(page, "Mascotas");
-    await expect(page.getByText(/suma el presupuesto de ellas/)).toBeVisible();
-    await expect(page.getByLabel(/^Presupuesto de/)).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Presupuesto general" })).toBeVisible();
+    await expect(
+        page.getByText("Directo en Mascotas", { exact: true }).locator(".."),
+    ).toContainText("$30.000");
+    await expect(page.getByLabel(/^Presupuesto de/)).toHaveValue("30.000");
 });
 
 test("sets a month of its own, zero included, which beats the constant", async ({ page }) => {
@@ -158,7 +163,7 @@ test("deletes a parent, promoting its subcategories, then purges it after the wa
     await expect(page).toHaveURL(/\/categorias$/);
     await expect(page.getByRole("link", { name: /^Movilización/ })).toHaveCount(0);
     const expenses = page.getByRole("region", { name: "Gastos" });
-    await expect(expenses.getByRole("link")).toHaveCount(25);
+    await expect(expenses.getByRole("link")).toHaveCount(22);
     await expect(page.getByRole("link", { name: /^Metro/ })).toBeVisible();
 
     // Purging says where the references go before doing it.

@@ -1,7 +1,7 @@
 import { shortfallBefore, surplusByAccount } from "./accounts";
 import { weighs } from "./debts";
 import { occurrenceShares } from "./recurrence";
-import { plannedBudget } from "./transactionTypes";
+import { isImplicit, leafBudget } from "./transactionTypes";
 import { timestampToDay } from "./transactions";
 import type {
     Account,
@@ -325,7 +325,8 @@ export function monthFigures(
     }
 
     // Each expense type's own figures. A deleted type keeps its budget up to
-    // the month it was deleted in, and not after (decision 37).
+    // the month it was deleted in, and not after (decision 37), and a hidden
+    // "Otros" keeps what its siblings leave of the general one (decision 165).
     const own = new Map<
         string,
         {
@@ -341,13 +342,7 @@ export function monthFigures(
     >();
     for (const type of types) {
         if (type.kind !== "EXPENSE") continue;
-        const deletedIn = type.deletedAt
-            ? timestampToDay(type.deletedAt, timezone).slice(0, 7)
-            : null;
-        const planned =
-            deletedIn !== null && deletedIn < yearMonth
-                ? null
-                : plannedBudget(type.id, yearMonth, rules, monthBudgets);
+        const planned = leafBudget(type, yearMonth, types, rules, monthBudgets, timezone);
         const committedDebts = committedDebtsOf.get(type.id) ?? 0;
         const committedShared = committedSharedOf.get(type.id) ?? 0;
         const collectable = collectableOf.get(type.id) ?? 0;
@@ -361,6 +356,28 @@ export function monthFigures(
             committedCuotas: committedCuotasOf.get(type.id) ?? 0,
             committedShared,
         });
+    }
+
+    // A hidden "Otros" is its parent itself, so its figures count as the
+    // parent's own instead of a child's.
+    for (const type of types) {
+        const mine = own.get(type.id);
+        const parent = own.get(type.parentId ?? "");
+        if (!isImplicit(type) || !mine || !parent) continue;
+        own.set(type.parentId ?? "", {
+            planned:
+                mine.planned === null && parent.planned === null
+                    ? null
+                    : (mine.planned ?? 0) + (parent.planned ?? 0),
+            spent: mine.spent + parent.spent,
+            adjudicated: mine.adjudicated + parent.adjudicated,
+            collectable: mine.collectable + parent.collectable,
+            committed: mine.committed + parent.committed,
+            committedDebts: mine.committedDebts + parent.committedDebts,
+            committedCuotas: mine.committedCuotas + parent.committedCuotas,
+            committedShared: mine.committedShared + parent.committedShared,
+        });
+        own.delete(type.id);
     }
 
     /**

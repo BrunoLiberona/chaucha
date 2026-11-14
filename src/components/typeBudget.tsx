@@ -7,6 +7,7 @@ import {
     currentYearMonth,
     formatYearMonth,
     joinYearMonth,
+    leafBudget,
     plannedBudget,
     shiftYearMonth,
 } from "../lib/transactionTypes";
@@ -17,17 +18,22 @@ import type { Budget, BudgetRule, TransactionType, YearMonth } from "../types";
 /**
  * RF3: the budget of an expense type. A leaf's is edited month by month on a
  * timeline that shows what each month ends up with and where it comes from,
- * the constant or a budget of its own (decision 149). A parent's is the sum of
- * its children's (decision 1), so it shows that sum and links to each child.
- * `focus` is the month to open on, such as the summary's.
+ * the constant or a budget of its own (decision 149). A parent's is its
+ * general one, kept on its hidden "Otros" and edited the same way, with how
+ * it splits among the children in the month (decision 165). A parent without
+ * one, as a device with the previous version leaves it, shows the sum of its
+ * children's (decision 1) and links to each. `focus` is the month to open on,
+ * such as the summary's.
  */
 export function TypeBudget({
     type,
     subtypes,
+    hidden,
     focus,
 }: {
     type: TransactionType;
     subtypes: TransactionType[];
+    hidden?: TransactionType;
     focus?: YearMonth;
 }): JSX.Element | null {
     const user = useSession((s) => s.user);
@@ -39,8 +45,9 @@ export function TypeBudget({
     const shown = focus ?? today;
     const currency = user.baseCurrency;
 
-    // A parent: the sum of its children in the month, each one editable apart.
-    if (subtypes.length > 0) {
+    // A parent with no hidden "Otros": the sum of its children in the month,
+    // each one editable apart.
+    if (subtypes.length > 0 && !hidden) {
         const amounts = subtypes.map((child) => ({
             child,
             amount: plannedBudget(child.id, shown, rules, monthBudgets),
@@ -75,20 +82,39 @@ export function TypeBudget({
         );
     }
 
-    const ownRules = rules.filter((rule) => rule.typeId === type.id && !rule.deletedAt);
+    // The budget edited here: a leaf's own, or a parent's general one.
+    const budgeted = hidden ?? type;
+    const ownRules = rules.filter((rule) => rule.typeId === budgeted.id && !rule.deletedAt);
     const ownMonths = monthBudgets.filter(
-        (budget) => budget.typeId === type.id && !budget.deletedAt,
+        (budget) => budget.typeId === budgeted.id && !budget.deletedAt,
     );
+    const general = subtypes.length > 0;
 
     return (
         <Card
-            title="Presupuesto"
-            description={`En ${currency}. El constante rige todos los meses; un mes con presupuesto propio lo reemplaza solo ahí. Elige un mes para cambiarlo.`}
+            title={general ? "Presupuesto general" : "Presupuesto"}
+            description={
+                general
+                    ? `En ${currency}. Lo que tus subcategorías no usan queda para lo que anotas directo en ${type.name}; si suman más, ${type.name} toma esa suma. Elige un mes para cambiarlo.`
+                    : `En ${currency}. El constante rige todos los meses; un mes con presupuesto propio lo reemplaza solo ahí. Elige un mes para cambiarlo.`
+            }
         >
             <div className="space-y-6">
+                {general && (
+                    <Split
+                        type={type}
+                        subtypes={subtypes}
+                        hidden={budgeted}
+                        month={shown}
+                        rules={rules}
+                        monthBudgets={monthBudgets}
+                        currency={currency}
+                        timezone={user.timezone}
+                    />
+                )}
                 <BudgetTimeline
-                    key={type.id}
-                    typeId={type.id}
+                    key={budgeted.id}
+                    typeId={budgeted.id}
                     today={today}
                     focus={shown}
                     currency={currency}
@@ -114,10 +140,71 @@ export function TypeBudget({
                     </section>
                 )}
                 {(ownRules.length > 0 || ownMonths.length > 0) && (
-                    <RemoveBudget typeId={type.id} name={type.name} />
+                    <RemoveBudget typeId={budgeted.id} name={type.name} />
                 )}
             </div>
         </Card>
+    );
+}
+
+/**
+ * How a parent's budget splits in a month: what each subcategory has, and
+ * what the general one leaves for what is recorded on the parent itself. The
+ * parent's total is the general one, or the children's sum if it is larger.
+ */
+function Split({
+    type,
+    subtypes,
+    hidden,
+    month,
+    rules,
+    monthBudgets,
+    currency,
+    timezone,
+}: {
+    type: TransactionType;
+    subtypes: TransactionType[];
+    hidden: TransactionType;
+    month: YearMonth;
+    rules: BudgetRule[];
+    monthBudgets: Budget[];
+    currency: string;
+    timezone: string;
+}): JSX.Element {
+    const family = [hidden, ...subtypes];
+    const amounts = subtypes.map((child) => ({
+        child,
+        amount: leafBudget(child, month, family, rules, monthBudgets, timezone),
+    }));
+    const rest = leafBudget(hidden, month, family, rules, monthBudgets, timezone);
+    const total = [...amounts.map(({ amount }) => amount), rest].every((value) => value === null)
+        ? null
+        : amounts.reduce((sum, { amount }) => sum + (amount ?? 0), rest ?? 0);
+
+    return (
+        <section aria-label={`Reparto de ${formatYearMonth(month)}`} className="space-y-2">
+            <p className="text-sm text-ink-soft first-letter:uppercase">
+                {formatYearMonth(month)}: <strong>{formatAmount(total, currency)}</strong>
+            </p>
+            <ul aria-label="Subcategorías y su presupuesto" className="space-y-1">
+                {amounts.map(({ child, amount }) => (
+                    <li key={child.id} className="flex items-center justify-between gap-3 text-sm">
+                        <MoreLink to={`/categorias/${child.id}?mes=${month}`}>
+                            {child.name}
+                        </MoreLink>
+                        <span className="text-ink-soft tabular-nums">
+                            {formatAmount(amount, currency)}
+                        </span>
+                    </li>
+                ))}
+                <li className="flex items-center justify-between gap-3 text-sm">
+                    <span className="text-ink-soft">Directo en {type.name}</span>
+                    <span className="text-ink-soft tabular-nums">
+                        {formatAmount(rest, currency)}
+                    </span>
+                </li>
+            </ul>
+        </section>
     );
 }
 

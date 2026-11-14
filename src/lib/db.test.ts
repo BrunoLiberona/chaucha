@@ -49,12 +49,12 @@ function anAccount(overrides: Partial<Account> = {}): Account {
 }
 
 describe("schema", () => {
-    it("declares version 24 with the indexes the queries need", () => {
+    it("declares version 25 with the indexes the queries need", () => {
         // A failure here means someone edited an existing `.version()` instead
         // of adding a new one. Doing that leaves devices that already ran the
         // old version with a schema nobody upgrades. Every new table or index
         // goes in as an additional version, with its own migration test below.
-        expect(db.verno).toBe(24);
+        expect(db.verno).toBe(25);
         expect(db.sharedSeries.schema.indexes.map((index) => index.name).sort()).toEqual([
             "typeId",
             "updatedAt",
@@ -236,7 +236,7 @@ describe("upgrade from version 3", () => {
 
         await db.open();
 
-        expect(await db.transactionTypes.get("type-1")).toEqual(type);
+        expect(await db.transactionTypes.get("type-1")).toEqual({ ...type, isImplicit: false });
         expect(await db.budgetRules.get("rule-1")).toEqual(rule);
         expect(await db.transactions.count()).toBe(0);
         expect(await db.transactionItems.count()).toBe(0);
@@ -919,6 +919,24 @@ describe("upgrade from version 23", () => {
         await db.open();
 
         expect((await db.transactions.get("reserva"))?.fromSavings).toBe(false);
+    });
+});
+
+describe("upgrade from version 24", () => {
+    it("hides no type until they load, where the visible Otros from before is converted with its budget", async () => {
+        db.close();
+        await Dexie.delete("payments-app");
+        const old = new Dexie("payments-app");
+        old.version(24).stores({
+            users: "id, uid, updatedAt",
+            transactionTypes: "id, userId, parentId, updatedAt",
+        });
+        await old.table("transactionTypes").add({ id: "otros", userId: "user-1", name: "Otros" });
+        old.close();
+
+        await db.open();
+
+        expect((await db.transactionTypes.get("otros"))?.isImplicit).toBe(false);
     });
 });
 

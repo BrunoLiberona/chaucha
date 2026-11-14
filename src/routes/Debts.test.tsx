@@ -103,6 +103,7 @@ const salud: TransactionType = {
     color: "#64748b",
     kind: "EXPENSE",
     isSystem: false,
+    isImplicit: false,
 };
 
 const rut: Account = {

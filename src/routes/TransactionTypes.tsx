@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { Alert, Button, Card } from "../components/form";
 import { TypeIcon } from "../components/transactionType";
 import { formatMoney } from "../lib/money";
-import { currentYearMonth, plannedBudget } from "../lib/transactionTypes";
+import { currentYearMonth, leafBudget, visibleChildren } from "../lib/transactionTypes";
 import type { PurgePreview } from "../repositories/transactionTypes";
 import { useSession } from "../stores/session";
 import { useTransactionTypes } from "../stores/transactionTypes";
@@ -27,7 +27,8 @@ export default function TransactionTypes(): JSX.Element {
     }, [load]);
 
     const active = types.filter((type) => !type.deletedAt);
-    const deleted = types.filter((type) => type.deletedAt);
+    // A hidden "Otros" comes back and goes with its parent, never on its own.
+    const deleted = types.filter((type) => type.deletedAt && !type.isImplicit);
     const headings: Record<TypeKind, string> = {
         EXPENSE: "Gastos",
         INCOME: "Ingresos",
@@ -90,10 +91,13 @@ function KindGroup({
             </h2>
             <ul className="divide-y divide-line">
                 {roots.map((root) => {
-                    const children = types.filter((type) => type.parentId === root.id);
+                    const children = visibleChildren(root.id, types);
                     return (
                         <li key={root.id}>
-                            <TypeRow type={root} subtypes={children} />
+                            <TypeRow
+                                type={root}
+                                subtypes={types.filter((type) => type.parentId === root.id)}
+                            />
                             {children.length > 0 && (
                                 <ul className="border-t border-line">
                                     {children.map((child) => (
@@ -113,7 +117,8 @@ function KindGroup({
 
 /**
  * One type: its icon and name, and on expenses this month's budget. A parent's
- * is the sum of its children's (decision 1).
+ * is the sum of its children's, its hidden "Otros" included (decisions 1 and
+ * 165).
  */
 function TypeRow({
     type,
@@ -132,7 +137,7 @@ function TypeRow({
         const month = currentYearMonth(user.timezone);
         const leaves = subtypes.length > 0 ? subtypes : [type];
         for (const leaf of leaves) {
-            const amount = plannedBudget(leaf.id, month, rules, monthBudgets);
+            const amount = leafBudget(leaf, month, subtypes, rules, monthBudgets, user.timezone);
             if (amount !== null) budget = (budget ?? 0) + amount;
         }
     }

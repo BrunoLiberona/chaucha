@@ -879,10 +879,10 @@ describe("categories with debts", () => {
         expect((await stored(debt.id)).typeId).toBe(wildcard?.id);
     });
 
-    it("a leaf's debts move to its first subcategory", async () => {
+    it("a leaf's debts move to its hidden Otros as it gets its first subcategory (decision 165)", async () => {
         const debt = await createDebt(user.id, dentist());
 
-        const child = await createType(user.id, {
+        await createType(user.id, {
             name: "Dental",
             icon: "🦷",
             color: "#64748b",
@@ -890,7 +890,10 @@ describe("categories with debts", () => {
             parentId: salud.id,
         });
 
-        expect((await stored(debt.id)).typeId).toBe(child.id);
+        const hidden = (
+            await db.transactionTypes.where("parentId").equals(salud.id).toArray()
+        ).find((type) => type.isImplicit);
+        expect((await stored(debt.id)).typeId).toBe(hidden?.id);
     });
 
     it("a category with debts cannot stop being an expense", async () => {

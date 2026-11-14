@@ -23,7 +23,7 @@ import {
 import { inboxFor, inboxSummary } from "../lib/inbox";
 import { useFilterSearch, useRememberSearch } from "../lib/listSearch";
 import { formatMoney } from "../lib/money";
-import { formatYearMonth, typeLabel } from "../lib/transactionTypes";
+import { formatYearMonth, isImplicit, typeLabel } from "../lib/transactionTypes";
 import { useContacts } from "../stores/contacts";
 import { useDebts } from "../stores/debts";
 import { useNotifications } from "../stores/notifications";
@@ -249,7 +249,10 @@ export default function Debts(): JSX.Element | null {
                                     >
                                         <option value="">Todas</option>
                                         {types
-                                            .filter((type) => type.kind === "EXPENSE")
+                                            .filter(
+                                                (type) =>
+                                                    type.kind === "EXPENSE" && !isImplicit(type),
+                                            )
                                             .map((type) => (
                                                 <option key={type.id} value={type.id}>
                                                     {type.icon} {typeLabel(type, types)}

@@ -2,6 +2,7 @@ import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import type { Budget, BudgetRule, TransactionType, TypeKind, YearMonth } from "../types";
 import { dateFormat } from "./intl";
+import { timestampToDay } from "./transactions";
 
 /** How each kind is named in the interface (RF3's "naturaleza"). */
 export const TYPE_KIND_LABELS: Record<TypeKind, string> = {
@@ -94,8 +95,15 @@ export interface DefaultType {
     color: string;
     kind: TypeKind;
     isSystem: boolean;
+    isImplicit: boolean;
     parentKey: string | null;
 }
+
+/**
+ * What the hidden "Otros" is called where it is not hidden: a device with the
+ * previous version shows it as an ordinary subcategory.
+ */
+export const IMPLICIT_NAME = "Otros";
 
 /**
  * The types every user starts with (RF3), each root followed by its
@@ -110,18 +118,15 @@ export const DEFAULT_TYPES: DefaultType[] = [
         ["supermercado", "Supermercado", "🛒"],
         ["negocio", "Negocio", "🏪"],
         ["feria", "Feria", "🥕"],
-        ["otros", "Otros", "📦"],
     ]),
     ...withChildren(root("casa", "Casa", "🏠", "#78716c", "EXPENSE"), [
         ["arriendo", "Arriendo/Dividendo", "🔑"],
         ["servicios", "Servicios", "💡"],
-        ["otros", "Otros", "📦"],
     ]),
     ...withChildren(root("movilizacion", "Movilización", "🚌", "#3b82f6", "EXPENSE"), [
         ["metro", "Metro", "🚇"],
         ["micro", "Micro", "🚍"],
         ["uber", "Uber", "🚕"],
-        ["otros", "Otros", "📦"],
     ]),
     root("hobbies", "Hobbies", "🎨", "#d946ef", "EXPENSE"),
     root("servicios", "Servicios", "💡", "#f59e0b", "EXPENSE"),
@@ -148,13 +153,15 @@ export const DEFAULT_TYPES: DefaultType[] = [
  * An ordinary root type of the default list.
  */
 function root(key: string, name: string, icon: string, color: string, kind: TypeKind): DefaultType {
-    return { key, name, icon, color, kind, isSystem: false, parentKey: null };
+    return { key, name, icon, color, kind, isSystem: false, isImplicit: false, parentKey: null };
 }
 
 /**
- * A default root followed by its subcategories, which take its kind and color.
- * A child's key is prefixed with its parent's, so that the several "Otros"
- * subcategories stay apart from each other and from the wildcard.
+ * A default root followed by its subcategories, which take its kind and color,
+ * and its hidden "Otros" (decision 165). A child's key is prefixed with its
+ * parent's, so that the several "Otros" stay apart from each other and from
+ * the wildcard. The hidden one keeps the key the visible "Otros" had before,
+ * so it is the same row for those who had it.
  */
 function withChildren(parent: DefaultType, children: [string, string, string][]): DefaultType[] {
     return [
@@ -166,7 +173,23 @@ function withChildren(parent: DefaultType, children: [string, string, string][])
             icon,
             parentKey: parent.key,
         })),
+        {
+            ...parent,
+            key: `${parent.key}/otros`,
+            name: IMPLICIT_NAME,
+            isImplicit: true,
+            parentKey: parent.key,
+        },
     ];
+}
+
+/**
+ * Whether a type is the hidden "Otros" of a parent (decision 165). One that
+ * lost its parent, as a late purge on the server can leave it, is an ordinary
+ * root.
+ */
+export function isImplicit(type: TransactionType): boolean {
+    return type.isImplicit && type.parentId !== null;
 }
 
 /**
@@ -248,12 +271,49 @@ export function plannedBudget(
 
 /**
  * How a type is named outside the tree of /categorias: a subcategory carries
- * its parent's name, since several share theirs ("Casa › Otros" and
- * "Movilización › Otros").
+ * its parent's name, since two can share theirs, and the hidden "Otros" is
+ * the parent itself (decision 165).
  */
 export function typeLabel(type: TransactionType, types: TransactionType[]): string {
     const parent = types.find((candidate) => candidate.id === type.parentId);
-    return parent ? `${parent.name} › ${type.name}` : type.name;
+    if (!parent) return type.name;
+    return isImplicit(type) ? parent.name : `${parent.name} › ${type.name}`;
+}
+
+/**
+ * The visible children of a type, the ones /categorias lists: its hidden
+ * "Otros" is the parent itself.
+ */
+export function visibleChildren(parentId: string, types: TransactionType[]): TransactionType[] {
+    return types.filter((type) => type.parentId === parentId && !isImplicit(type));
+}
+
+/**
+ * The budget a leaf counts in a month (decision 165). An ordinary leaf has
+ * its own, and none from the month after it was deleted. The hidden "Otros"
+ * stores the parent's general budget, and keeps what its visible siblings
+ * leave of it, never less than zero: raising a subcategory takes from it, and
+ * past it the parent grows.
+ */
+export function leafBudget(
+    type: TransactionType,
+    yearMonth: YearMonth,
+    types: TransactionType[],
+    rules: BudgetRule[],
+    monthBudgets: Budget[],
+    timezone: string,
+): number | null {
+    if (type.deletedAt && timestampToDay(type.deletedAt, timezone).slice(0, 7) < yearMonth) {
+        return null;
+    }
+    const own = plannedBudget(type.id, yearMonth, rules, monthBudgets);
+    if (!isImplicit(type) || own === null || type.parentId === null) return own;
+
+    let taken = 0;
+    for (const sibling of visibleChildren(type.parentId, types)) {
+        taken += leafBudget(sibling, yearMonth, types, rules, monthBudgets, timezone) ?? 0;
+    }
+    return Math.max(0, own - taken);
 }
 
 /**

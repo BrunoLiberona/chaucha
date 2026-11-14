@@ -104,6 +104,7 @@ const tecnologia: TransactionType = {
     color: "#64748b",
     kind: "EXPENSE",
     isSystem: false,
+    isImplicit: false,
 };
 
 const october: CreditStatement = {

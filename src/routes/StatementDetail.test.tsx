@@ -106,6 +106,7 @@ function aType(id: string, name: string): TransactionType {
         color: "#64748b",
         kind: "EXPENSE",
         isSystem: false,
+        isImplicit: false,
     };
 }
 

@@ -70,6 +70,7 @@ function aType(id: string, parentId: string | null = null): TransactionType {
         color: "#64748b",
         kind: "EXPENSE",
         isSystem: false,
+        isImplicit: false,
     };
 }
 

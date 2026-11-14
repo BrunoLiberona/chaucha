@@ -3,6 +3,7 @@ import {
     createType,
     deleteType,
     ensureDefaultTypes,
+    ensureImplicitTypes,
     listTypes,
     purgePreview,
     purgeType,
@@ -92,6 +93,16 @@ async function byName(name: string, userId = "user-1"): Promise<TransactionType>
     return type;
 }
 
+/**
+ * The hidden "Otros" of a parent, failing if it has none.
+ */
+async function implicitOf(parentId: string): Promise<TransactionType> {
+    const children = await db.transactionTypes.where("parentId").equals(parentId).toArray();
+    const hidden = children.find((child) => child.isImplicit);
+    if (!hidden) throw new Error(`No hidden "Otros" under ${parentId}`);
+    return hidden;
+}
+
 describe("ensureDefaultTypes", () => {
     it("gives a user with no types the RF3 catalogue, wildcards included", async () => {
         freezeClock("2026-09-28T12:00:00.000Z");
@@ -118,6 +129,19 @@ describe("ensureDefaultTypes", () => {
             "Servicios",
         ]);
         expect(children.every((type) => type.kind === "EXPENSE" && !type.isSystem)).toBe(true);
+    });
+
+    it("hides each default parent's Otros, keeping the id it had as a visible one (decision 165)", async () => {
+        await ensureDefaultTypes("user-1");
+
+        const casa = await byName("Casa");
+        const hidden = await implicitOf(casa.id);
+        expect(hidden).toMatchObject({ name: "Otros", icon: casa.icon, color: casa.color });
+        expect(hidden.id).toBe(await derivedId("user-1", "type", "casa/otros"));
+        const visible = (await listTypes("user-1")).filter(
+            (type) => type.parentId === casa.id && !type.isImplicit,
+        );
+        expect(visible.map((type) => type.name)).toEqual(["Arriendo/Dividendo", "Servicios"]);
     });
 
     it("derives each default's id from the user, so two devices seeding offline write the same rows", async () => {
@@ -160,6 +184,7 @@ describe("createType", () => {
             kind: "EXPENSE",
             parentId: null,
             isSystem: false,
+            isImplicit: false,
             deletedAt: null,
             createdAt: "2026-09-28T12:00:00.000Z",
         });
@@ -207,46 +232,57 @@ describe("createType", () => {
         await expect(createType("user-1", expense("Hija", foreign.id))).rejects.toThrow();
     });
 
-    it("moves a leaf's own budget to its first child, so no month changes its total", async () => {
+    it("gives a leaf getting its first child a hidden Otros with its budget, so no month changes its total and the child starts empty", async () => {
         const comida = await createType("user-1", expense("Comida"));
         await setConstantBudget(comida.id, "2026-08", 300000);
         await setMonthBudget(comida.id, "2026-09", 250000);
 
         const delivery = await createType("user-1", expense("Delivery", comida.id));
 
+        const hidden = await implicitOf(comida.id);
+        expect(hidden).toMatchObject({
+            id: await derivedId("user-1", "type", `implicit/${comida.id}`),
+            name: "Otros",
+            kind: "EXPENSE",
+            icon: comida.icon,
+            deletedAt: null,
+        });
         expect(await listBudgetRules(comida.id)).toEqual([]);
         expect(await listMonthBudgets(comida.id)).toEqual([]);
-        expect(await listBudgetRules(delivery.id)).toMatchObject([
+        expect(await listBudgetRules(hidden.id)).toMatchObject([
             { validFrom: "2026-08", amount: 300000 },
         ]);
-        expect(await listMonthBudgets(delivery.id)).toMatchObject([
+        expect(await listMonthBudgets(hidden.id)).toMatchObject([
             { year: 2026, month: 9, amount: 250000 },
         ]);
+        expect(await listBudgetRules(delivery.id)).toEqual([]);
     });
 
-    it("moves a leaf's items to its first child too, or they would count in no leaf", async () => {
+    it("hands a leaf's items to its hidden Otros, or they would count in no leaf", async () => {
         const comida = await createType("user-1", expense("Comida"));
         await spend("lunch", comida.id);
         freezeClock("2026-09-29T12:00:00.000Z");
 
-        const delivery = await createType("user-1", expense("Delivery", comida.id));
+        await createType("user-1", expense("Delivery", comida.id));
 
         expect(await db.transactionItems.get("lunch-item")).toMatchObject({
-            typeId: delivery.id,
+            typeId: (await implicitOf(comida.id)).id,
             updatedAt: "2026-09-29T12:00:00.000Z",
         });
         // The transaction and its items resolve as one unit, so it is stamped too.
         expect((await db.transactions.get("lunch"))?.updatedAt).toBe("2026-09-29T12:00:00.000Z");
     });
 
-    it("moves a leaf's items to an existing type nested under it as well", async () => {
+    it("hands a leaf's items to its hidden Otros when an existing type is nested under it as well", async () => {
         const comida = await createType("user-1", expense("Comida"));
         const delivery = await createType("user-1", expense("Delivery"));
         await spend("lunch", comida.id);
 
         await updateType(delivery.id, expense("Delivery", comida.id));
 
-        expect((await db.transactionItems.get("lunch-item"))?.typeId).toBe(delivery.id);
+        expect((await db.transactionItems.get("lunch-item"))?.typeId).toBe(
+            (await implicitOf(comida.id)).id,
+        );
     });
 
     it("moves nothing when the parent already has children, whose budgets are the parent's", async () => {
@@ -367,26 +403,49 @@ describe("updateType", () => {
         await expect(updateType(comida.id, expense("Comida", comida.id))).rejects.toThrow();
     });
 
-    it("moves a leaf's budget to an existing type nested under it", async () => {
-        const comida = await createType("user-1", expense("Comida"));
-        await setConstantBudget(comida.id, "2026-08", 300000);
-        const delivery = await createType("user-1", expense("Delivery"));
-
-        await updateType(delivery.id, expense("Delivery", comida.id));
-
-        expect(await listBudgetRules(comida.id)).toEqual([]);
-        expect(await listBudgetRules(delivery.id)).toMatchObject([{ amount: 300000 }]);
-    });
-
-    it("refuses to nest when both the leaf and the new child have a budget, rather than pick one", async () => {
+    it("nests a type with a budget under a leaf with one, each keeping its own", async () => {
         const comida = await createType("user-1", expense("Comida"));
         await setConstantBudget(comida.id, "2026-08", 300000);
         const delivery = await createType("user-1", expense("Delivery"));
         await setConstantBudget(delivery.id, "2026-08", 50000);
 
-        await expect(updateType(delivery.id, expense("Delivery", comida.id))).rejects.toThrow(
-            /presupuesto/,
-        );
+        await updateType(delivery.id, expense("Delivery", comida.id));
+
+        expect(await listBudgetRules(comida.id)).toEqual([]);
+        expect(await listBudgetRules((await implicitOf(comida.id)).id)).toMatchObject([
+            { amount: 300000 },
+        ]);
+        expect(await listBudgetRules(delivery.id)).toMatchObject([{ amount: 50000 }]);
+    });
+
+    it("folds the hidden Otros back into a parent left without subcategories as it nests under another", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        const delivery = await createType("user-1", expense("Delivery", comida.id));
+        const hidden = await implicitOf(comida.id);
+        await spend("lunch", hidden.id);
+        await setConstantBudget(hidden.id, "2026-08", 300000);
+        await deleteType(delivery.id);
+        const salidas = await createType("user-1", expense("Salidas"));
+
+        await updateType(comida.id, expense("Comida", salidas.id));
+
+        expect((await db.transactionTypes.get(hidden.id))?.deletedAt).not.toBeNull();
+        expect((await db.transactionItems.get("lunch-item"))?.typeId).toBe(comida.id);
+        expect(await listBudgetRules(comida.id)).toMatchObject([{ amount: 300000 }]);
+    });
+
+    it("keeps the hidden Otros looking like its parent, and refuses to edit it apart", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        await createType("user-1", expense("Delivery", comida.id));
+        const hidden = await implicitOf(comida.id);
+
+        await updateType(comida.id, { ...expense("Comida"), icon: "🥗", color: "#22c55e" });
+
+        expect(await db.transactionTypes.get(hidden.id)).toMatchObject({
+            icon: "🥗",
+            color: "#22c55e",
+        });
+        await expect(updateType(hidden.id, expense("Varios", comida.id))).rejects.toThrow(/resto/);
     });
 
     it("refuses to edit a deleted type until it is restored", async () => {
@@ -430,6 +489,19 @@ describe("deleteType", () => {
         expect((await db.transactionTypes.get(delivery.id))?.parentId).toBe(comida.id);
     });
 
+    it("deletes a parent's hidden Otros with it, and refuses to delete it alone", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        const delivery = await createType("user-1", expense("Delivery", comida.id));
+        const hidden = await implicitOf(comida.id);
+        await expect(deleteType(hidden.id)).rejects.toThrow(/resto/);
+
+        await deleteType(comida.id);
+
+        expect(await db.transactionTypes.get(hidden.id)).toMatchObject({ parentId: comida.id });
+        expect((await db.transactionTypes.get(hidden.id))?.deletedAt).not.toBeNull();
+        expect((await db.transactionTypes.get(delivery.id))?.parentId).toBeNull();
+    });
+
     it("refuses to delete a wildcard, which purging needs as a destination", async () => {
         await ensureDefaultTypes("user-1");
 
@@ -448,10 +520,23 @@ describe("restoreType", () => {
         expect(restored).toMatchObject({ deletedAt: null, parentId: comida.id });
     });
 
+    it("brings a parent back with its hidden Otros", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        await createType("user-1", expense("Delivery", comida.id));
+        const hidden = await implicitOf(comida.id);
+        await deleteType(comida.id);
+
+        await restoreType(comida.id);
+
+        expect((await db.transactionTypes.get(hidden.id))?.deletedAt).toBeNull();
+    });
+
     it("restores as a root when the parent got a budget of its own meanwhile", async () => {
         const comida = await createType("user-1", expense("Comida"));
         const delivery = await createType("user-1", expense("Delivery", comida.id));
         await deleteType(delivery.id);
+        // As a device with the previous version leaves it, with no hidden Otros.
+        await db.transactionTypes.delete((await implicitOf(comida.id)).id);
         await setConstantBudget(comida.id, "2026-09", 300000);
 
         const restored = await restoreType(delivery.id);
@@ -464,12 +549,68 @@ describe("restoreType", () => {
         const comida = await createType("user-1", expense("Comida"));
         const delivery = await createType("user-1", expense("Delivery", comida.id));
         await deleteType(delivery.id);
+        await db.transactionTypes.delete((await implicitOf(comida.id)).id);
         await spend("lunch", comida.id);
 
         const restored = await restoreType(delivery.id);
 
         expect(restored.parentId).toBeNull();
         expect((await db.transactionItems.get("lunch-item"))?.typeId).toBe(comida.id);
+    });
+});
+
+describe("ensureImplicitTypes", () => {
+    /**
+     * Casa with a visible Otros and Arriendo, as the defaults were before
+     * decision 165, each with a constant budget from August.
+     */
+    async function legacyCasa(): Promise<{ casa: string; otros: string; arriendo: string }> {
+        const casa = await createType("user-1", expense("Casa"));
+        const arriendo = await createType("user-1", expense("Arriendo", casa.id));
+        const otros = await createType("user-1", expense("Otros", casa.id));
+        await db.transactionTypes.delete((await implicitOf(casa.id)).id);
+        await setConstantBudget(arriendo.id, "2026-08", 400000);
+        await setConstantBudget(otros.id, "2026-08", 50000);
+        await setMonthBudget(otros.id, "2026-10", 80000);
+        return { casa: casa.id, otros: otros.id, arriendo: arriendo.id };
+    }
+
+    it("hides the visible Otros from before, adding the siblings' budget to its own so it becomes the general one", async () => {
+        const { casa, otros, arriendo } = await legacyCasa();
+
+        await ensureImplicitTypes("user-1", "America/Santiago");
+
+        expect(await db.transactionTypes.get(otros)).toMatchObject({ isImplicit: true });
+        expect(await listBudgetRules(otros)).toMatchObject([
+            { validFrom: "2026-08", amount: 450000 },
+        ]);
+        expect(await listMonthBudgets(otros)).toMatchObject([
+            { year: 2026, month: 10, amount: 480000 },
+        ]);
+        expect(await listBudgetRules(arriendo)).toMatchObject([{ amount: 400000 }]);
+        expect(await implicitOf(casa)).toMatchObject({ id: otros });
+    });
+
+    it("converts only once, so a second load never adds the siblings again", async () => {
+        const { otros } = await legacyCasa();
+
+        await ensureImplicitTypes("user-1", "America/Santiago");
+        await ensureImplicitTypes("user-1", "America/Santiago");
+
+        expect(await listBudgetRules(otros)).toMatchObject([{ amount: 450000 }]);
+    });
+
+    it("gives an empty hidden Otros to a parent that had none, as a device with the previous version leaves it", async () => {
+        const comida = await createType("user-1", expense("Comida"));
+        const delivery = await createType("user-1", expense("Delivery", comida.id));
+        await db.transactionTypes.delete((await implicitOf(comida.id)).id);
+
+        await ensureImplicitTypes("user-1", "America/Santiago");
+
+        const hidden = await implicitOf(comida.id);
+        expect(hidden.id).toBe(await derivedId("user-1", "type", `implicit/${comida.id}`));
+        expect(await listBudgetRules(hidden.id)).toEqual([]);
+        expect((await db.transactionTypes.get(delivery.id))?.isImplicit).toBe(false);
     });
 });
 
@@ -545,6 +686,23 @@ describe("purgeType", () => {
         expect((await db.transactionItems.get("gone-item"))?.typeId).toBe(wildcard.id);
         expect((await db.transactions.get("september"))?.updatedAt).toBe(
             "2026-09-29T12:00:00.000Z",
+        );
+    });
+
+    it("purges a parent's hidden Otros with it, its items going to the wildcard", async () => {
+        await ensureDefaultTypes("user-1");
+        const comida = await createType("user-1", expense("Comida"));
+        await createType("user-1", expense("Delivery", comida.id));
+        const hidden = await implicitOf(comida.id);
+        await spend("lunch", hidden.id);
+        await deleteType(comida.id);
+
+        expect((await purgePreview(comida.id)).transactions).toBe(1);
+        await purgeType(comida.id);
+
+        expect(await db.transactionTypes.get(hidden.id)).toBeUndefined();
+        expect((await db.transactionItems.get("lunch-item"))?.typeId).toBe(
+            (await byName("Otros")).id,
         );
     });
 
