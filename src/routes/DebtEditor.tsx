@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
-import { useForm, useWatch } from "react-hook-form";
+import { useFieldArray, useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
@@ -28,7 +28,7 @@ import {
     surplus,
 } from "../lib/debts";
 import { backTo } from "../lib/listSearch";
-import { amountToText, formatMoney, parseRate } from "../lib/money";
+import { amountToText, formatMoney, parseAmount, parseRate } from "../lib/money";
 import { debtSchema, type DebtFormValues, type DebtValues } from "../lib/schemas";
 import { latestRate, timestampToDay } from "../lib/transactions";
 import { formatYearMonth, selectableTypes, typeLabel } from "../lib/transactionTypes";
@@ -47,6 +47,7 @@ import {
     MoreLink,
     PageHeader,
     PencilIcon,
+    PlusIcon,
     Segmented,
     TrashIcon,
 } from "../components/ui";
@@ -829,16 +830,26 @@ function DebtForm({
         handleSubmit,
         control,
         setValue,
+        getValues,
         formState: { errors, isSubmitting, isSubmitSuccessful },
     } = useForm<DebtFormValues, unknown, DebtValues>({
         resolver: zodResolver(debtSchema),
         defaultValues: initial,
     });
     const busy = isSaving(isSubmitting, isSubmitSuccessful, message);
-    const [direction, currency, chosenId] = useWatch({
+    const [direction, currency, chosenId, lines] = useWatch({
         control,
-        name: ["direction", "currency", "contactId"],
+        name: ["direction", "currency", "contactId", "lines"],
     });
+    const { fields, append, remove } = useFieldArray({ control, name: "lines" });
+
+    // With a detail, the amount is its sum (decision 166); an adjudicated
+    // debt has its detail in its transaction instead.
+    const detailed = debt?.originId == null;
+    const linesTotal = lines.reduce((sum, line) => {
+        const parsed = parseAmount(line.amount, currency);
+        return "value" in parsed ? sum + parsed.value : sum;
+    }, 0);
     const cancelled = debt?.status === "CANCELLED";
 
     // Active people, plus the debt's own if they were deleted since.
@@ -950,12 +961,20 @@ function DebtForm({
                     )}
 
                     <div className="grid gap-4 sm:grid-cols-2">
-                        <Field label={`Monto (${currency})`} error={errors.amount?.message}>
-                            <AmountInput
-                                {...register("amount")}
-                                currency={currency}
-                                placeholder="0"
-                            />
+                        <Field
+                            label={`Monto (${currency})`}
+                            error={errors.amount?.message}
+                            hint={fields.length > 0 ? "La suma del detalle." : undefined}
+                        >
+                            {fields.length > 0 ? (
+                                <Input value={amountToText(linesTotal, currency)} readOnly />
+                            ) : (
+                                <AmountInput
+                                    {...register("amount")}
+                                    currency={currency}
+                                    placeholder="0"
+                                />
+                            )}
                         </Field>
                         <Field
                             label="Moneda"
@@ -992,6 +1011,83 @@ function DebtForm({
                             )}
                         </Field>
                     </div>
+
+                    {detailed && (
+                        <fieldset className="space-y-3">
+                            <legend className="mb-1.5 text-sm font-medium text-ink-soft">
+                                Detalle
+                            </legend>
+                            {fields.length === 0 && (
+                                <p className="text-sm text-muted">
+                                    Opcional. Anota lo que incluye, como las cosas de una compra, y
+                                    el monto pasa a ser la suma.
+                                </p>
+                            )}
+                            {fields.map((field, index) => (
+                                <div key={field.id} className="flex items-end gap-2">
+                                    <div className="min-w-0 flex-1">
+                                        <Field
+                                            label={`Línea ${String(index + 1)}`}
+                                            error={errors.lines?.[index]?.name?.message}
+                                        >
+                                            <Input
+                                                {...register(
+                                                    `lines.${String(index)}.name` as `lines.${number}.name`,
+                                                )}
+                                                maxLength={80}
+                                                placeholder="Leche, pan…"
+                                            />
+                                        </Field>
+                                    </div>
+                                    <div className="w-32 shrink-0">
+                                        <Field
+                                            label={`Monto ${String(index + 1)}`}
+                                            error={errors.lines?.[index]?.amount?.message}
+                                        >
+                                            <AmountInput
+                                                {...register(
+                                                    `lines.${String(index)}.amount` as `lines.${number}.amount`,
+                                                )}
+                                                currency={currency}
+                                                placeholder="0"
+                                            />
+                                        </Field>
+                                    </div>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        aria-label={`Quitar línea ${String(index + 1)}`}
+                                        onClick={() => {
+                                            // The last one leaves its sum as the amount.
+                                            if (fields.length === 1) {
+                                                setValue(
+                                                    "amount",
+                                                    amountToText(linesTotal, currency),
+                                                );
+                                            }
+                                            remove(index);
+                                        }}
+                                    >
+                                        <TrashIcon />
+                                    </Button>
+                                </div>
+                            ))}
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                onClick={() => {
+                                    // The first line starts with the amount typed so far.
+                                    append({
+                                        name: "",
+                                        amount: fields.length === 0 ? getValues("amount") : "",
+                                    });
+                                }}
+                            >
+                                <PlusIcon />
+                                Agregar línea
+                            </Button>
+                        </fieldset>
+                    )}
 
                     {currency !== user.baseCurrency && (
                         <Field
@@ -1091,6 +1187,7 @@ function toFormValues(
             amount: "",
             date: dayToText(timestampToDay(new Date().toISOString(), user.timezone)),
             dueDate: "",
+            lines: [],
         };
     }
 
@@ -1105,6 +1202,10 @@ function toFormValues(
         amount: amountToText(debt.amount, debt.currency),
         date: dayToText(debtDay(debt, user.timezone)),
         dueDate: debt.dueDate ? dayToText(debt.dueDate) : "",
+        lines: debt.lines.map((line) => ({
+            name: line.name,
+            amount: amountToText(line.amount, debt.currency),
+        })),
     };
 }
 

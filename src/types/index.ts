@@ -534,6 +534,11 @@ export interface RecurringSplit extends Entity {
  * answer, `approvalStatus`, stamped by `decisionAt`; each side owns the rest
  * of its own row, such as its category and rate (decision 115). A debt shared
  * with nobody is `AUTO`.
+ *
+ * `lines` is what the debt is made of, such as the things bought (decision
+ * 166): when there are any, `amount` is their sum. It is the user's own
+ * detail, so it never travels to a mirror, and an adjudicated debt has none,
+ * since its transaction already holds the detail.
  */
 export interface Debt extends Entity {
     userId: string;
@@ -556,8 +561,18 @@ export interface Debt extends Entity {
     paidAt: string | null;
     originId: string | null;
     originDebtId: string | null;
+    lines: DebtLine[];
     termsAt?: string | null;
     decisionAt?: string | null;
+}
+
+/**
+ * One line of a debt's detail (decision 166): a positive amount in the
+ * debt's currency.
+ */
+export interface DebtLine {
+    name: string;
+    amount: number;
 }
 
 /**

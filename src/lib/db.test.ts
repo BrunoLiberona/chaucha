@@ -49,12 +49,12 @@ function anAccount(overrides: Partial<Account> = {}): Account {
 }
 
 describe("schema", () => {
-    it("declares version 25 with the indexes the queries need", () => {
+    it("declares version 26 with the indexes the queries need", () => {
         // A failure here means someone edited an existing `.version()` instead
         // of adding a new one. Doing that leaves devices that already ran the
         // old version with a schema nobody upgrades. Every new table or index
         // goes in as an additional version, with its own migration test below.
-        expect(db.verno).toBe(25);
+        expect(db.verno).toBe(26);
         expect(db.sharedSeries.schema.indexes.map((index) => index.name).sort()).toEqual([
             "typeId",
             "updatedAt",
@@ -937,6 +937,24 @@ describe("upgrade from version 24", () => {
         await db.open();
 
         expect((await db.transactionTypes.get("otros"))?.isImplicit).toBe(false);
+    });
+});
+
+describe("upgrade from version 25", () => {
+    it("leaves every debt without a detail, its amount as it was typed", async () => {
+        db.close();
+        await Dexie.delete("payments-app");
+        const old = new Dexie("payments-app");
+        old.version(25).stores({
+            users: "id, uid, updatedAt",
+            debts: "id, userId, contactId, typeId, originId, originDebtId, updatedAt",
+        });
+        await old.table("debts").add({ id: "dentista", userId: "user-1", amount: 20000 });
+        old.close();
+
+        await db.open();
+
+        expect((await db.debts.get("dentista"))?.lines).toEqual([]);
     });
 });
 

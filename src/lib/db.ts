@@ -408,6 +408,18 @@ class AppDatabase extends Dexie {
                     });
             });
 
+        // RF9. What a debt is made of (decision 166). None had a detail.
+        this.version(26)
+            .stores({})
+            .upgrade(async (transaction) => {
+                await transaction
+                    .table<Debt>("debts")
+                    .toCollection()
+                    .modify((row) => {
+                        row.lines = [];
+                    });
+            });
+
         this.use(
             outboxMiddleware(
                 () => {

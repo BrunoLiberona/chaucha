@@ -1017,6 +1017,7 @@ function aDebt(id: string, overrides: Partial<Debt> = {}): Debt {
         paidAt: null,
         originId: null,
         originDebtId: null,
+        lines: [],
         ...overrides,
     };
 }

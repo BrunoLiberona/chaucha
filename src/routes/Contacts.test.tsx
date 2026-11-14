@@ -389,6 +389,7 @@ describe("a person's debts", () => {
             paidAt: null,
             originId: null,
             originDebtId: null,
+            lines: [],
             ...overrides,
         };
     }

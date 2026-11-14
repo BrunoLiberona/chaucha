@@ -542,6 +542,7 @@ describe("the month with debts", () => {
             paidAt: null,
             originId: null,
             originDebtId: null,
+            lines: [],
             ...overrides,
         };
     }
