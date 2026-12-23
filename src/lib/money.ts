@@ -135,11 +135,14 @@ export function currencyDecimals(currency: Currency): number {
 }
 
 /**
- * Formats an amount with its currency for display, in Chilean style.
+ * Formats an amount with its currency for display, in Chilean style. One that
+ * shows as zero never carries a minus.
  */
 export function formatMoney(amount: number, currency: Currency): string {
     try {
-        return numberFormat({ style: "currency", currency }).format(amount);
+        return numberFormat({ style: "currency", currency, signDisplay: "negative" }).format(
+            amount,
+        );
     } catch {
         return `${currency} ${amount.toLocaleString("es-CL")}`;
     }

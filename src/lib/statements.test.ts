@@ -186,6 +186,7 @@ describe("statementFigures", () => {
             statements,
             transactions,
             payments,
+            [],
             "America/Santiago",
             "2026-10-20",
         );
@@ -205,6 +206,7 @@ describe("statementFigures", () => {
             statements,
             transactions,
             payments,
+            [],
             "America/Santiago",
             "2026-10-20",
         );
@@ -222,6 +224,7 @@ describe("statementFigures", () => {
                 statements,
                 transactions,
                 [],
+                [],
                 "America/Santiago",
                 "2026-10-22",
             ).state,
@@ -234,6 +237,7 @@ describe("statementFigures", () => {
             visa,
             statements,
             transactions,
+            [],
             [],
             "America/Santiago",
             "2026-10-20",
@@ -250,6 +254,7 @@ describe("statementFigures", () => {
                 }),
             ],
             [...payments, { id: "resto-sep", statementId: "sep" }],
+            [],
             "America/Santiago",
             "2026-10-20",
         );
@@ -270,6 +275,7 @@ describe("statementFigures", () => {
                 statements,
                 transactions,
                 payments,
+                [],
                 "America/Santiago",
                 "2026-10-20",
             ),
@@ -291,12 +297,41 @@ describe("statementFigures", () => {
                     }),
                 ],
                 [...payments, { id: "resto-sep", statementId: "sep" }],
+                [],
                 "America/Santiago",
                 "2026-10-20",
             );
 
         expect(after(9991).state).toBe("PAID");
         expect(after(9990).state).toBe("PARTIALLY_PAID");
+    });
+
+    it("still owes the cuotas nobody confirmed, which the bank bills anyway (decision 167)", () => {
+        // September billed 40.000 besides a cuota of 25.000 still to confirm.
+        const after = (rest: number): StatementFigures =>
+            statementFigures(
+                september,
+                visa,
+                statements,
+                [
+                    ...transactions,
+                    aTransaction("resto", "2026-10-05T15:00:00.000Z", rest, {
+                        transferId: "resto-sep",
+                    }),
+                ],
+                [...payments, { id: "resto-sep", statementId: "sep" }],
+                [{ amount: 25000 }],
+                "America/Santiago",
+                "2026-10-20",
+            );
+
+        expect(after(10000)).toMatchObject({
+            billed: 40000,
+            pending: 25000,
+            left: 25000,
+            state: "PARTIALLY_PAID",
+        });
+        expect(after(35000)).toMatchObject({ left: 0, state: "PAID" });
     });
 });
 
@@ -317,6 +352,7 @@ describe("forgivenRests", () => {
                 statements,
                 transactions,
                 payments,
+                () => [],
                 "America/Santiago",
                 "2026-10-20",
             ),
@@ -340,6 +376,7 @@ describe("forgivenRests", () => {
                     statements,
                     transactions,
                     payments,
+                    () => [],
                     "America/Santiago",
                     "2026-10-20",
                 ),

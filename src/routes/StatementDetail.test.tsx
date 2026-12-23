@@ -571,6 +571,63 @@ describe("one statement", () => {
         );
     });
 
+    it("is not paid while a cuota it bills is still to confirm, since the bank charges it anyway", () => {
+        septemberPaid();
+        useInstallments.setState({
+            purchases: [
+                {
+                    ...stamps,
+                    id: "notebook",
+                    userId: "user-1",
+                    accountId: "visa",
+                    typeId: "otros",
+                    name: "Notebook",
+                    currency: "CLP",
+                    amount: 150000,
+                    installments: 3,
+                    priorInstallments: 0,
+                    firstMonth: "2026-09",
+                    purchaseDate: "2026-08-25",
+                    cuotaAmount: 50000,
+                },
+            ],
+            cuotas: [
+                {
+                    ...stamps,
+                    id: "cuota-1",
+                    userId: "user-1",
+                    recurringTransactionId: null,
+                    savingScheduleId: null,
+                    installmentPurchaseId: "notebook",
+                    scheduledDate: "2026-09-01",
+                    date: "2026-10-05",
+                    amount: 50000,
+                    exchangeRate: 1,
+                    baseAmount: 50000,
+                    status: "PENDING",
+                    edited: false,
+                },
+            ],
+        });
+
+        // The statement itself asks for the cuota.
+        renderAt("/facturaciones/sep");
+        expect(screen.getByText(/Pagada en parte/)).toBeInTheDocument();
+        expect(screen.getByText("Falta pagar").nextSibling).toHaveTextContent("$50.000");
+        expect(screen.getByRole("link", { name: "Pagar" })).toBeInTheDocument();
+        cleanup();
+
+        // The card's list keeps it out of the paid ones.
+        renderAt("/cuentas/visa/facturaciones");
+        expect(screen.queryByText(/^Pagadas/)).not.toBeInTheDocument();
+        expect(screen.getByText("faltan $50.000")).toBeInTheDocument();
+        cleanup();
+
+        // And every card's statements still show it as due.
+        renderAt("/facturaciones");
+        expect(screen.getByText("faltan $50.000")).toBeInTheDocument();
+    });
+
     it("lists its movements without the payment, and leads to them in the movements list", () => {
         renderAt("/facturaciones/sep");
 
