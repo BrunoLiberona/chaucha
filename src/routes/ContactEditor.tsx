@@ -1,6 +1,6 @@
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { Alert, Button, Card, Field, Input, Select } from "../components/form";
 import { dayToText } from "../lib/dates";
 import { DEBT_DIRECTION_LABELS, DEBT_PERMISSION_LABELS, remaining } from "../lib/debts";
@@ -24,6 +24,7 @@ import {
 } from "../types";
 import { BackLink, PageHeader, TrashIcon } from "../components/ui";
 import { shareMessage } from "../lib/share";
+import { useLeave } from "../lib/visits";
 
 /**
  * RF8: one person of the circle (`/personas/:id`). Their name, their
@@ -754,7 +755,7 @@ function DeleteContact({
     sharedCount: number;
     sharedPurchases: number;
 }): JSX.Element {
-    const navigate = useNavigate();
+    const leave = useLeave();
     const remove = useContacts((s) => s.remove);
     const [confirming, setConfirming] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
@@ -770,13 +771,13 @@ function DeleteContact({
     ].filter(Boolean);
 
     /**
-     * Deletes the person and goes back to the list.
+     * Deletes the person and goes back to where it was opened from.
      */
     async function confirm(): Promise<void> {
         setFailure(null);
         try {
             await remove(contact.id);
-            await navigate("/personas");
+            await leave.back("/personas");
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo eliminar");
         }

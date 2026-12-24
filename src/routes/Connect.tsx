@@ -230,7 +230,7 @@ function AnswerInvite({ token }: { token: string }): JSX.Element {
                                     name,
                                     permission,
                                 });
-                                await navigate(`/personas/${contact.id}`);
+                                await navigate(`/personas/${contact.id}`, { replace: true });
                             });
                         }}
                     >

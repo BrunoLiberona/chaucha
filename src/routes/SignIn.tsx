@@ -6,8 +6,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { ResendConfirmation } from "../components/account";
 import { Alert, Button, Field, Input, PasswordInput, Screen } from "../components/form";
 import { credentialsSchema, type CredentialsValues } from "../lib/schemas";
-import { BACK } from "../lib/scroll";
 import { isEmailNotConfirmed } from "../services/auth";
+import { BackLink } from "../components/ui";
 import { useSession } from "../stores/session";
 
 /**
@@ -99,13 +99,7 @@ export default function SignIn(): JSX.Element {
             </p>
 
             <p className="mt-6 text-center text-sm text-ink-soft">
-                <Link
-                    to={hasLocalUser ? "/ajustes" : "/bienvenida"}
-                    state={BACK}
-                    className="font-medium text-ink underline underline-offset-2"
-                >
-                    Volver
-                </Link>
+                <BackLink to={hasLocalUser ? "/ajustes" : "/bienvenida"} />
             </p>
         </Screen>
     );

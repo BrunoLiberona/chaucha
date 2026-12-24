@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { Alert, Button, Card, Field, Input, SaveBar, Select } from "../components/form";
 import { isSaving } from "../lib/submit";
 import { TypeIcon } from "../components/transactionType";
@@ -22,6 +22,7 @@ import {
 import { useTransactionTypes } from "../stores/transactionTypes";
 import type { TransactionType } from "../types";
 import { buttonClass } from "../lib/styles";
+import { useLeave } from "../lib/visits";
 import { BackLink, PageHeader, PlusIcon, TrashIcon } from "../components/ui";
 
 /**
@@ -158,7 +159,7 @@ function TypeForm({
     parent: TransactionType | undefined;
     backTo: string;
 }): JSX.Element {
-    const navigate = useNavigate();
+    const leave = useLeave();
     const create = useTransactionTypes((s) => s.create);
     const update = useTransactionTypes((s) => s.update);
     const [failure, setFailure] = useState<string | null>(null);
@@ -224,7 +225,7 @@ function TypeForm({
         try {
             if (type) await update(type.id, values);
             else await create(values);
-            await navigate(backTo);
+            await leave.back(backTo);
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo guardar");
         }
@@ -378,19 +379,19 @@ function DeleteType({
     type: TransactionType;
     hasSubtypes: boolean;
 }): JSX.Element {
-    const navigate = useNavigate();
+    const leave = useLeave();
     const remove = useTransactionTypes((s) => s.remove);
     const [confirming, setConfirming] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
 
     /**
-     * Deletes the type and goes back to the list, where it shows as deleted.
+     * Deletes the type and goes back to where it was opened from.
      */
     async function confirm(): Promise<void> {
         setFailure(null);
         try {
             await remove(type.id);
-            await navigate("/categorias");
+            await leave.back("/categorias");
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo eliminar");
         }

@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import { useEffect, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
     Alert,
     AmountInput,
@@ -31,6 +31,7 @@ import { transferSchema, type TransferFormValues, type TransferValues } from "..
 import { dayToTimestamp, latestRate, timestampToDay } from "../lib/transactions";
 import { selectableTypes, typeLabel } from "../lib/transactionTypes";
 import { transferLegs } from "../lib/transfers";
+import { origin, useLeave } from "../lib/visits";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useDebts } from "../stores/debts";
@@ -389,8 +390,11 @@ export default function TransferEditor(): JSX.Element | null {
                 {ready && statementId && !payable && (
                     <Alert tone="info">
                         Esa facturación no existe o su tarjeta fue eliminada.{" "}
-                        <Link to="/cuentas" className="font-medium underline underline-offset-2">
-                            Ver tus cuentas
+                        <Link
+                            to="/facturaciones"
+                            className="font-medium underline underline-offset-2"
+                        >
+                            Ver tus facturaciones
                         </Link>
                     </Alert>
                 )}
@@ -600,7 +604,7 @@ function CuotaValues({
  * offers that.
  */
 function ExecutableNotice({ executable }: { executable: Executable }): JSX.Element {
-    const navigate = useNavigate();
+    const leave = useLeave();
     const skip = useSavings((s) => s.skip);
     const [failure, setFailure] = useState<string | null>(null);
     const { occurrence, saving, amount } = executable;
@@ -612,7 +616,7 @@ function ExecutableNotice({ executable }: { executable: Executable }): JSX.Eleme
         setFailure(null);
         try {
             await skip(occurrence.id);
-            await navigate(`/ahorros/${saving.id}`);
+            await leave.back(`/ahorros/${saving.id}`);
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo omitir");
         }
@@ -669,7 +673,7 @@ function TransferForm({
     user: User;
     lastRate: (currency: string) => number | null;
 }): JSX.Element {
-    const navigate = useNavigate();
+    const leave = useLeave();
     const create = useTransactions((s) => s.createTransfer);
     const update = useTransactions((s) => s.updateTransfer);
     const execute = useSavings((s) => s.execute);
@@ -730,7 +734,7 @@ function TransferForm({
     }
 
     /**
-     * Stores the transfer and goes back to the list. An unchanged day keeps
+     * Stores the transfer and leaves the form. An unchanged day keeps
      * the stored instant, so editing the name does not move it within the day.
      */
     async function onSubmit(values: TransferValues): Promise<void> {
@@ -745,14 +749,14 @@ function TransferForm({
             if (executable) {
                 // Back to the saving, where the next one to execute is.
                 await execute(executable.occurrence.id, input);
-                await navigate(`/ahorros/${executable.saving.id}`);
+                await leave.back(`/ahorros/${executable.saving.id}`);
                 return;
             }
             if (payable) {
                 // Back to the statement, which shows what is left of it.
                 await create({ ...input, statementId: payable.statement.id });
                 await loadStatements();
-                await navigate(`/facturaciones/${payable.statement.id}`);
+                await leave.back(`/facturaciones/${payable.statement.id}`);
                 return;
             }
             if (keepable) {
@@ -763,17 +767,25 @@ function TransferForm({
                     setAside: { cardId: card.id, from: week.from, to: week.to },
                 });
                 await loadStatements();
-                await navigate(`/facturaciones/${keepable.statement.id}`);
+                await leave.back(`/facturaciones/${keepable.statement.id}`);
                 return;
             }
             if (legs) await update(legs.id, input);
             else await create(input);
             await loadStatements();
-            // Back to the list as the user left it, on the month it landed in,
+
+            // An edited one goes back to where it was opened from.
+            const from = origin()?.pathname ?? "/movimientos";
+            if (legs && from !== "/movimientos") {
+                await leave.back(backTo("/movimientos"));
+                return;
+            }
+
+            // To the list as the user left it, on the month it landed in,
             // which may not be the current one.
             const search = rememberedSearch("/movimientos");
             search.set("mes", values.day.slice(0, 7));
-            await navigate(backTo("/movimientos", search));
+            await leave.to(backTo("/movimientos", search));
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo guardar");
         }
@@ -1086,19 +1098,19 @@ function formatRate(rate: number): string {
  * deleted alone, and a deleted transfer cannot be restored.
  */
 function DeleteTransfer({ legs }: { legs: Legs }): JSX.Element {
-    const navigate = useNavigate();
+    const leave = useLeave();
     const remove = useTransactions((s) => s.removeTransfer);
     const [confirming, setConfirming] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
 
     /**
-     * Deletes the transfer and goes back to the list.
+     * Deletes the transfer and goes back to where it was opened from.
      */
     async function confirm(): Promise<void> {
         setFailure(null);
         try {
             await remove(legs.id);
-            await navigate(backTo("/movimientos"));
+            await leave.back(backTo("/movimientos"));
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo eliminar");
         }

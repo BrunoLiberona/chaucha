@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 import TransactionEditor from "./TransactionEditor";
+import { setVisits, type Visit } from "../lib/visits";
 import { db } from "../lib/db";
 import { useRememberSearch } from "../lib/listSearch";
 import type { TransactionWithItems } from "../repositories/transactions";
@@ -281,6 +282,7 @@ beforeEach(() => {
 
 afterEach(() => {
     vi.useRealTimers();
+    setVisits([]);
 });
 
 /**
@@ -643,6 +645,43 @@ describe("an existing transaction", () => {
         renderAt("/movimientos/nada");
 
         expect(screen.getByText(/no existe o fue eliminada/)).toBeInTheDocument();
+    });
+});
+
+describe("opened from another screen (decision 168)", () => {
+    /**
+     * Opens the stored transaction as if a link of `from` had.
+     */
+    function openFrom(from: string): void {
+        setVisits(
+            [from, "/movimientos/lider"].map((path): Visit => ({
+                key: path,
+                pathname: path,
+                url: path,
+                index: null,
+                scrollY: 0,
+            })),
+        );
+        renderAt("/movimientos/lider");
+    }
+
+    it("goes back there after an edit, not to the list of movements", async () => {
+        const events = userEvent.setup();
+        openFrom("/recurrentes");
+
+        await events.click(screen.getByRole("button", { name: "Guardar cambios" }));
+
+        expect(await screen.findByText("Lista de instancias")).toBeInTheDocument();
+    });
+
+    it("goes to the list after deleting it from a debt it adjudicated, which is gone too", async () => {
+        const events = userEvent.setup();
+        openFrom("/deudas/parte");
+
+        await events.click(screen.getByRole("button", { name: "Eliminar transacción" }));
+        await events.click(screen.getByRole("button", { name: "Eliminar" }));
+
+        expect(await screen.findByText("Lista de movimientos")).toBeInTheDocument();
     });
 });
 

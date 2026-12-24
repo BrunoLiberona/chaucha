@@ -420,7 +420,8 @@ test("sets the statement's cuotas aside apart from its weeks, for what the bank 
         .click();
     await page.getByLabel("Monto (CLP)").fill("110.000");
     await page.getByRole("button", { name: "Registrar pago" }).click();
-    await expect(page).toHaveURL(/\/cuotas\/.+$/);
+    // Back to the statement it was confirmed from.
+    await expect(page).toHaveURL(/\/facturaciones\/.+$/);
     await page.goto("/facturaciones");
     await page
         .getByRole("region", { name: "Visa" })
