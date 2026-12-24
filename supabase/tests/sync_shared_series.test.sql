@@ -14,7 +14,7 @@ set local search_path = public, extensions;
 
 create extension if not exists pgtap with schema extensions;
 
-select plan(19);
+select plan(22);
 
 select table_privs_are(
     'public', 'shared_series', 'authenticated', array['SELECT', 'INSERT', 'UPDATE'],
@@ -203,6 +203,32 @@ select results_eq(
     $$ select amount from public.shared_occurrences order by date $$,
     $$ values (6000::numeric), (8000::numeric), (6000::numeric) $$,
     'the part follows the occurrences and the split, never above the occurrence (decision 49)'
+);
+
+select is(
+    (select approval_status from public.shared_series),
+    'PENDING',
+    'and one that asks for more waits for an answer again (decision 169)'
+);
+
+-- An edit from a device that had not seen the raise carries the old answer.
+update public.shared_series
+set approval_status = 'ACCEPTED', decision_at = now(), updated_at = now() + interval '1 second';
+
+select is(
+    (select approval_status from public.shared_series),
+    'PENDING',
+    'which the answer given before does not give'
+);
+
+update public.shared_series
+set approval_status = 'ACCEPTED', decision_at = now() + interval '1 minute',
+    updated_at = now() + interval '1 minute';
+
+select is(
+    (select approval_status from public.shared_series),
+    'ACCEPTED',
+    'and a new one does'
 );
 
 -- Pauly goes back to half, and pays November with Bruno's part as a debt.
