@@ -1,23 +1,31 @@
 import type { JSX } from "react";
-import { Link } from "react-router-dom";
+import { Capacitor } from "@capacitor/core";
 import { Alert, Screen } from "../components/form";
+import { MoreLink } from "../components/ui";
+import { DOWNLOAD_URL } from "../lib/platform";
+import { buttonClass } from "../lib/styles";
+import { useAppVersion } from "../stores/appVersion";
 
 /**
- * The Android app, for whoever gets the link (`/descargar`, decision 171). It
- * asks for no user, and the link is the same for every version: GitHub sends
- * it to the APK of the latest release.
+ * The Android app (`/descargar`, decision 171): how to get it, for whoever
+ * opens the link in a browser, with or without a user, and how to update it
+ * for whoever opens it in the app.
  */
 export default function Download(): JSX.Element {
+    return Capacitor.isNativePlatform() ? <Update /> : <Install />;
+}
+
+/**
+ * The first download, from a browser.
+ */
+function Install(): JSX.Element {
     return (
         <Screen
             title="Chaucha para Android"
             subtitle="Tus finanzas en una app, con avisos en el teléfono. Es gratis."
         >
             <div className="space-y-5">
-                <a
-                    href="https://github.com/BrunoLiberona/chaucha/releases/latest/download/chaucha.apk"
-                    className="block rounded-lg bg-primary px-4 py-2.5 text-center text-sm font-medium text-on-primary transition hover:bg-primary-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-                >
+                <a href={DOWNLOAD_URL} className={`w-full ${buttonClass()}`}>
                     Descargar la app
                 </a>
 
@@ -41,15 +49,50 @@ export default function Download(): JSX.Element {
                 </Alert>
 
                 <p className="text-sm text-ink-soft">
-                    En un iPhone o un computador,{" "}
-                    <Link
-                        to="/dashboard"
-                        className="font-medium text-ink underline underline-offset-2"
-                    >
-                        usa Chaucha en el navegador
-                    </Link>
-                    .
+                    En un iPhone o un computador, usa Chaucha en el navegador, en este mismo sitio.
                 </p>
+
+                <MoreLink to="/">Ir al inicio</MoreLink>
+            </div>
+        </Screen>
+    );
+}
+
+/**
+ * A newer version, from the app itself: which one it has, and whether there
+ * is another to install over it.
+ */
+function Update(): JSX.Element {
+    const installed = useAppVersion((s) => s.installed);
+    const latest = useAppVersion((s) => s.latest);
+    const upToDate = installed !== null && latest !== null && latest <= installed;
+
+    return (
+        <Screen
+            title="Actualizar la app"
+            subtitle={installed === null ? undefined : `Tienes la versión 1.${String(installed)}.`}
+        >
+            <div className="space-y-5">
+                {upToDate ? (
+                    <Alert tone="success">Ya tienes la última versión.</Alert>
+                ) : (
+                    <>
+                        <p className="text-sm text-ink-soft">
+                            {latest === null
+                                ? "No pudimos ver si hay una más nueva. Puedes descargar la última igual."
+                                : `Hay una nueva, la 1.${String(latest)}.`}
+                        </p>
+                        <a href={DOWNLOAD_URL} className={`w-full ${buttonClass()}`}>
+                            Descargar la actualización
+                        </a>
+                        <p className="text-sm text-ink-soft">
+                            Cuando termine la descarga, abre el archivo y elige Actualizar. Se
+                            instala encima: tus datos se conservan.
+                        </p>
+                    </>
+                )}
+
+                <MoreLink to="/">Ir al inicio</MoreLink>
             </div>
         </Screen>
     );

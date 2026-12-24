@@ -17,6 +17,7 @@ import {
     type ProfileValues,
 } from "../lib/schemas";
 import { chooseTheme, readTheme, type ThemeChoice } from "../lib/theme";
+import { useAppVersion } from "../stores/appVersion";
 import { useSession, type Unsent } from "../stores/session";
 import type { User } from "../types";
 
@@ -27,6 +28,7 @@ export default function Settings(): JSX.Element | null {
     const user = useSession((s) => s.user);
     const isSignedIn = useSession((s) => s.isSignedIn);
     const cloudAvailable = useSession((s) => s.cloudAvailable);
+    const installed = useAppVersion((s) => s.installed);
 
     if (!user) return null;
 
@@ -62,7 +64,14 @@ export default function Settings(): JSX.Element | null {
 
                 {isSignedIn && <ChangePasswordCard />}
 
-                {!Capacitor.isNativePlatform() && (
+                {Capacitor.isNativePlatform() ? (
+                    <Card
+                        title="Versión de la app"
+                        description={installed === null ? undefined : `1.${String(installed)}`}
+                    >
+                        <MoreLink to="/descargar">Actualizar la app</MoreLink>
+                    </Card>
+                ) : (
                     <Card
                         title="App para Android"
                         description="La misma Chaucha, con avisos en el teléfono."

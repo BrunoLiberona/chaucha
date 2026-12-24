@@ -1,5 +1,6 @@
 import type { JSX } from "react";
 import { useState } from "react";
+import { Capacitor } from "@capacitor/core";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate } from "react-router-dom";
@@ -76,6 +77,18 @@ export default function Onboarding(): JSX.Element {
                             className="font-medium text-ink underline underline-offset-2"
                         >
                             Inicia sesión
+                        </Link>
+                    </p>
+                )}
+
+                {!Capacitor.isNativePlatform() && (
+                    <p className="mt-3 text-center text-sm text-ink-soft">
+                        ¿Usas Android?{" "}
+                        <Link
+                            to="/descargar"
+                            className="font-medium text-ink underline underline-offset-2"
+                        >
+                            Descarga la app
                         </Link>
                     </p>
                 )}

@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { Capacitor } from "@capacitor/core";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { Shell } from "./shell";
+import { useAppVersion } from "../stores/appVersion";
 import { useDebts } from "../stores/debts";
 import { useNotifications } from "../stores/notifications";
 import type { Notification } from "../types";
@@ -31,6 +33,30 @@ function renderAt(path: string): void {
         </MemoryRouter>,
     );
 }
+
+describe("the link to the Android app", () => {
+    it("ofrece descargarla en el navegador, y actualizarla en la app, con una marca si hay una nueva", async () => {
+        const events = userEvent.setup();
+        renderAt("/dashboard");
+        await events.click(screen.getByRole("button", { name: "Más" }));
+        const web = within(screen.getByRole("navigation", { name: "Más secciones" }));
+        expect(web.getByRole("link", { name: "Descargar la app" })).toHaveAttribute(
+            "href",
+            "/descargar",
+        );
+
+        cleanup();
+        vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+        useAppVersion.setState({ installed: 349, latest: 365 });
+        renderAt("/dashboard");
+        await events.click(screen.getByRole("button", { name: "Más" }));
+        const app = within(screen.getByRole("navigation", { name: "Más secciones" }));
+        expect(
+            app.getByRole("link", { name: "Actualizar la app 1 pendiente" }),
+        ).toBeInTheDocument();
+        expect(app.queryByRole("link", { name: "Descargar la app" })).not.toBeInTheDocument();
+    });
+});
 
 describe("the phone's bottom bar", () => {
     it("registers more than a movement from the plus, a movement first, and closes on choosing one", async () => {
