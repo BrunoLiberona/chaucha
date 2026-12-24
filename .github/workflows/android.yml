@@ -48,6 +48,10 @@ jobs:
                   java-version: 21
                   cache: gradle
 
+            # No APK with a known high or critical vulnerability (decision 170).
+            # It reads the lockfile, so it runs before installing anything.
+            - run: npm run audit
+
             - run: npm ci
 
             # The cloud the app talks to, the Firebase config that turns push
