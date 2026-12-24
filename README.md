@@ -1,26 +1,41 @@
 # Chaucha
 
-Aplicación personal de finanzas: gastos, ingresos, deudas entre personas, transacciones recurrentes, ahorros y presupuestos mensuales por categoría. Funciona local sin cuenta y sincroniza con la nube si el usuario se registra.
+Aplicación personal de finanzas: gastos, ingresos, deudas entre personas, transacciones recurrentes, compras en cuotas, ahorros y presupuestos mensuales por categoría. Funciona sin cuenta y sin conexión, y sincroniza entre dispositivos si el usuario se registra.
 
-## Estado
+- **Web:** [chaucha.vercel.app](https://chaucha.vercel.app)
+- **Android:** [chaucha.vercel.app/descargar](https://chaucha.vercel.app/descargar)
 
-El proyecto está en scaffold: `App.tsx` tiene una única ruta placeholder al dashboard y todavía no hay componentes ni lógica de negocio. El diseño, en cambio, está cerrado y documentado.
+## Qué hace
 
-> `src/types/index.ts` contiene un modelo de datos del scaffold inicial que **contradice a `MODEL.md`**. Está obsoleto y hay que reemplazarlo al implementar el modelo real.
+Los trece requisitos están implementados. Sus criterios de aceptación, y lo que falta por probar a mano de cada uno, están en [`FEATURES.md`](FEATURES.md).
+
+| | Requisito |
+|---|---|
+| RF1 | Crear cuenta o usar la aplicación sin una |
+| RF2 | Cuentas bancarias, tarjetas de crédito y sus facturaciones |
+| RF3 | Categorías y presupuestos mensuales |
+| RF4 | Transacciones, con su desglose |
+| RF5 | Traspasos entre cuentas |
+| RF6 | Movimientos contra presupuesto |
+| RF7 | Pagos recurrentes |
+| RF8 | Personas, y conexión con las que también usan la aplicación |
+| RF9 | Deudas, a favor y en contra |
+| RF10 | Ahorros |
+| RF11 | Múltiples monedas |
+| RF12 | Sincronización entre dispositivos |
+| RF13 | Compras en cuotas |
 
 ## Documentación
 
-Estos archivos son la fuente de verdad. Léelos antes de implementar cualquier funcionalidad o tocar el esquema.
+Son la fuente de verdad del proyecto. Léelos antes de implementar una funcionalidad o tocar el esquema.
 
 | Archivo | Contiene |
 |---|---|
-| [`FEATURES.md`](FEATURES.md) | Los 12 requisitos funcionales con sus criterios de aceptación, ordenados por orden de desarrollo |
-| [`MODEL.md`](MODEL.md) | El modelo de datos completo: entidades, reglas de borrado, fórmulas de presupuesto, sincronización y las decisiones de diseño |
-| `UML-initial.png` | Punto de partida histórico. No refleja el estado actual, se conserva como referencia |
+| [`FEATURES.md`](FEATURES.md) | Los requisitos funcionales, con sus criterios de aceptación y su verificación |
+| [`MODEL.md`](MODEL.md) | El modelo de datos: entidades, reglas de borrado, fórmulas de presupuesto, sincronización y las decisiones de diseño con su porqué |
+| [`CLAUDE.md`](CLAUDE.md) | Las convenciones de código y de pruebas, y cómo está organizado el código |
 
 ## Stack
-
-### En el repo
 
 - **Frontend:** React 19 + TypeScript + Vite
 - **Estilos:** Tailwind CSS v4, vía `@tailwindcss/vite` (sin `tailwind.config`)
@@ -28,33 +43,13 @@ Estos archivos son la fuente de verdad. Léelos antes de implementar cualquier f
 - **Formularios:** React Hook Form + Zod
 - **Router:** React Router v7
 - **Fechas:** date-fns
-- **Backend / Auth / Realtime:** Supabase (Postgres)
+- **Datos locales:** Dexie sobre IndexedDB
+- **Nube y cuentas:** Supabase (Postgres con RLS)
 - **Android:** Capacitor 8, con notificaciones push por Firebase Cloud Messaging
 
-### Planificado
+La aplicación trabaja siempre contra la réplica de IndexedDB, y sincroniza después con Supabase. La sincronización es propia y no un motor de terceros: los datos de un usuario caben enteros en el dispositivo, y las reglas para resolver conflictos son del dominio (ver `MODEL.md`).
 
-- **Local-first:** réplica en IndexedDB y sincronización propia contra Supabase (RF12). No se usa un motor de sync de terceros: el volumen de datos de un usuario cabe entero en el cliente, y las reglas de resolución de conflictos son específicas del dominio (ver `MODEL.md`).
-- **Instalable:** PWA, para no depender de las tiendas de aplicaciones.
-- **Desktop (Tauri):** solo si aparece una necesidad nativa concreta. No es requisito de ningún RF.
-
-## Requisitos funcionales
-
-Ordenados por orden de desarrollo. Los criterios de aceptación de cada uno están en [`FEATURES.md`](FEATURES.md).
-
-- [ ] RF1 — Crear cuenta / identificarse
-- [ ] RF2 — Gestionar cuentas bancarias
-- [ ] RF3 — Gestionar tipos de transacción
-- [ ] RF4 — Gestionar transacciones
-- [ ] RF5 — Registrar traspasos entre cuentas
-- [ ] RF6 — Visualizar movimientos vs. presupuesto
-- [ ] RF7 — Gestionar transacciones recurrentes
-- [ ] RF8 — Gestionar personas
-- [ ] RF9 — Gestionar deudas
-- [ ] RF10 — Gestionar ahorros
-- [ ] RF11 — Gestionar múltiples monedas
-- [ ] RF12 — Sincronizar datos entre dispositivos
-
-RF6 es el primer punto en que la aplicación es útil: RF1 a RF5 construyen la base para llegar ahí.
+Sin implementar: instalarla como PWA, y una versión de escritorio con Tauri, solo si aparece una necesidad nativa concreta.
 
 ## Setup local
 
@@ -64,7 +59,7 @@ RF6 es el primer punto en que la aplicación es útil: RF1 a RF5 construyen la b
 npm install
 ```
 
-2. Copiar `.env.example` a `.env` y completar con las credenciales de Supabase.
+2. Opcional: copiar `.env.example` a `.env` y completar con las credenciales de Supabase. Sin ellas la aplicación funciona en modo local, sin cuentas.
 
 3. Correr en modo desarrollo:
 
@@ -82,9 +77,11 @@ npm run lint:fix      # eslint --fix
 npm run test          # vitest: unitarios, persistencia e integración
 npm run test:watch    # vitest en modo watch, mientras desarrollas
 npm run test:coverage # cobertura, para mirar qué quedó sin cubrir
-npm run test:e2e      # playwright: RF1 en un navegador real
+npm run test:e2e      # playwright: el modo local, en un navegador real
+npm run test:e2e:cloud # playwright: dos dispositivos contra el stack local (necesita `supabase start`)
 npm run format        # prettier --write .
 npm run check         # tipos + lint + formato + tests
+npm run audit         # falla con una vulnerabilidad alta o crítica en las dependencias
 npm run preview       # preview del build
 npm run android:sync  # build de la web y copia al proyecto de Android
 ```
@@ -93,19 +90,25 @@ El estilo lo define Prettier (4 espacios, comillas dobles, punto y coma) y las r
 
 ## Testing
 
-Cinco capas, de la más rápida a la más lenta:
+De la más rápida a la más lenta:
 
 | Capa | Herramienta | Qué cubre |
 |---|---|---|
-| Unitaria | Vitest | Esquemas Zod, generación de ids y marcas de tiempo, detección de moneda y zona horaria |
-| Persistencia | Vitest + `fake-indexeddb` | Esquema y versiones de Dexie, repositorios, borrado lógico |
-| Integración | Vitest + Testing Library | El store de sesión contra la réplica real, los formularios y los guards de ruta |
-| End-to-end | Playwright | RF1 en Chromium: onboarding, persistencia tras recargar, guards y modo sin conexión |
-| Base de datos | pgTAP (`supabase test db`) | Políticas RLS: que una cuenta no pueda ver ni tocar las filas de otra |
+| Unitaria | Vitest | Las reglas y los cálculos de `src/lib`: montos, fechas, presupuestos, facturaciones, cuotas y ahorros |
+| Persistencia | Vitest + `fake-indexeddb` | Esquema y versiones de Dexie, repositorios, borrado y purgado |
+| Integración | Vitest + Testing Library | Los stores contra la réplica real, la sincronización y las pantallas |
+| End-to-end local | Playwright | Cada requisito sin cuenta, en Chromium |
+| Base de datos | pgTAP | Las políticas RLS, los triggers y lo que se comparte entre usuarios |
+| End-to-end con la nube | Playwright | Dos dispositivos, y dos usuarios conectados, contra un Supabase real |
 
-Los tests viven junto al código que cubren (`src/**/*.test.ts`), el end-to-end en [`e2e/`](e2e) y el de RLS en [`supabase/tests/`](supabase/tests).
+Los tests viven junto al código que cubren (`src/**/*.test.ts`), los end-to-end en [`e2e/`](e2e) y [`e2e/cloud/`](e2e/cloud), y los de la base en [`supabase/tests/`](supabase/tests).
 
-Las tres primeras capas están dentro de `npm run check`. Las otras dos se corren aparte porque son lentas y necesitan algo instalado: Playwright levanta el servidor de Vite en modo `test` (lee [`.env.test`](.env.test), sin credenciales, para que el camino local no dependa del `.env` de nadie) y `supabase test db` necesita Docker. Ambas corren en CI en cada push y pull request, junto con `npm run check` ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
+Las tres primeras capas están dentro de `npm run check`. Las demás se corren aparte:
+
+- `npm run test:e2e` levanta Vite en modo `test`, que lee [`.env.test`](.env.test), sin credenciales, para no depender del `.env` de nadie.
+- `supabase test db` y `npm run test:e2e:cloud` necesitan Docker y `supabase start`.
+
+Todas corren en CI en cada pull request ([`ci.yml`](.github/workflows/ci.yml)), y `master` solo acepta un pull request que las pase.
 
 ## Vulnerabilidades en las dependencias
 

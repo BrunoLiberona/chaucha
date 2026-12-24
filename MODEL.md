@@ -2,8 +2,6 @@
 
 Estado actual del modelo que soporta los requisitos de [FEATURES.md](FEATURES.md). Este documento es la fuente de verdad; se actualiza cuando el modelo cambia.
 
-`UML-initial.png` es el punto de partida histórico y no refleja el estado actual. Se conserva como referencia de dónde arrancó el diseño.
-
 ## Convenciones
 
 Aplican a todas las entidades y no se repiten en las definiciones:
@@ -277,6 +275,7 @@ TransactionType
   color: String
   kind: TypeKind
   isSystem: Boolean
+  isImplicit: Boolean
 ```
 
 `kind` es imprescindible para RF6: la lista por defecto de RF3 mezcla gastos (Mercadería), ingresos (Sueldo, Intereses y reajustes) y traspasos (Traspaso, Giro, Ahorro), y sin distinguirlos el cálculo de presupuesto vs. gasto no cierra. Solo los tipos `EXPENSE` participan en presupuestos.
@@ -364,6 +363,7 @@ Account
   installmentRelease: InstallmentRelease?
   setAsideAccountId: Account? [FK]
   countsInSurplus: Boolean
+  capitalFactor: Number            // fracción de más que el banco retiene de las compras con interés; 0 si no aplica (decisión 136)
 ```
 
 Los campos nullable aplican según `type`:
@@ -515,6 +515,8 @@ Debt
   originId: TransactionItem? [FK]  // ítem del que nació la deuda
   originDebtId: Debt? [FK]         // deuda inversa generada por un pago en exceso
   lines: DebtLine[]                // detalle opcional; con líneas, amount es su suma (decisión 166)
+  termsAt: Date?                   // sella las condiciones, que son de quien la creó (decisión 114)
+  decisionAt: Date?                // sella la respuesta, que es del otro lado (decisión 114)
 ```
 
 `lines` es el detalle de la deuda (decisión 166): cada línea lleva `name` y `amount` positivo en la moneda de la deuda, y cuando hay alguna `amount` es su suma. Es del dueño de la fila: no viaja al espejo de una deuda compartida, y una deuda adjudicada no tiene, porque su detalle está en su transacción.

@@ -18,7 +18,8 @@ Aplicación personal de finanzas: gastos, ingresos, deudas entre personas, trans
 - **Estilos:** Tailwind CSS v4 (vía `@tailwindcss/vite`, sin `tailwind.config`)
 - **Estado:** Zustand
 - **Formularios:** React Hook Form + Zod
-- **Backend / Auth / Realtime:** Supabase (Postgres)
+- **Réplica local:** Dexie sobre IndexedDB
+- **Backend / Auth:** Supabase (Postgres)
 - **Router:** React Router v7
 - **Fechas:** date-fns
 
@@ -52,7 +53,7 @@ Requiere `.env` con `VITE_SUPABASE_URL` y `VITE_SUPABASE_ANON_KEY` (ver `.env.ex
 
 **Todos los comentarios y JSDoc en archivos de código van en inglés.** El español queda reservado para los `.md` (`README.md`, `FEATURES.md`, `MODEL.md`, este archivo) y para los textos que ve el usuario en la interfaz. Aplica a `.ts`, `.tsx`, `.js`, `.sql` y archivos de configuración.
 
-**Al terminar cualquier cambio de código hay que correr `npm run check`.** Cubre tipos, ESLint y Prettier de una sola pasada.
+**Al terminar cualquier cambio de código hay que correr `npm run check`.** Cubre tipos, ESLint, Prettier y Vitest de una sola pasada.
 
 Sobre qué corregir de lo que reporte: **solo lo que sea consecuencia del cambio recién hecho.** Si el check alerta de algo preexistente o ajeno al trabajo en curso, se informa y se deja anotado, pero no se arregla sobre la marcha: mezclar un arreglo no relacionado con la funcionalidad en desarrollo ensucia el diff y hace imposible revisar ninguna de las dos cosas.
 
@@ -109,9 +110,8 @@ Estos dos archivos son la **fuente de verdad**. Léelos antes de implementar cua
 
 | Archivo | Contiene |
 |---|---|
-| `FEATURES.md` | Los 12 requisitos funcionales con sus criterios de aceptación, **ordenados por orden de desarrollo** y con tabla de dependencias |
+| `FEATURES.md` | Los 13 requisitos funcionales con sus criterios de aceptación, **ordenados por orden de desarrollo** y con tabla de dependencias |
 | `MODEL.md` | El modelo de datos completo: entidades, enumeraciones, reglas de borrado, fórmulas de presupuesto, sincronización y resolución de conflictos, y las decisiones de diseño con su justificación |
-| `UML-initial.png` | Punto de partida histórico. **No refleja el estado actual**, se conserva solo como referencia |
 
 ### Convenciones de estos documentos
 
