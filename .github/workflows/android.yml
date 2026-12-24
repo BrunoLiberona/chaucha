@@ -18,6 +18,14 @@ on:
             - "vite.config.ts"
             - "capacitor.config.json"
             - ".github/workflows/android.yml"
+    # A pull request that touches the native side builds the APK too, without
+    # publishing it, so what breaks it shows up before merging.
+    pull_request:
+        paths:
+            - "android/**"
+            - "package-lock.json"
+            - "capacitor.config.json"
+            - ".github/workflows/android.yml"
     workflow_dispatch:
 
 # One release per commit, and a newer push does not cancel an older build.
@@ -30,6 +38,8 @@ permissions:
 jobs:
     apk:
         name: compilar y publicar
+        # A pull request from a fork has no secrets to sign with.
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         runs-on: ubuntu-latest
         steps:
             # The whole history: the APK's versionCode is the commit count.
@@ -55,38 +65,53 @@ jobs:
             - run: npm ci
 
             # The cloud the app talks to, the Firebase config that turns push
-            # on, and the key every APK so far was signed with: without the
-            # same key, the phone refuses to install it over the last one.
+            # on, and the app's signing key (decision 171): without the same
+            # key, the phone refuses to install it over the last one.
             - name: Configuración y firma
               env:
                   VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
                   VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
                   GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-                  ANDROID_DEBUG_KEYSTORE: ${{ secrets.ANDROID_DEBUG_KEYSTORE }}
+                  ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
               run: |
                   test -n "$VITE_SUPABASE_URL" && test -n "$VITE_SUPABASE_ANON_KEY"
-                  test -n "$GOOGLE_SERVICES_JSON" && test -n "$ANDROID_DEBUG_KEYSTORE"
+                  test -n "$GOOGLE_SERVICES_JSON" && test -n "$ANDROID_KEYSTORE"
                   printf 'VITE_SUPABASE_URL=%s\nVITE_SUPABASE_ANON_KEY=%s\n' \
                       "$VITE_SUPABASE_URL" "$VITE_SUPABASE_ANON_KEY" > .env
                   echo "$GOOGLE_SERVICES_JSON" | base64 --decode > android/app/google-services.json
-                  mkdir -p ~/.android
-                  echo "$ANDROID_DEBUG_KEYSTORE" | base64 --decode > ~/.android/debug.keystore
+                  echo "$ANDROID_KEYSTORE" | base64 --decode > "$RUNNER_TEMP/chaucha.keystore"
 
             - run: npm run android:sync
 
             - name: Compilar el APK
               working-directory: android
-              run: ./gradlew assembleDebug --no-daemon
+              env:
+                  ANDROID_KEYSTORE_FILE: ${{ runner.temp }}/chaucha.keystore
+                  ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+              run: ./gradlew assembleRelease --no-daemon
 
-            # Named after its version, as the phone shows it in Settings > Apps.
+            # An APK signed with another key would not install over the last
+            # one, and the invitations would stop opening in the app.
+            - name: Verificar la firma
+              run: |
+                  apk=android/app/build/outputs/apk/release/app-release.apk
+                  tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+                  digest=$("$tools/apksigner" verify --print-certs "$apk" \
+                      | grep -oiE 'SHA-256 digest: [0-9a-f]{64}' | head -1 | cut -d' ' -f3)
+                  tr -d ':' < public/.well-known/assetlinks.json | grep -qi "\"$digest\""
+                  if "$tools/aapt2" dump badging "$apk" | grep application-debuggable; then exit 1; fi
+
+            # The file is always named the same: `/descargar` links to the one
+            # of the latest release. The version is in the release's title.
             - name: Publicar el release
+              if: github.event_name != 'pull_request'
               env:
                   GH_TOKEN: ${{ github.token }}
               run: |
                   count=$(git rev-list --count HEAD)
                   hash=$(git rev-parse --short HEAD)
-                  apk="chaucha-1.${count}-${hash}.apk"
-                  mv android/app/build/outputs/apk/debug/app-debug.apk "$apk"
+                  apk="chaucha.apk"
+                  mv android/app/build/outputs/apk/release/app-release.apk "$apk"
                   # Running the same commit again replaces its APK.
                   if gh release view "android-${count}" > /dev/null 2>&1; then
                       gh release upload "android-${count}" "$apk" --clobber

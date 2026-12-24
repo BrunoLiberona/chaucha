@@ -125,15 +125,16 @@ La app es el mismo build de la web empaquetado con Capacitor en un APK (decisió
 
 ### Desde GitHub
 
-Cada merge a `master` que cambia lo que va dentro del APK (`src/`, `public/`, `assets/`, `android/`, `index.html`, las dependencias o la configuración de Vite y Capacitor) lo compila el workflow [`android.yml`](.github/workflows/android.yml), y lo deja como un release `android-<versión>` con el APK `chaucha-1.<versión>-<commit>.apk`. Desde el teléfono, con la sesión de GitHub iniciada (el repo es privado), se abre la pestaña *Releases* del repo y se descarga el último. También se puede lanzar a mano desde *Actions → APK de Android → Run workflow*.
+Cada merge a `master` que cambia lo que va dentro del APK (`src/`, `public/`, `assets/`, `android/`, `index.html`, las dependencias o la configuración de Vite y Capacitor) lo compila el workflow [`android.yml`](.github/workflows/android.yml), y lo deja como un release `android-<versión>` con el APK `chaucha.apk`. Se descarga desde [chaucha.vercel.app/descargar](https://chaucha.vercel.app/descargar), sin cuenta de GitHub: la página enlaza siempre al del último release. Un pull request que toca lo nativo (`android/`, las dependencias, Capacitor o el workflow) también lo compila, sin publicarlo. También se puede lanzar a mano desde *Actions → APK de Android → Run workflow*.
 
-El workflow usa lo mismo que una compilación local:
+El workflow usa:
 
 | En GitHub | Qué es |
 |---|---|
 | Variable `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY` | El proyecto de Supabase, como en `.env` (son públicas: van en la web) |
 | Secreto `GOOGLE_SERVICES_JSON` | `android/app/google-services.json` en base64 |
-| Secreto `ANDROID_DEBUG_KEYSTORE` | `~/.android/debug.keystore` en base64: la clave con que se firmaron todos los APK |
+| Secreto `ANDROID_KEYSTORE` | La clave de firma de la app (`chaucha.keystore`) en base64 |
+| Secreto `ANDROID_KEYSTORE_PASSWORD` | Su contraseña |
 
 Si la clave o la config de Firebase cambian, se cargan de nuevo con `base64 -w0 <archivo> | gh secret set <NOMBRE>`.
 
@@ -148,10 +149,10 @@ cd android && ./gradlew assembleDebug # deja el APK en android/app/build/outputs
 
 `android/local.properties` dice dónde está el SDK (`sdk.dir=C:/Users/<usuario>/AppData/Local/Android/Sdk`, con barras normales). No se versiona.
 
-El APK se instala copiándolo al teléfono y abriéndolo (hay que permitir instalar apps de fuentes desconocidas), o con `adb install -r` con el teléfono conectado por USB y la depuración activada. Se instala encima del anterior sin perder datos.
+El APK se instala copiándolo al teléfono y abriéndolo (hay que permitir instalar apps de fuentes desconocidas), o con `adb install -r` con el teléfono conectado por USB y la depuración activada. Este APK es para probar: va firmado con la clave de debug de este equipo, así que Android no lo instala encima del publicado, ni al revés. Conviene usarlo en un emulador.
 
-- **Firma:** va firmado con la clave de debug (`~/.android/debug.keystore`), la misma en este equipo y en el secreto del workflow. Android acepta un APK encima de otro solo si los firma la misma clave, así que esa clave se respalda y no se regenera. Con otra clave habría que desinstalar la app, y con ella se perdería lo que no haya subido a la nube.
-- **Enlaces de la app (App Links):** un enlace de invitación (`https://chaucha.vercel.app/conectar#…`) se abre en la app si está instalada (decisión 159). Android lo verifica contra `public/.well-known/assetlinks.json`, que lleva la huella SHA-256 de esa misma clave (`keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android`). Si la clave cambiara, la huella también: sin actualizarla, los enlaces siguen abriendo el navegador.
+- **Firma:** el APK publicado va firmado con la clave propia de la app (decisión 171), que existe solo en los secretos del workflow y en el respaldo de quien la administra, nunca en el repo. Android acepta un APK encima de otro solo si los firma la misma clave: si se pierde, hay que desinstalar la app para instalar otra, y con ella se pierde lo que no haya subido a la nube. Los secretos de GitHub no se pueden volver a leer, así que el respaldo es la única copia recuperable. Para firmar uno en un equipo, `ANDROID_KEYSTORE_FILE` y `ANDROID_KEYSTORE_PASSWORD` en el entorno y `./gradlew assembleRelease`.
+- **Enlaces de la app (App Links):** un enlace de invitación (`https://chaucha.vercel.app/conectar#…`) se abre en la app si está instalada (decisión 159). Android lo verifica contra `public/.well-known/assetlinks.json`, que lleva la huella SHA-256 de la clave (`keytool -list -v -keystore chaucha.keystore`), y el workflow falla si el APK no va firmado con una de las que están ahí. La segunda huella es la de la clave de debug con que se firmaron los APK hasta el 1.347; se quita cuando nadie los use.
 - **Versión:** sale de git (`android/app/build.gradle`). `versionCode` es la cantidad de commits y `versionName` lleva el commit, por ejemplo `1.290 (cd219dc)`. En el teléfono se ve en *Ajustes → Apps → Chaucha*. Un APK de un commit más nuevo siempre se instala encima. Uno más viejo no, porque Android no deja bajar de versión.
 
 ### Cuándo hace falta un APK nuevo

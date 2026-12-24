@@ -19,6 +19,7 @@ import Contacts from "./routes/Contacts";
 import Dashboard from "./routes/Dashboard";
 import DebtEditor from "./routes/DebtEditor";
 import Debts from "./routes/Debts";
+import Download from "./routes/Download";
 import ForgotPassword from "./routes/ForgotPassword";
 import InstallmentEditor from "./routes/InstallmentEditor";
 import Installments from "./routes/Installments";
@@ -292,6 +293,8 @@ function App(): JSX.Element {
                     {/* Unguarded: the recovery link may open on a device with no user yet,
                         and the screen itself tells a valid link from an expired one. */}
                     <Route path="/restablecer" element={<ResetPassword />} />
+                    {/* Unguarded: it is shared with people who do not use the app yet. */}
+                    <Route path="/descargar" element={<Download />} />
                     <Route
                         element={
                             <RequireUser>

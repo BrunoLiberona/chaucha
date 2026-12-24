@@ -5,6 +5,7 @@
             "namespace": "android_app",
             "package_name": "app.chaucha",
             "sha256_cert_fingerprints": [
+                "19:5D:A5:B8:85:47:9D:05:4B:A9:62:93:37:28:77:BF:83:6D:EE:3B:60:EF:F3:14:94:68:79:B0:CA:82:01:1E",
                 "AD:73:B0:77:0E:5B:F1:98:EE:67:EB:28:91:CB:07:0F:7D:0E:EC:03:31:A6:6B:06:C7:0D:10:15:5A:84:AF:94"
             ]
         }
