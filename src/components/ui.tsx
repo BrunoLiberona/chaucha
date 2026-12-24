@@ -1,10 +1,11 @@
 import type { JSX } from "react";
 import type { InputHTMLAttributes, ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import type { LinkProps, To } from "react-router-dom";
 import { formatMoney, signedMoney } from "../lib/money";
 import { BACK } from "../lib/scroll";
 import type { Tone } from "../lib/styles";
+import { stepsBack, useOrigin } from "../lib/visits";
 import type { Currency } from "../types";
 
 /**
@@ -38,14 +39,30 @@ export function PageHeader({
 }
 
 /**
- * The "Volver" link of a screen that opens from another. It carries `BACK`
- * unless told otherwise, so the screen it goes to opens where it was left.
+ * The "Volver" link of a screen that opens from another. It goes to the one
+ * it was opened from, which opens where it was left, and to `to` only when
+ * there is none (decision 168). It steps back in the history instead of adding
+ * to it, so the phone's back button does not open again what was just left.
  */
-export function BackLink({ state, ...props }: Omit<LinkProps, "children">): JSX.Element {
+export function BackLink({ to, onClick }: Pick<LinkProps, "to" | "onClick">): JSX.Element {
+    const navigate = useNavigate();
+    const origin = useOrigin();
+
     return (
         <Link
-            {...props}
-            state={(state as unknown) ?? BACK}
+            to={origin ?? to}
+            replace
+            state={BACK}
+            onClick={(event) => {
+                onClick?.(event);
+
+                // Opening it in another tab is left to the browser.
+                const modified = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+                const steps = stepsBack();
+                if (event.defaultPrevented || modified || steps === null) return;
+                event.preventDefault();
+                void navigate(steps);
+            }}
             className="-ml-1 inline-flex items-center gap-1 rounded-md px-1 py-1 text-sm font-medium text-ink-soft transition hover:text-ink focus-visible:outline-2 focus-visible:outline-primary"
         >
             <svg

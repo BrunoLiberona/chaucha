@@ -9,7 +9,7 @@ import {
     type UseFormSetValue,
 } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import {
     Alert,
     AmountInput,
@@ -42,6 +42,7 @@ import {
 } from "../lib/schemas";
 import { dayToTimestamp, hasBreakdown, latestRate, timestampToDay } from "../lib/transactions";
 import { TYPE_KIND_LABELS, selectableTypes, typeLabel } from "../lib/transactionTypes";
+import { origin, useLeave } from "../lib/visits";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useContacts } from "../stores/contacts";
@@ -250,8 +251,8 @@ export default function TransactionEditor(): JSX.Element | null {
     const items = transactions.flatMap((candidate) => candidate.items);
     const lastRate = (currency: string): number | null => latestRate(items, currency);
 
-    // A payment of a debt is edited as part of it: it goes back there, where
-    // what is left shows, and not to the list of movements.
+    // A payment of a debt is edited as part of it: opened directly, it goes
+    // back there, where what is left shows, and not to the list of movements.
     const paidDebt = transaction?.paidDebtId ? debt : undefined;
     const home = paidDebt ? `/deudas/${paidDebt.id}` : null;
 
@@ -454,7 +455,8 @@ export default function TransactionEditor(): JSX.Element | null {
  * The transaction's properties. A single category and amount by default; the
  * breakdown into items shows only when the user asks for it, or when the
  * transaction already has one. A debt's payment stays in the debt's currency
- * and moves money the way the debt goes; once saved, it goes back to `home`.
+ * and moves money the way the debt goes; once saved, it goes back to
+ * where it was opened from, or to `home`.
  */
 function TransactionForm({
     transaction,
@@ -481,7 +483,7 @@ function TransactionForm({
     lastRate: (currency: string) => number | null;
     carried: Carried;
 }): JSX.Element {
-    const navigate = useNavigate();
+    const leave = useLeave();
     const create = useTransactions((s) => s.create);
     const update = useTransactions((s) => s.update);
     const pay = useRecurring((s) => s.pay);
@@ -595,7 +597,7 @@ function TransactionForm({
     }
 
     /**
-     * Stores the transaction and goes back to the list. An unchanged day keeps
+     * Stores the transaction and leaves the form. An unchanged day keeps
      * the stored instant, so editing the name does not move it within the day.
      */
     async function onSubmit(values: TransactionValues): Promise<void> {
@@ -616,36 +618,40 @@ function TransactionForm({
         };
         try {
             if (payable?.purchase) {
-                // Back to the purchase, which shows what is left.
+                // Back to the purchase or the statement, which show what is left.
                 await confirmCuota(payable.occurrence.id, input);
                 await loadStatements();
-                await navigate(`/cuotas/${payable.purchase.id}`);
+                await leave.back(`/cuotas/${payable.purchase.id}`);
                 return;
             }
             if (payable) {
                 // Back to the occurrences, where the next one to pay is.
                 await pay(payable.occurrence.id, input);
-                await navigate(backTo("/recurrentes"));
+                await leave.back(backTo("/recurrentes"));
                 return;
             }
             if (debt && !transaction) {
                 // Back to the debt, which shows what is left.
                 await payDebt(debt.id, input);
-                await navigate(`/deudas/${debt.id}`);
+                await leave.back(`/deudas/${debt.id}`);
                 return;
             }
             if (transaction) await update(transaction.id, input);
             else await create(input);
             await loadStatements();
-            if (home) {
-                await navigate(home);
+
+            // An edited one goes back to where it was opened from.
+            const from = origin()?.pathname ?? home;
+            if (transaction && from !== null && from !== "/movimientos") {
+                await leave.back(home ?? backTo("/movimientos"));
                 return;
             }
-            // Back to the list as the user left it, on the month it landed in,
+
+            // To the list as the user left it, on the month it landed in,
             // which may not be the current one.
             const search = rememberedSearch("/movimientos");
             search.set("mes", values.day.slice(0, 7));
-            await navigate(backTo("/movimientos", search));
+            await leave.to(backTo("/movimientos", search));
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo guardar");
         }
@@ -1484,20 +1490,23 @@ function DeleteTransaction({
     home: string | null;
     shared: number;
 }): JSX.Element {
-    const navigate = useNavigate();
+    const leave = useLeave();
     const remove = useTransactions((s) => s.remove);
     const [confirming, setConfirming] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
 
     /**
-     * Deletes the transaction and goes back to the list, or to the debt it
-     * paid.
+     * Deletes the transaction and goes back to where it was opened from.
      */
     async function confirm(): Promise<void> {
         setFailure(null);
         try {
             await remove(transaction.id);
-            await navigate(home ?? backTo("/movimientos"));
+
+            // A debt adjudicated from it is gone too, and is not gone back to.
+            const orphan = home === null && (origin()?.pathname.startsWith("/deudas/") ?? false);
+            if (orphan) await leave.to(backTo("/movimientos"));
+            else await leave.back(home ?? backTo("/movimientos"));
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo eliminar");
         }

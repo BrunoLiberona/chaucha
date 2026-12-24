@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import { useEffect, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import {
     Alert,
     AmountInput,
@@ -60,6 +60,7 @@ import type {
 } from "../types";
 import { BackLink, PageHeader, PencilIcon, Segmented, TrashIcon } from "../components/ui";
 import { buttonClass } from "../lib/styles";
+import { useLeave } from "../lib/visits";
 
 /**
  * RF10: registering a saving (`/ahorros/nuevo`), or seeing, editing, pausing
@@ -522,7 +523,7 @@ function SavingForm({
     items: TransactionItem[];
     user: User;
 }): JSX.Element {
-    const navigate = useNavigate();
+    const leave = useLeave();
     const create = useSavings((s) => s.create);
     const update = useSavings((s) => s.update);
     const [failure, setFailure] = useState<string | null>(null);
@@ -561,14 +562,19 @@ function SavingForm({
     }
 
     /**
-     * Stores the saving and goes back to the list.
+     * Stores the saving: a new one goes to the list, an edited one back to
+     * where it was opened from.
      */
     async function onSubmit(values: SavingValues): Promise<void> {
         setFailure(null);
         try {
-            if (saving) await update(saving.id, values);
-            else await create(values);
-            await navigate("/ahorros");
+            if (saving) {
+                await update(saving.id, values);
+                await leave.back("/ahorros");
+            } else {
+                await create(values);
+                await leave.to("/ahorros");
+            }
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo guardar");
         }
@@ -850,19 +856,19 @@ function toFormValues(
  * occurrences with it.
  */
 function DeleteSaving({ saving }: { saving: SavingSchedule }): JSX.Element {
-    const navigate = useNavigate();
+    const leave = useLeave();
     const remove = useSavings((s) => s.remove);
     const [confirming, setConfirming] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
 
     /**
-     * Deletes the saving and goes back to the list.
+     * Deletes the saving and goes back to where it was opened from.
      */
     async function confirm(): Promise<void> {
         setFailure(null);
         try {
             await remove(saving.id);
-            await navigate("/ahorros");
+            await leave.back("/ahorros");
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo eliminar");
         }

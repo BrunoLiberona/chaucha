@@ -119,6 +119,10 @@ test("holds the purchase, confirms a cuota in its statement and frees what it pa
     await expect(page.getByRole("textbox", { name: /^Fecha/ })).toHaveValue("05/11/2026");
     await page.getByLabel("Monto (CLP)").fill("110.000");
     await page.getByRole("button", { name: "Registrar pago" }).click();
+    // Back to the statement it was confirmed from.
+    await expect(page).toHaveURL(/\/facturaciones\/.+$/);
+    await page.goto("/cuotas");
+    await page.getByRole("link", { name: /Televisor/ }).click();
     await expect(page).toHaveURL(/\/cuotas\/.+$/);
     await expect(page.getByRole("main").getByRole("listitem").first()).toContainText("Confirmada");
 
@@ -254,7 +258,8 @@ test("a purchase split with someone shows on their page what each cuota will owe
         .click();
     await page.getByLabel("Monto (CLP)").fill("110.000");
     await page.getByRole("button", { name: "Registrar pago" }).click();
-    await expect(page).toHaveURL(/\/cuotas\/.+$/);
+    // Back to the statement it was confirmed from.
+    await expect(page).toHaveURL(/\/facturaciones\/.+$/);
     await page.goto("/personas");
     await page.getByRole("link", { name: /Ana/ }).click();
     await expect(list.getByRole("listitem")).toHaveCount(2);

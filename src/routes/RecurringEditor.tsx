@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import { useEffect, useState } from "react";
 import { useForm, useWatch, type Control } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
     Alert,
     AmountInput,
@@ -23,6 +23,7 @@ import { RECURRENCE_LABELS, isScheduledOnce } from "../lib/recurrence";
 import { recurringSchema, type RecurringFormValues, type RecurringValues } from "../lib/schemas";
 import { latestRate, timestampToDay } from "../lib/transactions";
 import { TYPE_KIND_LABELS, selectableTypes, typeLabel } from "../lib/transactionTypes";
+import { origin, useLeave } from "../lib/visits";
 import { useAccounts } from "../stores/accounts";
 import { useContacts } from "../stores/contacts";
 import { useRecurring } from "../stores/recurring";
@@ -260,7 +261,7 @@ function RecurringForm({
     home: string;
     once: boolean;
 }): JSX.Element {
-    const navigate = useNavigate();
+    const leave = useLeave();
     const create = useRecurring((s) => s.create);
     const update = useRecurring((s) => s.update);
     const [failure, setFailure] = useState<string | null>(null);
@@ -312,7 +313,12 @@ function RecurringForm({
         try {
             if (recurring) await update(recurring.id, values);
             else await create(values);
-            await navigate(home);
+
+            // A new one shows in either tab of its section, so it goes back to
+            // the one it was created from; from anywhere else, to its list.
+            const tabs = ["/recurrentes", "/recurrentes/todas"];
+            if (recurring ?? tabs.includes(origin()?.pathname ?? "")) await leave.back(home);
+            else await leave.to(home);
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo guardar");
         }
@@ -639,7 +645,7 @@ function DeleteRecurring({
     home: string;
     once: boolean;
 }): JSX.Element {
-    const navigate = useNavigate();
+    const leave = useLeave();
     const remove = useRecurring((s) => s.remove);
     const [confirming, setConfirming] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
@@ -651,7 +657,7 @@ function DeleteRecurring({
         setFailure(null);
         try {
             await remove(recurring.id);
-            await navigate(home);
+            await leave.back(home);
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo eliminar");
         }

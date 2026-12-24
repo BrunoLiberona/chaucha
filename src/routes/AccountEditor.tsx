@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import { useEffect, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import {
     Alert,
     AmountInput,
@@ -34,6 +34,7 @@ import { INSTALLMENT_RELEASE_LABELS } from "../lib/installments";
 import { amountToText, formatAmountInput, formatMoney, parseAmount } from "../lib/money";
 import { accountSchema, type AccountFormValues, type AccountValues } from "../lib/schemas";
 import { timestampToDay } from "../lib/transactions";
+import { useLeave } from "../lib/visits";
 import type { TransactionWithItems } from "../repositories/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useHoldings, useInstallments } from "../stores/installments";
@@ -173,7 +174,7 @@ function AccountForm({
     holdings: Holdings;
     timezone: string;
 }): JSX.Element {
-    const navigate = useNavigate();
+    const leave = useLeave();
     const create = useAccounts((s) => s.create);
     const update = useAccounts((s) => s.update);
     const [failure, setFailure] = useState<string | null>(null);
@@ -267,7 +268,7 @@ function AccountForm({
         try {
             if (account) await update(account.id, { ...values, ...opening });
             else await create({ ...values, ...opening });
-            await navigate("/cuentas");
+            await leave.back("/cuentas");
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo guardar");
         }
@@ -654,19 +655,19 @@ function Derivation({
  * Logical deletion, behind a confirmation that says what it keeps.
  */
 function DeleteAccount({ account }: { account: Account }): JSX.Element {
-    const navigate = useNavigate();
+    const leave = useLeave();
     const remove = useAccounts((s) => s.remove);
     const [confirming, setConfirming] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
 
     /**
-     * Deletes the account and goes back to the list, where it shows as deleted.
+     * Deletes the account and goes back to where it was opened from.
      */
     async function confirm(): Promise<void> {
         setFailure(null);
         try {
             await remove(account.id);
-            await navigate("/cuentas");
+            await leave.back("/cuentas");
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo eliminar");
         }

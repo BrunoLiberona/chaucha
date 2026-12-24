@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import { useEffect, useState } from "react";
 import { useForm, useWatch, type Control } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import {
     Alert,
     AmountInput,
@@ -38,6 +38,7 @@ import {
 import { closingDate } from "../lib/statements";
 import { timestampToDay } from "../lib/transactions";
 import { selectableTypes, typeLabel } from "../lib/transactionTypes";
+import { useLeave } from "../lib/visits";
 import { useAccounts } from "../stores/accounts";
 import { useContacts } from "../stores/contacts";
 import { useHoldings, useInstallments } from "../stores/installments";
@@ -334,7 +335,7 @@ function InstallmentForm({
     statements: CreditStatement[];
     user: User;
 }): JSX.Element {
-    const navigate = useNavigate();
+    const leave = useLeave();
     const create = useInstallments((s) => s.create);
     const update = useInstallments((s) => s.update);
     const [failure, setFailure] = useState<string | null>(null);
@@ -406,14 +407,14 @@ function InstallmentForm({
     }
 
     /**
-     * Stores the purchase and goes back to the list.
+     * Stores the purchase: a new one goes to the list, an edited one stays.
      */
     async function onSubmit({ keepAvailable, ...values }: InstallmentValues): Promise<void> {
         setFailure(null);
         try {
             if (purchase) {
                 await update(purchase.id, values);
-                await navigate(`/cuotas/${purchase.id}`);
+                await leave.to(`/cuotas/${purchase.id}`);
             } else {
                 // Asked only of a purchase made before the card was registered.
                 const chosen = cards.find((candidate) => candidate.id === values.accountId);
@@ -422,7 +423,7 @@ function InstallmentForm({
                     ...values,
                     keepAvailable: keepAvailable && values.purchaseDate < registered,
                 });
-                await navigate("/cuotas");
+                await leave.to("/cuotas");
             }
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo guardar");
@@ -770,19 +771,19 @@ function toFormValues(
  * Deleting a purchase, behind a confirmation that says what it keeps.
  */
 function DeleteInstallment({ purchase }: { purchase: InstallmentPurchase }): JSX.Element {
-    const navigate = useNavigate();
+    const leave = useLeave();
     const remove = useInstallments((s) => s.remove);
     const [confirming, setConfirming] = useState(false);
     const [failure, setFailure] = useState<string | null>(null);
 
     /**
-     * Deletes the purchase and goes back to the list.
+     * Deletes the purchase and goes back to where it was opened from.
      */
     async function confirm(): Promise<void> {
         setFailure(null);
         try {
             await remove(purchase.id);
-            await navigate("/cuotas");
+            await leave.back("/cuotas");
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo eliminar");
         }

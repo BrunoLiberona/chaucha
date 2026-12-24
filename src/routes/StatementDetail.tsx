@@ -94,7 +94,7 @@ export default function StatementDetail(): JSX.Element | null {
 
     const statement = statements.find((candidate) => candidate.id === id);
     const card = accounts.find((account) => account.id === statement?.accountId);
-    if (!statement || !card || card.deletedAt) return <Navigate to="/cuentas" replace />;
+    if (!statement || !card || card.deletedAt) return <Navigate to="/facturaciones" replace />;
 
     const today = timestampToDay(new Date().toISOString(), user.timezone);
     const cuotas = pendingCuotas(statement, purchases, recurring, [
@@ -114,7 +114,8 @@ export default function StatementDetail(): JSX.Element | null {
     const own = payments.filter((payment) => payment.statementId === statement.id);
     const money = (amount: number): string => formatMoney(amount, card.currency);
 
-    // Back to the card's list when opened from it, or else to every card's
+    // Without a screen to go back to, as after a reload, "Volver" goes to the
+    // card's list when opened from it, or else to every card's
     // statements, on this one's card.
     const state: unknown = location.state;
     const fromList = typeof state === "object" && state !== null && "list" in state;

@@ -52,6 +52,7 @@ import {
     TrashIcon,
 } from "../components/ui";
 import { buttonClass } from "../lib/styles";
+import { useLeave } from "../lib/visits";
 
 /**
  * RF9: registering a debt (`/deudas/nueva`), or seeing, editing, paying,
@@ -818,7 +819,7 @@ function DebtForm({
     user: User;
     contactId: string | null;
 }): JSX.Element {
-    const navigate = useNavigate();
+    const leave = useLeave();
     const create = useDebts((s) => s.create);
     const update = useDebts((s) => s.update);
     const [message, setMessage] = useState<{ tone: "error" | "success"; text: string } | null>(
@@ -875,7 +876,8 @@ function DebtForm({
     ];
 
     /**
-     * Stores the debt: a new one goes back to the list, an edited one stays.
+     * Stores the debt: a new one goes to the list, or back to the person it
+     * was opened from, and an edited one stays.
      */
     async function onSubmit(values: DebtValues): Promise<void> {
         setMessage(null);
@@ -885,7 +887,8 @@ function DebtForm({
                 setMessage({ tone: "success", text: "Guardado" });
             } else {
                 await create(values);
-                await navigate(backTo("/deudas"));
+                if (contactId) await leave.back(backTo("/deudas"));
+                else await leave.to(backTo("/deudas"));
             }
         } catch (error) {
             setMessage({
@@ -1272,7 +1275,7 @@ function CloseDebt({
     types: TransactionType[];
     user: User;
 }): JSX.Element {
-    const navigate = useNavigate();
+    const leave = useLeave();
     const cancel = useDebts((s) => s.cancel);
     const remove = useDebts((s) => s.remove);
     const [confirming, setConfirming] = useState<"cancel" | "delete" | null>(null);
@@ -1300,7 +1303,7 @@ function CloseDebt({
                 setConfirming(null);
             } else {
                 await remove(debt.id);
-                await navigate(backTo("/deudas"));
+                await leave.back(backTo("/deudas"));
             }
         } catch (error) {
             setFailure(error instanceof Error ? error.message : "No se pudo completar");
