@@ -4,13 +4,18 @@ import { newestRead } from "../lib/reads";
 import type { Holdings } from "../lib/accounts";
 import { now } from "../lib/id";
 import { cuotaClosings, settledCuotas } from "../lib/installments";
-import { forgivenRests } from "../lib/statements";
+import { forgivenRests, pendingCuotas } from "../lib/statements";
 import { timestampToDay } from "../lib/transactions";
 import * as repository from "../repositories/installments";
 import type { InstallmentInput } from "../repositories/installments";
 import { ensureStatements } from "../repositories/statements";
 import type { TransactionInput, TransactionWithItems } from "../repositories/transactions";
-import type { InstallmentPurchase, RecurringSplit, ScheduledOccurrence } from "../types";
+import type {
+    CreditStatement,
+    InstallmentPurchase,
+    RecurringSplit,
+    ScheduledOccurrence,
+} from "../types";
 import { useAccounts } from "./accounts";
 import { useRecurring } from "./recurring";
 import { useSession } from "./session";
@@ -139,12 +144,15 @@ export function useHoldings(): Holdings {
 
     return useMemo(() => {
         const timezone = user?.timezone ?? "UTC";
+        const pendingOf = (statement: CreditStatement): ScheduledOccurrence[] =>
+            pendingCuotas(statement, purchases, recurring, [...occurrences, ...cuotas]);
         const settled = settledCuotas(
             accounts,
             cuotas,
             statements,
             transactions,
             payments,
+            pendingOf,
             timezone,
             timestampToDay(now(), timezone),
         );
@@ -154,6 +162,7 @@ export function useHoldings(): Holdings {
             statements,
             transactions,
             payments,
+            pendingOf,
             timezone,
             timestampToDay(now(), timezone),
         );

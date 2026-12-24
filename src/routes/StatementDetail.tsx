@@ -97,22 +97,21 @@ export default function StatementDetail(): JSX.Element | null {
     if (!statement || !card || card.deletedAt) return <Navigate to="/cuentas" replace />;
 
     const today = timestampToDay(new Date().toISOString(), user.timezone);
+    const cuotas = pendingCuotas(statement, purchases, recurring, [
+        ...occurrences,
+        ...installmentCuotas,
+    ]);
     const figures = statementFigures(
         statement,
         card,
         statements,
         transactions,
         payments,
+        cuotas,
         user.timezone,
         today,
     );
-    // Nothing left once paid, rounding forgiven (decision 133).
-    const remaining = figures.state === "PAID" ? 0 : figures.billed - figures.paid;
     const own = payments.filter((payment) => payment.statementId === statement.id);
-    const cuotas = pendingCuotas(statement, purchases, recurring, [
-        ...occurrences,
-        ...installmentCuotas,
-    ]);
     const money = (amount: number): string => formatMoney(amount, card.currency);
 
     // Back to the card's list when opened from it, or else to every card's
@@ -213,18 +212,24 @@ export default function StatementDetail(): JSX.Element | null {
                                 {money(figures.billed)}
                             </dd>
                         </div>
+                        {figures.pending > 0 && (
+                            <div className="flex justify-between">
+                                <dt className="text-ink-soft">Cuotas sin confirmar</dt>
+                                <dd className="text-ink tabular-nums">{money(figures.pending)}</dd>
+                            </div>
+                        )}
                         <div className="flex justify-between">
                             <dt className="text-ink-soft">Pagado</dt>
                             <dd className="text-ink tabular-nums">{money(figures.paid)}</dd>
                         </div>
-                        {remaining > 0 && (
+                        {figures.left > 0 && (
                             <div className="flex justify-between">
                                 <dt className="text-ink-soft">Falta pagar</dt>
-                                <dd className="text-ink tabular-nums">{money(remaining)}</dd>
+                                <dd className="text-ink tabular-nums">{money(figures.left)}</dd>
                             </div>
                         )}
                     </dl>
-                    {remaining > 0 && (
+                    {figures.left > 0 && (
                         <Link
                             to={`/movimientos/traspasos/nuevo?facturacion=${statement.id}`}
                             className={`mt-4 ${buttonClass()}`}

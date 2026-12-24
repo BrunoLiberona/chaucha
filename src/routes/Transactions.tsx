@@ -75,7 +75,8 @@ export default function Transactions(): JSX.Element | null {
     const { timezone } = user;
     const filters = readFilters(searchParams, user.timezone);
 
-    // The statement filtered on, with the movements it holds.
+    // The statement filtered on, with the movements it holds, which the
+    // cuotas still to confirm do not change.
     const statement = statements.find((candidate) => candidate.id === filters.statementId);
     const card = accounts.find((account) => account.id === statement?.accountId);
     const inStatement = new Set(
@@ -86,6 +87,7 @@ export default function Transactions(): JSX.Element | null {
                   statements,
                   transactions,
                   payments,
+                  [],
                   user.timezone,
                   timestampToDay(new Date().toISOString(), user.timezone),
               ).movements.map((transaction) => transaction.id)

@@ -3,9 +3,11 @@ import { useEffect } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
 import { dayToText } from "../lib/dates";
 import { formatMoney } from "../lib/money";
-import { STATEMENT_STATE_LABELS, statementFigures } from "../lib/statements";
+import { STATEMENT_STATE_LABELS, pendingCuotas, statementFigures } from "../lib/statements";
 import { timestampToDay } from "../lib/transactions";
 import { useAccounts } from "../stores/accounts";
+import { useInstallments } from "../stores/installments";
+import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
@@ -29,15 +31,29 @@ export default function Statements(): JSX.Element | null {
     const statements = useStatements((s) => s.statements);
     const payments = useStatements((s) => s.payments);
     const load = useStatements((s) => s.load);
+    const recurringStatus = useRecurring((s) => s.status);
+    const recurring = useRecurring((s) => s.recurring);
+    const occurrences = useRecurring((s) => s.occurrences);
+    const loadRecurring = useRecurring((s) => s.load);
+    const installmentsStatus = useInstallments((s) => s.status);
+    const purchases = useInstallments((s) => s.purchases);
+    const cuotas = useInstallments((s) => s.cuotas);
+    const loadInstallments = useInstallments((s) => s.load);
 
     useEffect(() => {
         void loadAccounts();
         void loadTransactions();
         void load();
-    }, [loadAccounts, loadTransactions, load]);
+        void loadRecurring();
+        void loadInstallments();
+    }, [loadAccounts, loadTransactions, load, loadRecurring, loadInstallments]);
 
     if (!user) return null;
-    if ([accountsStatus, transactionsStatus, status].some((s) => s !== "ready")) {
+    if (
+        [accountsStatus, transactionsStatus, status, recurringStatus, installmentsStatus].some(
+            (s) => s !== "ready",
+        )
+    ) {
         return <p className="p-8 text-sm text-muted">Cargando…</p>;
     }
 
@@ -59,6 +75,7 @@ export default function Statements(): JSX.Element | null {
                 statements,
                 transactions,
                 payments,
+                pendingCuotas(statement, purchases, recurring, [...occurrences, ...cuotas]),
                 user.timezone,
                 today,
             ),
@@ -95,9 +112,10 @@ export default function Statements(): JSX.Element | null {
                                 <p className="font-medium text-ink tabular-nums">
                                     {money(figures.billed)}
                                 </p>
-                                {figures.state === "PARTIALLY_PAID" && (
+                                {(figures.state === "PARTIALLY_PAID" ||
+                                    (figures.state === "UNPAID" && figures.pending > 0)) && (
                                     <p className="text-xs text-muted">
-                                        faltan {money(figures.billed - figures.paid)}
+                                        faltan {money(figures.left)}
                                     </p>
                                 )}
                             </div>

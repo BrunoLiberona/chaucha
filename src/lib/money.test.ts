@@ -74,6 +74,12 @@ describe("formatMoney", () => {
         expect(formatMoney(1500000, "CLP")).toMatch(/1\.500\.000/);
     });
 
+    it("never shows a zero with a minus, as when negating the sum of no movements", () => {
+        expect(formatMoney(-0, "CLP")).toBe(formatMoney(0, "CLP"));
+        expect(formatMoney(-0.3, "CLP")).toBe(formatMoney(0, "CLP"));
+        expect(formatMoney(-500, "CLP")).toMatch(/-500/);
+    });
+
     it("reuses the currency's formatter, since every row of every list goes through it", () => {
         formatMoney(1, "CLP");
         const built = vi.spyOn(Intl, "NumberFormat");

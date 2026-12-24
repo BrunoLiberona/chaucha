@@ -10,7 +10,7 @@ import {
 } from "../lib/accounts";
 import { dayToText } from "../lib/dates";
 import { formatMoney } from "../lib/money";
-import { statementFigures } from "../lib/statements";
+import { pendingCuotas, statementFigures } from "../lib/statements";
 import { timestampToDay } from "../lib/transactions";
 import { useAccounts } from "../stores/accounts";
 import { useHoldings, useInstallments } from "../stores/installments";
@@ -248,6 +248,10 @@ function StatementLine({ card }: { card: Account }): JSX.Element | null {
     const statements = useStatements((s) => s.statements);
     const payments = useStatements((s) => s.payments);
     const transactions = useTransactions((s) => s.transactions);
+    const recurring = useRecurring((s) => s.recurring);
+    const occurrences = useRecurring((s) => s.occurrences);
+    const purchases = useInstallments((s) => s.purchases);
+    const cuotas = useInstallments((s) => s.cuotas);
     if (!user) return null;
 
     const today = timestampToDay(new Date().toISOString(), user.timezone);
@@ -261,6 +265,7 @@ function StatementLine({ card }: { card: Account }): JSX.Element | null {
                 statements,
                 transactions,
                 payments,
+                pendingCuotas(statement, purchases, recurring, [...occurrences, ...cuotas]),
                 user.timezone,
                 today,
             ),
@@ -274,7 +279,7 @@ function StatementLine({ card }: { card: Account }): JSX.Element | null {
     let text = "Facturaciones";
     if (owed) {
         const due = owed.statement.dueDate;
-        text = `Por pagar ${formatMoney(owed.figures.billed - owed.figures.paid, card.currency)}${
+        text = `Por pagar ${formatMoney(owed.figures.left, card.currency)}${
             due ? `, vence el ${dayToText(due)}` : ""
         }`;
     } else if (open) {

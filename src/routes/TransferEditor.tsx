@@ -247,10 +247,11 @@ export default function TransferEditor(): JSX.Element | null {
             statements,
             transactions,
             payments,
+            pendingCuotas(statement, purchases, recurring, [...occurrences, ...cuotas]),
             user.timezone,
             today,
         );
-        payable = { statement, card, remaining: Math.max(figures.billed - figures.paid, 0) };
+        payable = { statement, card, remaining: figures.left };
     }
 
     // The purchases in installments whose cuota values are asked before
@@ -273,12 +274,14 @@ export default function TransferEditor(): JSX.Element | null {
     let keepable: Keepable | undefined;
     if (ready && kept && keptCard && keeper) {
         const today = timestampToDay(new Date().toISOString(), user.timezone);
+        const pending = pendingCuotas(kept, purchases, recurring, [...occurrences, ...cuotas]);
         const { movements } = statementFigures(
             kept,
             keptCard,
             statements,
             transactions,
             payments,
+            pending,
             user.timezone,
             today,
         );
@@ -287,7 +290,7 @@ export default function TransferEditor(): JSX.Element | null {
             movements,
             {
                 ids: cuotaIds(recurring, [...occurrences, ...cuotas]),
-                pending: pendingCuotas(kept, purchases, recurring, [...occurrences, ...cuotas]),
+                pending,
             },
             setAsides,
             transactions,

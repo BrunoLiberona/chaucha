@@ -4,10 +4,12 @@ import { Link, useLocation } from "react-router-dom";
 import { dayToText } from "../lib/dates";
 import { formatMoney } from "../lib/money";
 import { setAsideTotal } from "../lib/setAsides";
-import { STATEMENT_STATE_LABELS, statementFigures } from "../lib/statements";
+import { STATEMENT_STATE_LABELS, pendingCuotas, statementFigures } from "../lib/statements";
 import { buttonClass } from "../lib/styles";
 import { timestampToDay } from "../lib/transactions";
 import { useAccounts } from "../stores/accounts";
+import { useInstallments } from "../stores/installments";
+import { useRecurring } from "../stores/recurring";
 import { useSession } from "../stores/session";
 import { useStatements } from "../stores/statements";
 import { useTransactions } from "../stores/transactions";
@@ -34,15 +36,31 @@ export default function StatementCards(): JSX.Element | null {
     const payments = useStatements((s) => s.payments);
     const setAsides = useStatements((s) => s.setAsides);
     const load = useStatements((s) => s.load);
+    const recurringStatus = useRecurring((s) => s.status);
+    const recurring = useRecurring((s) => s.recurring);
+    const occurrences = useRecurring((s) => s.occurrences);
+    const loadRecurring = useRecurring((s) => s.load);
+    const installmentsStatus = useInstallments((s) => s.status);
+    const purchases = useInstallments((s) => s.purchases);
+    const cuotas = useInstallments((s) => s.cuotas);
+    const loadInstallments = useInstallments((s) => s.load);
     const location = useLocation();
     const focused = new URLSearchParams(location.search).get("tarjeta");
-    const ready = [accountsStatus, transactionsStatus, status].every((s) => s === "ready");
+    const ready = [
+        accountsStatus,
+        transactionsStatus,
+        status,
+        recurringStatus,
+        installmentsStatus,
+    ].every((s) => s === "ready");
 
     useEffect(() => {
         void loadAccounts();
         void loadTransactions();
         void load();
-    }, [loadAccounts, loadTransactions, load]);
+        void loadRecurring();
+        void loadInstallments();
+    }, [loadAccounts, loadTransactions, load, loadRecurring, loadInstallments]);
 
     // The card asked for, once the list is there, with a little room above.
     // One already in full view stays put, so the page keeps its title.
@@ -99,6 +117,10 @@ export default function StatementCards(): JSX.Element | null {
                                     statements,
                                     transactions,
                                     payments,
+                                    pendingCuotas(statement, purchases, recurring, [
+                                        ...occurrences,
+                                        ...cuotas,
+                                    ]),
                                     user.timezone,
                                     today,
                                 ),
@@ -148,11 +170,11 @@ export default function StatementCards(): JSX.Element | null {
                                                 figures.state !== "OPEN" &&
                                                 statement.dueDate !== null &&
                                                 statement.dueDate < today;
-                                            const left = Math.max(figures.billed - figures.paid, 0);
+                                            const owed = figures.billed + figures.pending;
 
                                             // Paid, then set aside beyond it.
                                             const extra = Math.max(
-                                                Math.min(setAside, figures.billed) - figures.paid,
+                                                Math.min(setAside, owed) - figures.paid,
                                                 0,
                                             );
 
@@ -197,12 +219,12 @@ export default function StatementCards(): JSX.Element | null {
                                                                 <p className="mt-1 font-medium text-ink tabular-nums">
                                                                     {figures.state === "OPEN"
                                                                         ? money(figures.billed)
-                                                                        : `faltan ${money(left)}`}
+                                                                        : `faltan ${money(figures.left)}`}
                                                                 </p>
                                                             </div>
                                                         </div>
                                                         <Bar
-                                                            total={figures.billed}
+                                                            total={owed}
                                                             segments={[
                                                                 {
                                                                     value: figures.paid,
@@ -221,6 +243,14 @@ export default function StatementCards(): JSX.Element | null {
                                                                     {money(figures.billed)}
                                                                 </dd>
                                                             </div>
+                                                            {figures.pending > 0 && (
+                                                                <div className="flex items-center gap-1.5">
+                                                                    <dt>Cuotas sin confirmar</dt>
+                                                                    <dd className="font-medium text-ink">
+                                                                        {money(figures.pending)}
+                                                                    </dd>
+                                                                </div>
+                                                            )}
                                                             <div className="flex items-center gap-1.5">
                                                                 <span
                                                                     aria-hidden="true"

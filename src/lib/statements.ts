@@ -76,23 +76,31 @@ export type StatementState = "OPEN" | "UNPAID" | "PARTIALLY_PAID" | "PAID";
  *   the card take from it. What the card owed when it was registered is not
  *   billed anywhere (decision 132).
  * - `paid`: what reached the card through the transfers that pay it.
+ * - `pending`: what its cuotas still to confirm are worth. They are no
+ *   movement yet, but the bank bills them anyway (decision 167).
+ * - `left`: what is left to pay of it, cuotas to confirm included, and
+ *   nothing once it is paid.
  */
 export interface StatementFigures {
     movements: (Transaction & { items: TransactionItem[] })[];
     billed: number;
     paid: number;
+    pending: number;
+    left: number;
     state: StatementState;
 }
 
 /**
  * The figures of a statement on a given day. `card` is the statement's own;
  * `transactions` are the live ones of the user with their items, transfer legs
- * included; `payments` the live transfers that pay any statement; `statements`
+ * included; `payments` the live transfers that pay any statement; `cuotas` the
+ * ones it bills still to confirm, as `pendingCuotas` gives them; `statements`
  * the live ones of every card.
  *
  * It is paid once what is left is less than 10 of the currency's smallest
  * unit: a bank that rounds what it charges down to tens forgives the rest
- * (decision 133).
+ * (decision 133). A cuota still to confirm counts as left to pay, so paying
+ * only what was registered does not settle it (decision 167).
  */
 export function statementFigures(
     statement: CreditStatement,
@@ -100,6 +108,7 @@ export function statementFigures(
     statements: CreditStatement[],
     transactions: (Transaction & { items: TransactionItem[] })[],
     payments: Pick<Transfer, "id" | "statementId">[],
+    cuotas: Pick<ScheduledOccurrence, "amount">[],
     timezone: string,
     today: string,
 ): StatementFigures {
@@ -134,17 +143,22 @@ export function statementFigures(
         )
         .reduce((sum, transaction) => sum + transactionTotal(transaction.items), 0);
 
+    // What the bank bills besides, in cuotas nobody confirmed yet.
+    const pending = cuotas.reduce((sum, cuota) => sum + cuota.amount, 0);
+    const owed = billed + pending;
+
     // Paid, but for what a bank rounding down to tens leaves.
     const forgiven = 10 / 10 ** currencyDecimals(card.currency);
     const state: StatementState =
         today <= statement.endDate
             ? "OPEN"
-            : paid > billed - forgiven
+            : paid > owed - forgiven
               ? "PAID"
               : paid > 0
                 ? "PARTIALLY_PAID"
                 : "UNPAID";
-    return { movements, billed, paid, state };
+    const left = state === "PAID" ? 0 : Math.max(owed - paid, 0);
+    return { movements, billed, paid, pending, left, state };
 }
 
 /**
@@ -153,13 +167,15 @@ export function statementFigures(
  * next statement closes, not when it is paid (decision 135). Only statements
  * with something left and a next statement are listed, with the day that one
  * closes. `transactions` are the live ones with their items, transfer legs
- * included, and `payments` the live transfers that pay a statement.
+ * included, `payments` the live transfers that pay a statement, and
+ * `cuotasOf` gives the cuotas a statement bills still to confirm.
  */
 export function forgivenRests(
     cards: Pick<Account, "id" | "currency">[],
     statements: CreditStatement[],
     transactions: (Transaction & { items: TransactionItem[] })[],
     payments: Pick<Transfer, "id" | "statementId">[],
+    cuotasOf: (statement: CreditStatement) => ScheduledOccurrence[],
     timezone: string,
     today: string,
 ): { accountId: string; endDate: string; amount: number }[] {
@@ -175,6 +191,7 @@ export function forgivenRests(
                 statements,
                 transactions,
                 payments,
+                cuotasOf(statement),
                 timezone,
                 today,
             );

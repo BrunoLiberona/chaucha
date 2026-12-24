@@ -296,7 +296,8 @@ export function heldBy(
  * when a card that frees the credit at the end counts them as paid (decision
  * 100). A cuota belongs to the statement of the transaction that confirmed
  * it. `transactions` are the live ones with their items, transfer legs
- * included, and `payments` the live transfers that pay a statement.
+ * included, `payments` the live transfers that pay a statement, and
+ * `pendingOf` gives the cuotas a statement bills still to confirm.
  */
 export function settledCuotas(
     cards: Account[],
@@ -304,6 +305,7 @@ export function settledCuotas(
     statements: CreditStatement[],
     transactions: (Transaction & { items: TransactionItem[] })[],
     payments: Pick<Transfer, "id" | "statementId">[],
+    pendingOf: (statement: CreditStatement) => ScheduledOccurrence[],
     timezone: string,
     today: string,
 ): Set<string> {
@@ -329,6 +331,7 @@ export function settledCuotas(
                 statements,
                 transactions,
                 payments,
+                pendingOf(statement),
                 timezone,
                 today,
             );
