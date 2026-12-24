@@ -1,10 +1,11 @@
 import type { JSX } from "react";
+import { Capacitor } from "@capacitor/core";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate } from "react-router-dom";
 import { ConfirmationPending, ResendConfirmation } from "../components/account";
-import { PageHeader, Segmented } from "../components/ui";
+import { MoreLink, PageHeader, Segmented } from "../components/ui";
 import { Alert, Button, Card, Field, Input, PasswordInput, Select } from "../components/form";
 import { COMMON_CURRENCIES, listTimezones } from "../lib/currencies";
 import {
@@ -60,6 +61,15 @@ export default function Settings(): JSX.Element | null {
                 {isSignedIn && <SignOutCard email={user.email ?? null} />}
 
                 {isSignedIn && <ChangePasswordCard />}
+
+                {!Capacitor.isNativePlatform() && (
+                    <Card
+                        title="App para Android"
+                        description="La misma Chaucha, con avisos en el teléfono."
+                    >
+                        <MoreLink to="/descargar">Descargar la app</MoreLink>
+                    </Card>
+                )}
             </div>
         </div>
     );

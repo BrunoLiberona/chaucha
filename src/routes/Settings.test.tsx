@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
+import { Capacitor } from "@capacitor/core";
 import Settings from "./Settings";
 import { useSession } from "../stores/session";
 import type { User } from "../types";
@@ -58,6 +59,21 @@ function renderSettings(): void {
         </MemoryRouter>,
     );
 }
+
+describe("the Android app", () => {
+    it("lleva a descargarla desde el navegador, y no desde la app, que ya lo es", () => {
+        renderSettings();
+        expect(screen.getByRole("link", { name: /Descargar la app/ })).toHaveAttribute(
+            "href",
+            "/descargar",
+        );
+
+        cleanup();
+        vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+        renderSettings();
+        expect(screen.queryByRole("link", { name: /Descargar la app/ })).not.toBeInTheDocument();
+    });
+});
 
 describe("preferences", () => {
     it("starts from what the user already has stored", () => {
