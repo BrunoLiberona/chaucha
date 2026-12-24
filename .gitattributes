@@ -2,3 +2,7 @@
 # enforces. Without this, only clones with core.autocrlf=true (Windows) got
 # CRLF, and CI on Linux failed the format check on every file.
 * text=auto eol=crlf
+
+# A shell script: with CRLF, Linux looks for an interpreter named "sh\r" and
+# the APK build fails before starting.
+android/gradlew text eol=lf
