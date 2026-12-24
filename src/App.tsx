@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from
 import { CatchUpGate } from "./components/catchUp";
 import { ScrollKeeper } from "./components/scroll";
 import { Shell } from "./components/shell";
+import { UpdateGate } from "./components/updateGate";
 import { onAuthChange } from "./services/auth";
 import { readPendingInvite } from "./lib/pendingInvite";
 import { onOtherTabs, startOver } from "./lib/tabs";
@@ -255,109 +256,117 @@ function App(): JSX.Element {
             <ResumeInvite />
             <PushReceiver />
             <AppLinkReceiver />
-            <CatchUpGate>
-                <Routes>
-                    <Route path="/" element={<Navigate to="/dashboard" replace />} />
-                    <Route
-                        path="/bienvenida"
-                        element={
-                            <RequireNoUser>
-                                <Onboarding />
-                            </RequireNoUser>
-                        }
-                    />
-                    <Route
-                        path="/confirmar"
-                        element={
-                            <RequireLockedSignUp>
-                                <ConfirmEmail />
-                            </RequireLockedSignUp>
-                        }
-                    />
-                    <Route
-                        path="/entrar"
-                        element={
-                            <RequireSignedOut>
-                                <SignIn />
-                            </RequireSignedOut>
-                        }
-                    />
-                    <Route
-                        path="/recuperar"
-                        element={
-                            <RequireSignedOut>
-                                <ForgotPassword />
-                            </RequireSignedOut>
-                        }
-                    />
-                    {/* Unguarded: the recovery link may open on a device with no user yet,
-                        and the screen itself tells a valid link from an expired one. */}
-                    <Route path="/restablecer" element={<ResetPassword />} />
-                    {/* Unguarded: it is shared with people who do not use the app yet. */}
-                    <Route path="/descargar" element={<Download />} />
-                    <Route
-                        element={
-                            <RequireUser>
-                                <Shell />
-                            </RequireUser>
-                        }
-                    >
-                        <Route path="/dashboard" element={<Dashboard />} />
-                        <Route path="/cuentas" element={<Accounts />} />
-                        <Route path="/cuentas/nueva" element={<AccountEditor />} />
-                        <Route path="/cuentas/:id" element={<AccountEditor />} />
-                        <Route path="/cuentas/:id/facturaciones" element={<Statements />} />
-                        <Route path="/facturaciones" element={<StatementCards />} />
-                        <Route path="/facturaciones/:id" element={<StatementDetail />} />
-                        <Route path="/categorias" element={<TransactionTypes />} />
-                        <Route path="/categorias/nueva" element={<TransactionTypeEditor />} />
-                        <Route path="/categorias/:id" element={<TransactionTypeEditor />} />
-                        <Route path="/movimientos" element={<Transactions />} />
-                        <Route path="/movimientos/nueva" element={<TransactionEditor />} />
-                        <Route path="/movimientos/traspasos/nuevo" element={<TransferEditor />} />
-                        <Route path="/movimientos/traspasos/:id" element={<TransferEditor />} />
-                        <Route path="/movimientos/programar" element={<RecurringEditor once />} />
-                        <Route path="/movimientos/:id" element={<TransactionEditor />} />
-                        <Route path="/recurrentes" element={<Occurrences />} />
-                        <Route path="/recurrentes/nueva" element={<RecurringEditor />} />
-                        <Route path="/recurrentes/todas" element={<Recurring />} />
-                        <Route path="/recurrentes/:id" element={<RecurringEditor />} />
-                        <Route path="/deudas" element={<Debts />} />
-                        <Route path="/deudas/nueva" element={<DebtEditor />} />
-                        <Route path="/deudas/:id" element={<DebtEditor />} />
-                        <Route path="/ahorros" element={<Savings />} />
-                        <Route path="/ahorros/nuevo" element={<SavingEditor />} />
-                        <Route path="/ahorros/:id" element={<SavingEditor />} />
-                        <Route path="/cuotas" element={<Installments />} />
-                        <Route path="/cuotas/nueva" element={<InstallmentEditor />} />
-                        <Route path="/cuotas/:id" element={<InstallmentEditor />} />
-                        <Route path="/personas" element={<Contacts />} />
-                        <Route path="/personas/:id" element={<ContactEditor />} />
-                        <Route path="/ajustes" element={<Settings />} />
-                        <Route path="/sincronizacion" element={<Sync />} />
-                        <Route path="/avisos" element={<Notifications />} />
-                    </Route>
-                    <Route
-                        path="/conectar"
-                        element={
-                            // Open without a user too: it asks for an account first
-                            // and keeps the invitation meanwhile (decision 121).
-                            <Connect />
-                        }
-                    />
-                    {Design && (
+            <UpdateGate>
+                <CatchUpGate>
+                    <Routes>
+                        <Route path="/" element={<Navigate to="/dashboard" replace />} />
                         <Route
-                            path="/diseno"
+                            path="/bienvenida"
                             element={
-                                <Suspense fallback={<Loading />}>
-                                    <Design />
-                                </Suspense>
+                                <RequireNoUser>
+                                    <Onboarding />
+                                </RequireNoUser>
                             }
                         />
-                    )}
-                    <Route path="*" element={<Navigate to="/dashboard" replace />} />
-                </Routes>
-            </CatchUpGate>
+                        <Route
+                            path="/confirmar"
+                            element={
+                                <RequireLockedSignUp>
+                                    <ConfirmEmail />
+                                </RequireLockedSignUp>
+                            }
+                        />
+                        <Route
+                            path="/entrar"
+                            element={
+                                <RequireSignedOut>
+                                    <SignIn />
+                                </RequireSignedOut>
+                            }
+                        />
+                        <Route
+                            path="/recuperar"
+                            element={
+                                <RequireSignedOut>
+                                    <ForgotPassword />
+                                </RequireSignedOut>
+                            }
+                        />
+                        {/* Unguarded: the recovery link may open on a device with no user yet,
+                        and the screen itself tells a valid link from an expired one. */}
+                        <Route path="/restablecer" element={<ResetPassword />} />
+                        {/* Unguarded: it is shared with people who do not use the app yet. */}
+                        <Route path="/descargar" element={<Download />} />
+                        <Route
+                            element={
+                                <RequireUser>
+                                    <Shell />
+                                </RequireUser>
+                            }
+                        >
+                            <Route path="/dashboard" element={<Dashboard />} />
+                            <Route path="/cuentas" element={<Accounts />} />
+                            <Route path="/cuentas/nueva" element={<AccountEditor />} />
+                            <Route path="/cuentas/:id" element={<AccountEditor />} />
+                            <Route path="/cuentas/:id/facturaciones" element={<Statements />} />
+                            <Route path="/facturaciones" element={<StatementCards />} />
+                            <Route path="/facturaciones/:id" element={<StatementDetail />} />
+                            <Route path="/categorias" element={<TransactionTypes />} />
+                            <Route path="/categorias/nueva" element={<TransactionTypeEditor />} />
+                            <Route path="/categorias/:id" element={<TransactionTypeEditor />} />
+                            <Route path="/movimientos" element={<Transactions />} />
+                            <Route path="/movimientos/nueva" element={<TransactionEditor />} />
+                            <Route
+                                path="/movimientos/traspasos/nuevo"
+                                element={<TransferEditor />}
+                            />
+                            <Route path="/movimientos/traspasos/:id" element={<TransferEditor />} />
+                            <Route
+                                path="/movimientos/programar"
+                                element={<RecurringEditor once />}
+                            />
+                            <Route path="/movimientos/:id" element={<TransactionEditor />} />
+                            <Route path="/recurrentes" element={<Occurrences />} />
+                            <Route path="/recurrentes/nueva" element={<RecurringEditor />} />
+                            <Route path="/recurrentes/todas" element={<Recurring />} />
+                            <Route path="/recurrentes/:id" element={<RecurringEditor />} />
+                            <Route path="/deudas" element={<Debts />} />
+                            <Route path="/deudas/nueva" element={<DebtEditor />} />
+                            <Route path="/deudas/:id" element={<DebtEditor />} />
+                            <Route path="/ahorros" element={<Savings />} />
+                            <Route path="/ahorros/nuevo" element={<SavingEditor />} />
+                            <Route path="/ahorros/:id" element={<SavingEditor />} />
+                            <Route path="/cuotas" element={<Installments />} />
+                            <Route path="/cuotas/nueva" element={<InstallmentEditor />} />
+                            <Route path="/cuotas/:id" element={<InstallmentEditor />} />
+                            <Route path="/personas" element={<Contacts />} />
+                            <Route path="/personas/:id" element={<ContactEditor />} />
+                            <Route path="/ajustes" element={<Settings />} />
+                            <Route path="/sincronizacion" element={<Sync />} />
+                            <Route path="/avisos" element={<Notifications />} />
+                        </Route>
+                        <Route
+                            path="/conectar"
+                            element={
+                                // Open without a user too: it asks for an account first
+                                // and keeps the invitation meanwhile (decision 121).
+                                <Connect />
+                            }
+                        />
+                        {Design && (
+                            <Route
+                                path="/diseno"
+                                element={
+                                    <Suspense fallback={<Loading />}>
+                                        <Design />
+                                    </Suspense>
+                                }
+                            />
+                        )}
+                        <Route path="*" element={<Navigate to="/dashboard" replace />} />
+                    </Routes>
+                </CatchUpGate>
+            </UpdateGate>
         </BrowserRouter>
     );
 }

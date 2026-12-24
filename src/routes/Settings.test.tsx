@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { Capacitor } from "@capacitor/core";
 import Settings from "./Settings";
+import { useAppVersion } from "../stores/appVersion";
 import { useSession } from "../stores/session";
 import type { User } from "../types";
 
@@ -61,7 +62,7 @@ function renderSettings(): void {
 }
 
 describe("the Android app", () => {
-    it("lleva a descargarla desde el navegador, y no desde la app, que ya lo es", () => {
+    it("lleva a descargarla desde el navegador, y a actualizarla desde la app, con su versión", () => {
         renderSettings();
         expect(screen.getByRole("link", { name: /Descargar la app/ })).toHaveAttribute(
             "href",
@@ -70,8 +71,11 @@ describe("the Android app", () => {
 
         cleanup();
         vi.spyOn(Capacitor, "isNativePlatform").mockReturnValue(true);
+        useAppVersion.setState({ installed: 349 });
         renderSettings();
         expect(screen.queryByRole("link", { name: /Descargar la app/ })).not.toBeInTheDocument();
+        expect(screen.getByRole("link", { name: /Actualizar la app/ })).toBeInTheDocument();
+        expect(screen.getByText("1.349")).toBeInTheDocument();
     });
 });
 

@@ -1,9 +1,11 @@
 import type { JSX } from "react";
 import { useEffect, useState } from "react";
+import { Capacitor } from "@capacitor/core";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { inboxCount, inboxFor } from "../lib/inbox";
 import { backTo } from "../lib/listSearch";
 import { buttonClass } from "../lib/styles";
+import { useAppVersion } from "../stores/appVersion";
 import { useDebts } from "../stores/debts";
 import { useNotifications } from "../stores/notifications";
 import { useSession } from "../stores/session";
@@ -46,7 +48,10 @@ const SECTIONS: {
     },
     {
         group: "Configuración",
-        items: [{ to: "/ajustes", label: "Ajustes" }],
+        items: [
+            { to: "/ajustes", label: "Ajustes" },
+            { to: "/descargar", label: "Descargar la app" },
+        ],
     },
 ];
 
@@ -151,7 +156,8 @@ function Sidebar({ waiting }: { waiting: number }): JSX.Element {
 /**
  * A section of the sidebar or of "Más", marked while the user is in it or in
  * anything that hangs from it, with how much waits in it, if anything.
- * Inicio comes back to the month it was left on.
+ * Inicio comes back to the month it was left on. In the Android app, the link
+ * to download it is the one to update it, marked when there is a newer one.
  */
 function SectionLink({
     to,
@@ -162,6 +168,12 @@ function SectionLink({
     label: string;
     count: number;
 }): JSX.Element {
+    const newer = useAppVersion((s) => (s.latest ?? 0) > (s.installed ?? Infinity));
+    if (to === "/descargar" && Capacitor.isNativePlatform()) {
+        label = "Actualizar la app";
+        if (newer) count = 1;
+    }
+
     return (
         <NavLink
             to={to === "/dashboard" ? backTo(to) : to}

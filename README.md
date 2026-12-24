@@ -153,7 +153,17 @@ El APK se instala copiándolo al teléfono y abriéndolo (hay que permitir insta
 
 - **Firma:** el APK publicado va firmado con la clave propia de la app (decisión 171), que existe solo en los secretos del workflow y en el respaldo de quien la administra, nunca en el repo. Android acepta un APK encima de otro solo si los firma la misma clave: si se pierde, hay que desinstalar la app para instalar otra, y con ella se pierde lo que no haya subido a la nube. Los secretos de GitHub no se pueden volver a leer, así que el respaldo es la única copia recuperable. Para firmar uno en un equipo, `ANDROID_KEYSTORE_FILE` y `ANDROID_KEYSTORE_PASSWORD` en el entorno y `./gradlew assembleRelease`.
 - **Enlaces de la app (App Links):** un enlace de invitación (`https://chaucha.vercel.app/conectar#…`) se abre en la app si está instalada (decisión 159). Android lo verifica contra `public/.well-known/assetlinks.json`, que lleva la huella SHA-256 de la clave (`keytool -list -v -keystore chaucha.keystore`), y el workflow falla si el APK no va firmado con una de las que están ahí. La segunda huella es la de la clave de debug con que se firmaron los APK hasta el 1.347; se quita cuando nadie los use.
-- **Versión:** sale de git (`android/app/build.gradle`). `versionCode` es la cantidad de commits y `versionName` lleva el commit, por ejemplo `1.290 (cd219dc)`. En el teléfono se ve en *Ajustes → Apps → Chaucha*. Un APK de un commit más nuevo siempre se instala encima. Uno más viejo no, porque Android no deja bajar de versión.
+- **Versión:** sale de git (`android/app/build.gradle`). `versionCode` es la cantidad de commits y `versionName` lleva el commit, por ejemplo `1.290 (cd219dc)`. En el teléfono se ve en los Ajustes de la app, y con el commit en *Ajustes → Apps → Chaucha* de Android. Un APK de un commit más nuevo siempre se instala encima. Uno más viejo no, porque Android no deja bajar de versión.
+
+### Obligar a actualizar
+
+`app_versions` guarda en Supabase la versión mínima que todavía funciona (decisión 172). Una app por debajo no deja seguir y ofrece descargar la nueva. Se sube a mano, en el SQL Editor, cuando un cambio no puede convivir con las versiones viejas y **después** de que su APK esté publicado:
+
+```sql
+update public.app_versions set minimum_build = 360 where platform = 'android'; -- la 1.360
+```
+
+Sin conexión la app no se bloquea, y tampoco si no hay publicado nada más nuevo que instalar. Los APK hasta el 1.349 no traen el bloqueo.
 
 ### Cuándo hace falta un APK nuevo
 

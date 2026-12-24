@@ -6,7 +6,8 @@ import { expect, test } from "@playwright/test";
  */
 
 test("offers the app to someone who never used it, without asking for a user", async ({ page }) => {
-    await page.goto("/descargar");
+    await page.goto("/");
+    await page.getByRole("link", { name: "Descarga la app" }).click();
     await expect(page.getByRole("heading", { name: "Chaucha para Android" })).toBeVisible();
     await expect(page).toHaveURL(/\/descargar$/);
 
@@ -16,6 +17,6 @@ test("offers the app to someone who never used it, without asking for a user", a
         /\/releases\/latest\/download\/chaucha\.apk$/,
     );
 
-    await page.getByRole("link", { name: "usa Chaucha en el navegador" }).click();
+    await page.getByRole("link", { name: "Ir al inicio" }).click();
     await expect(page).toHaveURL(/\/bienvenida$/);
 });
