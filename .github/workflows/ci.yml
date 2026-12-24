@@ -5,7 +5,24 @@ on:
         branches: [master]
     pull_request:
 
+# Nothing here writes to the repository.
+permissions:
+    contents: read
+
 jobs:
+    # A dependency with a known high or critical vulnerability stops the change
+    # here, and again in the Vercel build and the APK workflow, which do not
+    # wait for this one (decision 170).
+    audit:
+        name: vulnerabilidades
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: actions/setup-node@v4
+              with:
+                  node-version: 24
+            - run: npm run audit
+
     # Types, lint, format and the unit and integration suite. This is the same
     # `npm run check` that has to pass before any commit, so a green local run
     # means a green job here.

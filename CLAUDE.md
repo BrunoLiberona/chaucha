@@ -40,6 +40,7 @@ npm run test:e2e      # playwright, navegador real (necesita el servidor de Vite
 npm run test:e2e:cloud # playwright, dos dispositivos contra el stack local (necesita `supabase start`)
 npm run format        # prettier --write .
 npm run check         # tipos + lint + formato + tests; esto es lo que tiene que pasar
+npm run audit         # falla con una vulnerabilidad alta o crítica; detiene el CI, el build de Vercel y el APK (decisión 170)
 npm run preview       # preview del build
 npm run android:sync  # build y copia al proyecto de Android; el APK sale de `cd android && ./gradlew assembleDebug`
 # cada merge a master que toca lo empaquetado publica el APK como release (.github/workflows/android.yml)

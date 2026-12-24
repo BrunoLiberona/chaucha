@@ -107,6 +107,18 @@ Los tests viven junto al código que cubren (`src/**/*.test.ts`), el end-to-end 
 
 Las tres primeras capas están dentro de `npm run check`. Las otras dos se corren aparte porque son lentas y necesitan algo instalado: Playwright levanta el servidor de Vite en modo `test` (lee [`.env.test`](.env.test), sin credenciales, para que el camino local no dependa del `.env` de nadie) y `supabase test db` necesita Docker. Ambas corren en CI en cada push y pull request, junto con `npm run check` ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)).
 
+## Vulnerabilidades en las dependencias
+
+`npm run audit` falla si alguna dependencia, también las de desarrollo, tiene una vulnerabilidad conocida alta o crítica (decisión 170). Corre en tres lugares, porque ninguno espera a los otros:
+
+- en el CI de cada pull request;
+- en el build de Vercel (`buildCommand` de [`vercel.json`](vercel.json)): si falla, no se publica y el sitio sigue en la versión anterior;
+- en el workflow del APK, antes de compilar.
+
+Se arregla con `npm audit fix`, o subiendo el paquete que trae la dependencia. Un aviso puede aparecer sin que nadie toque el código, y detiene el siguiente despliegue hasta resolverlo.
+
+Las cabeceras de seguridad del sitio también están en `vercel.json`. La `Content-Security-Policy` lleva el hash del script en línea de `index.html`: si se edita, `src/csp.test.ts` falla y muestra el nuevo. Un servicio externo nuevo se agrega a `connect-src`.
+
 ## App de Android
 
 La app es el mismo build de la web empaquetado con Capacitor en un APK (decisión 153). Para el resto del sistema es un dispositivo más, con su réplica y su sesión.
